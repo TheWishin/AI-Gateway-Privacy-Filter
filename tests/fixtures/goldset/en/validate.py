@@ -72,6 +72,9 @@ TEST_CARDS = {
 }
 IBAN_LENGTHS = {"CH": 21, "LI": 21, "DE": 22, "AT": 20, "GB": 22}
 
+# Official sample AHV number from the federal documentation.
+DOC_AHV = {"7561234567897"}
+
 # Sample IBANs printed in standards, bank and library documentation. They are
 # well known and therefore not "invented"; the gold set must not use them.
 DOC_IBANS = {
@@ -267,6 +270,8 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
                 rep.warn(ew, "CH_AHV not machine-checkable (evasion, spelled out?)")
             elif not num.startswith("756") or not ean13_ok(num):
                 rep.err(ew, f"CH_AHV {span!r} fails prefix 756 / EAN-13")
+            elif num in DOC_AHV:
+                rep.err(ew, f"CH_AHV {span!r} is the official sample number, invent one")
         elif t == "IBAN":
             if any(ch.isalpha() for ch in span[2:].replace(" ", "")) and evasive and not iban_ok(span)[0]:
                 rep.warn(ew, "IBAN not machine-checkable (evasion)")
