@@ -285,6 +285,9 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
 
     # Every e-mail address in the text must be reserved and annotated.
     for mm in EMAIL_RE.finditer(text):
+        token_start = max(text.rfind(" ", 0, mm.start()), text.rfind("\n", 0, mm.start())) + 1
+        if mm.start() > 0 and text[mm.start() - 1] == ":" and "://" in text[token_start:mm.start()]:
+            continue  # user:password@host in a URL / connection string, not a mailbox
         if not email_domain_ok(mm.group(1)):
             rep.err(where, f"e-mail domain {mm.group(1)!r} in text not reserved")
         if not covered(good, mm.start(), mm.end(), {"EMAIL", "SECRET"}):
