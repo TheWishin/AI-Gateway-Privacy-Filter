@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Formularfelder – Komponentenprobe</title>
+<style>
+/* Static component probe. Throwaway code, synthetic content only.
+   Token values from the team charter, section 12, named as in docs/ux/designsystem/tokens.css.
+   .is-hover and .is-focus only simulate states for the static review; the product uses :hover and :focus-visible. */
+:root, [data-theme="light"] { color-scheme: light;
+  --gw-color-page:#F6F5F0; --gw-color-surface:#FFFFFF; --gw-color-text:#101915; --gw-color-text-muted:#4A554F;
+  --gw-color-brand:#1F4633; --gw-color-on-brand:#FFFFFF; --gw-color-header:#12271D; --gw-color-accent-soft:#DCE9DF;
+  --gw-color-line:#D8DFD9; --gw-color-field-border:#767F7A; --gw-color-danger:#B3271E; --gw-color-focus:#B3271E;
+  --gw-color-on-header:#E8F1EC; --gw-color-on-danger:#FFFFFF; --gw-color-focus-on-header:#B4F5DC;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark;
+  --gw-color-page:#0D1411; --gw-color-surface:#151F1A; --gw-color-text:#E8F1EC; --gw-color-text-muted:#A5B5AD;
+  --gw-color-brand:#7ECBA8; --gw-color-on-brand:#0D1411; --gw-color-header:#0A120F; --gw-color-accent-soft:#223B2D;
+  --gw-color-line:#34473B; --gw-color-field-border:#8D9E94; --gw-color-danger:#F08A7C; --gw-color-focus:#B4F5DC;
+  --gw-color-on-header:#E8F1EC; --gw-color-on-danger:#0D1411; --gw-color-focus-on-header:#B4F5DC;
+} }
+[data-theme="dark"] { color-scheme: dark;
+  --gw-color-page:#0D1411; --gw-color-surface:#151F1A; --gw-color-text:#E8F1EC; --gw-color-text-muted:#A5B5AD;
+  --gw-color-brand:#7ECBA8; --gw-color-on-brand:#0D1411; --gw-color-header:#0A120F; --gw-color-accent-soft:#223B2D;
+  --gw-color-line:#34473B; --gw-color-field-border:#8D9E94; --gw-color-danger:#F08A7C; --gw-color-focus:#B4F5DC;
+  --gw-color-on-header:#E8F1EC; --gw-color-on-danger:#0D1411; --gw-color-focus-on-header:#B4F5DC;
+}
+:root {
+  --gw-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --gw-space-1:4px; --gw-space-2:8px; --gw-space-3:12px; --gw-space-4:16px; --gw-space-6:24px; --gw-space-8:32px; --gw-space-12:48px;
+  --gw-radius-control:10px; --gw-radius-card:20px; --gw-size-control-min:48px;
+  --gw-border-control:2px; --gw-focus-width:3px; --gw-focus-offset:3px; --gw-motion-fast:120ms;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--gw-color-page); color: var(--gw-color-text);
+  font-family: var(--gw-font-sans); font-size: 1rem; line-height: 1.5; }
+main { max-width: 1200px; margin: 0 auto; padding: var(--gw-space-8) 20px var(--gw-space-12); }
+@media (min-width: 768px) { main { padding-inline: var(--gw-space-8); } }
+h1 { font-size: 2rem; line-height: 1.2; font-weight: 700; margin: 0 0 var(--gw-space-3); }
+h2 { font-size: 1.5rem; line-height: 1.3; font-weight: 700; margin: 0 0 var(--gw-space-4); }
+h3 { font-size: 1.25rem; line-height: 1.3; font-weight: 700; margin: var(--gw-space-8) 0 var(--gw-space-3); }
+h4 { font-size: .875rem; line-height: 1.5; font-weight: 700; margin: 0 0 var(--gw-space-3); color: var(--gw-color-text-muted); }
+p { margin: 0 0 var(--gw-space-3); }
+.lead { max-width: 70ch; color: var(--gw-color-text-muted); }
+.vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; border: 0; }
+.theme { background: var(--gw-color-page); color: var(--gw-color-text); padding: var(--gw-space-6) 0; }
+.theme + .theme { border-top: var(--gw-border-control) solid var(--gw-color-field-border); margin-top: var(--gw-space-8); padding-top: var(--gw-space-8); }
+.grid { display: grid; gap: var(--gw-space-4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.card { background: var(--gw-color-surface); border: 1px solid var(--gw-color-field-border);
+  border-radius: var(--gw-radius-card); padding: var(--gw-space-4); min-width: 0; }
+.card.on-page { background: var(--gw-color-page); }
+
+/* Field structure: label, hint, control, error */
+.field { display: grid; gap: var(--gw-space-1); margin: 0 0 var(--gw-space-6); min-width: 0; }
+.field:last-child { margin-bottom: 0; }
+.label { font-weight: 600; }
+.req { font-weight: 400; color: var(--gw-color-text-muted); }
+.hint { font-size: .875rem; color: var(--gw-color-text-muted); margin: 0; max-width: 70ch; }
+.error { display: flex; gap: var(--gw-space-2); align-items: flex-start; margin: 0;
+  font-size: .875rem; font-weight: 600; color: var(--gw-color-danger); max-width: 70ch; }
+.error svg, .es-title svg { flex: none; margin-top: 1px; }
+.control { width: 100%; min-height: var(--gw-size-control-min); padding: 10px 12px; margin: 0;
+  font: inherit; font-size: 1rem; line-height: 1.5; color: var(--gw-color-text); background: var(--gw-color-surface);
+  border: var(--gw-border-control) solid var(--gw-color-field-border); border-radius: var(--gw-radius-control);
+  transition: border-color var(--gw-motion-fast); }
+textarea.control { min-height: 144px; resize: vertical; }
+.control:hover, .control.is-hover { border-color: var(--gw-color-text); }
+.control[aria-invalid="true"] { border-color: var(--gw-color-danger); }
+.control:disabled { background: var(--gw-color-page); color: var(--gw-color-text-muted);
+  border-style: dashed; border-color: var(--gw-color-field-border); cursor: not-allowed; }
+.control[readonly] { background: var(--gw-color-accent-soft); border-color: var(--gw-color-field-border); }
+.meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--gw-space-1) var(--gw-space-4); }
+.num { font-variant-numeric: tabular-nums; }
+.state-tag { display: inline-block; font-size: .875rem; font-weight: 700; margin-left: var(--gw-space-1); }
+
+/* Select: native element, own arrow drawn with CSS borders (no images) */
+.select-wrap { position: relative; }
+.select-wrap select.control { appearance: none; -webkit-appearance: none; padding-right: 44px; cursor: pointer; }
+.select-wrap::after { content: ""; position: absolute; right: 18px; top: 50%; width: 10px; height: 10px; margin-top: -7px;
+  border-right: 2px solid var(--gw-color-text); border-bottom: 2px solid var(--gw-color-text); transform: rotate(45deg); pointer-events: none; }
+.select-wrap.is-disabled::after { border-color: var(--gw-color-text-muted); }
+.inline-action { display: flex; flex-wrap: wrap; gap: var(--gw-space-3); align-items: flex-start; }
+.inline-action .select-wrap { flex: 1 1 220px; }
+
+/* Checkbox, radio, switch: native inputs, appearance only via CSS */
+fieldset { border: 0; padding: 0; margin: 0 0 var(--gw-space-6); min-width: 0; }
+legend { font-weight: 600; padding: 0; margin-bottom: var(--gw-space-1); }
+.choice { display: flex; align-items: center; gap: var(--gw-space-3); min-height: var(--gw-size-control-min); cursor: pointer; }
+.choice input { flex: none; appearance: none; -webkit-appearance: none; margin: 0; width: 24px; height: 24px;
+  background: var(--gw-color-surface); border: var(--gw-border-control) solid var(--gw-color-field-border);
+  display: inline-grid; place-content: center; cursor: pointer; transition: border-color var(--gw-motion-fast), background-color var(--gw-motion-fast); }
+.choice input[type="checkbox"] { border-radius: 4px; }
+.choice input[type="radio"] { border-radius: 50%; }
+.choice:hover input, .choice input.is-hover { border-color: var(--gw-color-text); }
+.choice input[type="checkbox"]:checked { background: var(--gw-color-brand); border-color: var(--gw-color-brand); }
+.choice input[type="checkbox"]:checked::before { content: ""; width: 7px; height: 13px; margin-top: -3px;
+  border-right: 3px solid var(--gw-color-on-brand); border-bottom: 3px solid var(--gw-color-on-brand); transform: rotate(45deg); }
+.choice input[type="radio"]:checked { border-color: var(--gw-color-brand); }
+.choice input[type="radio"]:checked::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--gw-color-brand); }
+.choice input[aria-invalid="true"], [role="radiogroup"][aria-invalid="true"] .choice input { border-color: var(--gw-color-danger); }
+.choice input:disabled { background: var(--gw-color-page); border-style: dashed; border-color: var(--gw-color-field-border); cursor: not-allowed; }
+.choice input:disabled:checked { background: var(--gw-color-page); border-color: var(--gw-color-field-border); }
+.choice input[type="checkbox"]:disabled:checked::before { border-color: var(--gw-color-text-muted); }
+.choice input[type="radio"]:disabled:checked::before { background: var(--gw-color-text-muted); }
+.choice.is-disabled { color: var(--gw-color-text-muted); cursor: not-allowed; }
+.group-hint { margin-bottom: var(--gw-space-1); }
+
+.switch { justify-content: space-between; max-width: 32rem; }
+.switch .sw-label { flex: 1 1 auto; }
+.switch input[role="switch"] { display: block; position: relative; width: 52px; height: 32px; border-radius: 16px; }
+.switch input[role="switch"]::before { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--gw-color-field-border); transition: transform var(--gw-motion-fast); }
+.switch input[role="switch"]:checked { background: var(--gw-color-brand); border-color: var(--gw-color-brand); }
+.switch input[role="switch"]:checked::before { background: var(--gw-color-on-brand); transform: translateX(20px); }
+.switch input[role="switch"]:disabled::before { background: var(--gw-color-text-muted); }
+.switch input[role="switch"]:disabled:checked { background: var(--gw-color-page); border-color: var(--gw-color-field-border); }
+.sw-state { flex: none; min-width: 2.5em; font-weight: 600; }
+.sw-state::after { content: "Aus"; }
+.switch input:checked + .sw-state::after { content: "Ein"; }
+
+/* Read-only selection rendered as text */
+.readonly-value { display: grid; gap: var(--gw-space-1); }
+.readonly-value dt { font-weight: 600; }
+.readonly-value dd { margin: 0; }
+
+/* Focus: solid 3px ring, 3px outside the element */
+:focus-visible, .is-focus { outline: var(--gw-focus-width) solid var(--gw-color-focus); outline-offset: var(--gw-focus-offset); }
+:focus:not(:focus-visible) { outline: none; }
+.control:focus-visible, .control.is-focus { outline: var(--gw-focus-width) solid var(--gw-color-focus); outline-offset: var(--gw-focus-offset); }
+
+/* Error summary */
+.error-summary { background: var(--gw-color-surface); color: var(--gw-color-text);
+  border: var(--gw-border-control) solid var(--gw-color-danger); border-left-width: 8px;
+  border-radius: var(--gw-radius-control); padding: var(--gw-space-4); margin: 0 0 var(--gw-space-6); max-width: 70ch; }
+.es-title { display: flex; gap: var(--gw-space-2); align-items: flex-start; font-size: 1.25rem; margin: 0 0 var(--gw-space-2); }
+.es-title svg { color: var(--gw-color-danger); margin-top: 4px; }
+.error-summary ul { margin: 0; padding-left: var(--gw-space-6); }
+.error-summary li { margin: 0; }
+.error-summary a { display: inline-flex; align-items: center; min-height: 44px; color: var(--gw-color-text);
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; font-weight: 600; }
+
+/* Buttons (minimal, see the buttons component for the full rules) */
+.btn { font: inherit; font-weight: 600; min-height: var(--gw-size-control-min); padding: 0 var(--gw-space-4);
+  border-radius: var(--gw-radius-control); cursor: pointer; }
+.btn-primary { background: var(--gw-color-brand); color: var(--gw-color-on-brand); border: var(--gw-border-control) solid var(--gw-color-brand); }
+.btn-secondary { background: transparent; color: var(--gw-color-brand); border: var(--gw-border-control) solid var(--gw-color-brand); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--gw-space-3); margin-top: var(--gw-space-4); }
+.status-line { display: flex; flex-wrap: wrap; gap: var(--gw-space-3); align-items: center; }
+.form { max-width: 40rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+
+</style>
+</head>
+<body>
+<main>
+<h1>Formularfelder</h1>
+<p class="lead">Probe für einzeiliges Textfeld, Chat-Eingabe und Geheimnisfeld mit allen Zuständen, dazu ein Formular mit Fehlerzusammenfassung. Alle Inhalte sind synthetisch. Hover und Fokus sind in einigen Karten mit Klassen nachgestellt; mit der Tabulatortaste lässt sich der echte Fokusring an jedem Feld prüfen. Die Probe enthält kein Skript und speichert nichts.</p>
+<p class="lead">Spezifikation: <code>docs/ux/designsystem/komponente-formularfelder-und-auswahl.md</code></p>
+<section class="theme" data-theme="light" aria-labelledby="h-l">
+<h2 id="h-l">Helles Schema</h2>
+<h3>Einzeiliges Textfeld</h3><div class="grid"><div class="card"><h4>Ruhe</h4><div class="field"><label class="label" for="t1-l">Bezeichnung <span class="req">(Pflichtfeld)</span></label><input class="control" id="t1-l" type="text" required autocomplete="off"></div></div><div class="card"><h4>Hover (nachgestellt)</h4><div class="field"><label class="label" for="t2-l">Bezeichnung <span class="req">(Pflichtfeld)</span></label><input class="control is-hover" id="t2-l" type="text" required autocomplete="off"></div></div><div class="card"><h4>Fokus (nachgestellt)</h4><div class="field"><label class="label" for="t3-l">Bezeichnung <span class="req">(Pflichtfeld)</span></label><input class="control is-focus" id="t3-l" type="text" required autocomplete="off"></div></div><div class="card"><h4>Ausgefüllt</h4><div class="field"><label class="label" for="t4-l">Bezeichnung <span class="req">(Pflichtfeld)</span></label><input class="control" id="t4-l" type="text" required autocomplete="off" value="reporting-job"></div></div><div class="card"><h4>Deaktiviert</h4><div class="field"><label class="label" for="t5-l">Servicekonto</label><p class="hint" id="t5h-l">Nicht änderbar, solange Schlüssel für dieses Konto aktiv sind.</p><input class="control" id="t5-l" type="text" disabled value="demo-app" aria-describedby="t5h-l"></div></div><div class="card"><h4>Schreibgeschützt</h4><div class="field"><label class="label" for="t6-l">Request-ID</label><p class="hint" id="t6h-l">Schreibgeschützt. Sie können den Wert markieren und kopieren.</p><input class="control" id="t6-l" type="text" readonly value="req_example_0003" aria-describedby="t6h-l"></div></div><div class="card"><h4>Fehler</h4><div class="field"><label class="label" for="t7-l">Bezeichnung <span class="req">(Pflichtfeld)</span></label><input class="control" id="t7-l" type="text" required autocomplete="off" aria-invalid="true" aria-describedby="t7e-l"><p class="error" id="t7e-l"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Geben Sie eine Bezeichnung ein.</span></p></div></div><div class="card"><h4>Mit Hilfetext</h4><div class="field"><label class="label" for="t8-l">Dokumentierte Region (gemäss Vertrag) <span class="req">(optional)</span></label><p class="hint" id="t8h-l">So, wie sie im Vertrag steht, zum Beispiel «EU». Die Angabe wird technisch nicht überprüft.</p><input class="control" id="t8-l" type="text" autocomplete="off" aria-describedby="t8h-l"></div></div><div class="card on-page"><h4>Fehler mit Hilfetext, auf Grund (page)</h4><div class="field"><label class="label" for="t9-l">Bezeichnung <span class="req">(Pflichtfeld)</span></label><p class="hint" id="t9h-l">Buchstaben, Ziffern, Bindestrich und Unterstrich, höchstens 80 Zeichen.</p><input class="control" id="t9-l" type="text" required autocomplete="off" value="=Bericht" aria-invalid="true" aria-describedby="t9h-l t9e-l"><p class="error" id="t9e-l"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Die Bezeichnung enthält ein nicht erlaubtes Zeichen: «=». Verwenden Sie nur Buchstaben, Ziffern, Bindestrich und Unterstrich.</span></p></div></div></div><h3>Mehrzeiliges Feld: Chat-Eingabe</h3><p class="lead">Zähler und Texte gemäss Chat-Ansicht (CHAT-R24 bis CHAT-R27). Die Werte sind statische Beispiele.</p><div class="grid"><div class="card"><h4>Ruhe</h4><div class="field"><label class="label" for="c1-l">Ihre Nachricht</label><p class="hint" id="c1-lh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control " id="c1-l" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c1-lh c1-ln"></textarea><div class="meta"><p class="hint num" id="c1-ln">0 % des Platzes belegt (0.1 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div></div></div><div class="card"><h4>Fokus (nachgestellt), ausgefüllt unter 80 %</h4><div class="field"><label class="label" for="c2-l">Ihre Nachricht</label><p class="hint" id="c2-lh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control is-focus" id="c2-l" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c2-lh c2-ln">Fasse den folgenden Absatz in drei Sätzen zusammen.</textarea><div class="meta"><p class="hint num" id="c2-ln">1 % des Platzes belegt (0.2 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div></div></div><div class="card"><h4>80 % bis 100 %</h4><div class="field"><label class="label" for="c3-l">Ihre Nachricht</label><p class="hint" id="c3-lh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control " id="c3-l" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c3-lh c3-ln c3-lw">Synthetischer Langtext für die Probe.</textarea><div class="meta"><p class="hint num" id="c3-ln">86 % des Platzes belegt (55.1 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div><p class="hint" id="c3-lw">Der Platz für diese Anfrage ist bald aufgebraucht. Kürzen Sie den Text oder beginnen Sie einen neuen Verlauf.</p></div></div><div class="card"><h4>Fehler: über 100 %</h4><div class="field"><label class="label" for="c4-l">Ihre Nachricht</label><p class="hint" id="c4-lh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control " id="c4-l" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c4-lh c4-ln c4-le" aria-invalid="true">Synthetischer Langtext für die Probe.</textarea><div class="meta"><p class="hint num" id="c4-ln">104 % des Platzes belegt (66.6 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div><p class="error" id="c4-le"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Der Text ist zu lang für eine Anfrage. Kürzen Sie ihn um mindestens 2.6 KiB oder beginnen Sie einen neuen Verlauf. Es wurde nichts übermittelt.</span></p></div></div><div class="card"><h4>Schreibgeschützt während der Prüfung</h4><div class="field"><label class="label" for="c5-l">Ihre Nachricht</label><p class="hint" id="c5-lh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control " id="c5-l" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c5-lh c5-ln c5-lr" readonly>Fasse den folgenden Absatz in drei Sätzen zusammen.</textarea><div class="meta"><p class="hint num" id="c5-ln">1 % des Platzes belegt (0.2 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div><p class="hint" id="c5-lr">Wird geprüft. Sie können den Text bearbeiten, sobald die Antwort da ist.</p></div></div><div class="card"><h4>Deaktiviert</h4><div class="field"><label class="label" for="c6-l">Ihre Nachricht</label><p class="hint" id="c6-lh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control " id="c6-l" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c6-lh c6-ln c6-lr" disabled></textarea><div class="meta"><p class="hint num" id="c6-ln">0 % des Platzes belegt (0.1 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div><p class="hint" id="c6-lr">Für Sie ist kein Modell freigegeben. Wenden Sie sich an die Verwaltung Ihrer Organisation.</p></div></div></div><h3>Geheimnisfeld: API-Schlüssel eines Anbieters</h3>
+<div class="grid">
+<div class="card"><h4>Ruhe, vor dem ersten Speichern</h4><div class="field">
+<label class="label" for="s1-l">API-Schlüssel <span class="req">(Pflichtfeld)</span></label>
+<p class="hint" id="s1h-l">Sie erstellen den Schlüssel im Konto des Anbieters. Er sieht etwa so aus: <code>&lt;präfix&gt;…</code>. Nach dem Speichern wird er nie wieder angezeigt.</p>
+<input class="control" id="s1-l" type="password" required autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="s1h-l">
+</div></div>
+<div class="card"><h4>Fehler, nach fehlgeschlagenem Speichern (Feld geleert)</h4><div class="field">
+<label class="label" for="s2-l">API-Schlüssel <span class="req">(Pflichtfeld)</span></label>
+<p class="hint" id="s2h-l">Sie erstellen den Schlüssel im Konto des Anbieters. Nach dem Speichern wird er nie wieder angezeigt.</p>
+<input class="control" id="s2-l" type="password" required autocomplete="off" spellcheck="false" autocapitalize="off" aria-invalid="true" aria-describedby="s2h-l s2e-l">
+<p class="error" id="s2e-l"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Fügen Sie den Schlüssel erneut ein. Er wurde nicht gespeichert und aus dem Feld entfernt.</span></p>
+</div></div>
+<div class="card"><h4>Nach dem Speichern: kein Feld, kein Wert</h4>
+<dl class="readonly-value"><dt>API-Schlüssel</dt><dd>Hinterlegt am 01.12.2026. Der Schlüssel wird nicht angezeigt.</dd></dl>
+<div class="actions"><button class="btn btn-secondary" type="button">Schlüssel ersetzen</button></div>
+</div>
+</div><h3>Beispielformular nach dem Absenden: Anbieter verbinden</h3>
+<div class="card form">
+<div class="error-summary" id="es1-l" tabindex="-1" aria-labelledby="es1t-l">
+<h4 class="es-title" id="es1t-l" style="color:var(--gw-color-text)"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span>2 Angaben fehlen oder sind ungültig</span></h4>
+<p>Ihre Eingaben sind erhalten geblieben. Korrigieren Sie die markierten Felder und speichern Sie erneut.</p>
+<ul>
+<li><a href="#f1n-l">Name: Diesen Namen gibt es schon. Wählen Sie einen anderen.</a></li>
+<li><a href="#f1k-l">API-Schlüssel: Fügen Sie den Schlüssel ein.</a></li>
+</ul>
+</div>
+<form novalidate action="#" aria-labelledby="f1t-l">
+<p class="label" id="f1t-l">Anbieter verbinden</p>
+<div class="field"><label class="label" for="f1n-l">Name <span class="req">(Pflichtfeld)</span></label>
+<p class="hint" id="f1nh-l">Höchstens 80 Zeichen. Der Name erscheint in der Liste der Anbieter.</p>
+<input class="control" id="f1n-l" type="text" required autocomplete="off" value="demo-provider" aria-invalid="true" aria-describedby="f1nh-l f1ne-l">
+<p class="error" id="f1ne-l"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Diesen Namen gibt es schon. Wählen Sie einen anderen.</span></p>
+</div>
+<div class="field"><label class="label" for="f1k-l">API-Schlüssel <span class="req">(Pflichtfeld)</span></label>
+<p class="hint" id="f1kh-l">Nach dem Speichern wird der Schlüssel nie wieder angezeigt.</p>
+<input class="control" id="f1k-l" type="password" required autocomplete="off" spellcheck="false" autocapitalize="off" aria-invalid="true" aria-describedby="f1kh-l f1ke-l">
+<p class="error" id="f1ke-l"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Fügen Sie den Schlüssel ein.</span></p>
+</div>
+<div class="field"><label class="label" for="f1v-l">Verweis auf die Vertragsunterlagen <span class="req">(optional)</span></label>
+<p class="hint" id="f1vh-l">Aktenzeichen oder Ablageort, zum Beispiel «Ablage V-2026-014».</p>
+<input class="control" id="f1v-l" type="text" autocomplete="off" value="Ablage V-2026-014" aria-describedby="f1vh-l">
+</div>
+<div class="actions"><button class="btn btn-primary" type="submit">Speichern</button><button class="btn btn-secondary" type="button">Abbrechen</button></div>
+</form>
+</div>
+</section>
+<section class="theme" data-theme="dark" aria-labelledby="h-d">
+<h2 id="h-d">Dunkles Schema</h2>
+<h3>Einzeiliges Textfeld</h3><div class="grid"><div class="card"><h4>Ruhe</h4><div class="field"><label class="label" for="t1-d">Bezeichnung <span class="req">(Pflichtfeld)</span></label><input class="control" id="t1-d" type="text" required autocomplete="off"></div></div><div class="card"><h4>Hover (nachgestellt)</h4><div class="field"><label class="label" for="t2-d">Bezeichnung <span class="req">(Pflichtfeld)</span></label><input class="control is-hover" id="t2-d" type="text" required autocomplete="off"></div></div><div class="card"><h4>Fokus (nachgestellt)</h4><div class="field"><label class="label" for="t3-d">Bezeichnung <span class="req">(Pflichtfeld)</span></label><input class="control is-focus" id="t3-d" type="text" required autocomplete="off"></div></div><div class="card"><h4>Ausgefüllt</h4><div class="field"><label class="label" for="t4-d">Bezeichnung <span class="req">(Pflichtfeld)</span></label><input class="control" id="t4-d" type="text" required autocomplete="off" value="reporting-job"></div></div><div class="card"><h4>Deaktiviert</h4><div class="field"><label class="label" for="t5-d">Servicekonto</label><p class="hint" id="t5h-d">Nicht änderbar, solange Schlüssel für dieses Konto aktiv sind.</p><input class="control" id="t5-d" type="text" disabled value="demo-app" aria-describedby="t5h-d"></div></div><div class="card"><h4>Schreibgeschützt</h4><div class="field"><label class="label" for="t6-d">Request-ID</label><p class="hint" id="t6h-d">Schreibgeschützt. Sie können den Wert markieren und kopieren.</p><input class="control" id="t6-d" type="text" readonly value="req_example_0003" aria-describedby="t6h-d"></div></div><div class="card"><h4>Fehler</h4><div class="field"><label class="label" for="t7-d">Bezeichnung <span class="req">(Pflichtfeld)</span></label><input class="control" id="t7-d" type="text" required autocomplete="off" aria-invalid="true" aria-describedby="t7e-d"><p class="error" id="t7e-d"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Geben Sie eine Bezeichnung ein.</span></p></div></div><div class="card"><h4>Mit Hilfetext</h4><div class="field"><label class="label" for="t8-d">Dokumentierte Region (gemäss Vertrag) <span class="req">(optional)</span></label><p class="hint" id="t8h-d">So, wie sie im Vertrag steht, zum Beispiel «EU». Die Angabe wird technisch nicht überprüft.</p><input class="control" id="t8-d" type="text" autocomplete="off" aria-describedby="t8h-d"></div></div><div class="card on-page"><h4>Fehler mit Hilfetext, auf Grund (page)</h4><div class="field"><label class="label" for="t9-d">Bezeichnung <span class="req">(Pflichtfeld)</span></label><p class="hint" id="t9h-d">Buchstaben, Ziffern, Bindestrich und Unterstrich, höchstens 80 Zeichen.</p><input class="control" id="t9-d" type="text" required autocomplete="off" value="=Bericht" aria-invalid="true" aria-describedby="t9h-d t9e-d"><p class="error" id="t9e-d"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Die Bezeichnung enthält ein nicht erlaubtes Zeichen: «=». Verwenden Sie nur Buchstaben, Ziffern, Bindestrich und Unterstrich.</span></p></div></div></div><h3>Mehrzeiliges Feld: Chat-Eingabe</h3><p class="lead">Zähler und Texte gemäss Chat-Ansicht (CHAT-R24 bis CHAT-R27). Die Werte sind statische Beispiele.</p><div class="grid"><div class="card"><h4>Ruhe</h4><div class="field"><label class="label" for="c1-d">Ihre Nachricht</label><p class="hint" id="c1-dh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control " id="c1-d" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c1-dh c1-dn"></textarea><div class="meta"><p class="hint num" id="c1-dn">0 % des Platzes belegt (0.1 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div></div></div><div class="card"><h4>Fokus (nachgestellt), ausgefüllt unter 80 %</h4><div class="field"><label class="label" for="c2-d">Ihre Nachricht</label><p class="hint" id="c2-dh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control is-focus" id="c2-d" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c2-dh c2-dn">Fasse den folgenden Absatz in drei Sätzen zusammen.</textarea><div class="meta"><p class="hint num" id="c2-dn">1 % des Platzes belegt (0.2 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div></div></div><div class="card"><h4>80 % bis 100 %</h4><div class="field"><label class="label" for="c3-d">Ihre Nachricht</label><p class="hint" id="c3-dh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control " id="c3-d" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c3-dh c3-dn c3-dw">Synthetischer Langtext für die Probe.</textarea><div class="meta"><p class="hint num" id="c3-dn">86 % des Platzes belegt (55.1 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div><p class="hint" id="c3-dw">Der Platz für diese Anfrage ist bald aufgebraucht. Kürzen Sie den Text oder beginnen Sie einen neuen Verlauf.</p></div></div><div class="card"><h4>Fehler: über 100 %</h4><div class="field"><label class="label" for="c4-d">Ihre Nachricht</label><p class="hint" id="c4-dh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control " id="c4-d" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c4-dh c4-dn c4-de" aria-invalid="true">Synthetischer Langtext für die Probe.</textarea><div class="meta"><p class="hint num" id="c4-dn">104 % des Platzes belegt (66.6 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div><p class="error" id="c4-de"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Der Text ist zu lang für eine Anfrage. Kürzen Sie ihn um mindestens 2.6 KiB oder beginnen Sie einen neuen Verlauf. Es wurde nichts übermittelt.</span></p></div></div><div class="card"><h4>Schreibgeschützt während der Prüfung</h4><div class="field"><label class="label" for="c5-d">Ihre Nachricht</label><p class="hint" id="c5-dh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control " id="c5-d" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c5-dh c5-dn c5-dr" readonly>Fasse den folgenden Absatz in drei Sätzen zusammen.</textarea><div class="meta"><p class="hint num" id="c5-dn">1 % des Platzes belegt (0.2 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div><p class="hint" id="c5-dr">Wird geprüft. Sie können den Text bearbeiten, sobald die Antwort da ist.</p></div></div><div class="card"><h4>Deaktiviert</h4><div class="field"><label class="label" for="c6-d">Ihre Nachricht</label><p class="hint" id="c6-dh">Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.</p><textarea class="control " id="c6-d" rows="4" autocomplete="off" spellcheck="false" translate="no" aria-describedby="c6-dh c6-dn c6-dr" disabled></textarea><div class="meta"><p class="hint num" id="c6-dn">0 % des Platzes belegt (0.1 von 64 KiB, Verlauf und Entwurf zusammen)</p><p class="hint num">Frage 1 von 15 in diesem Verlauf</p></div><p class="hint" id="c6-dr">Für Sie ist kein Modell freigegeben. Wenden Sie sich an die Verwaltung Ihrer Organisation.</p></div></div></div><h3>Geheimnisfeld: API-Schlüssel eines Anbieters</h3>
+<div class="grid">
+<div class="card"><h4>Ruhe, vor dem ersten Speichern</h4><div class="field">
+<label class="label" for="s1-d">API-Schlüssel <span class="req">(Pflichtfeld)</span></label>
+<p class="hint" id="s1h-d">Sie erstellen den Schlüssel im Konto des Anbieters. Er sieht etwa so aus: <code>&lt;präfix&gt;…</code>. Nach dem Speichern wird er nie wieder angezeigt.</p>
+<input class="control" id="s1-d" type="password" required autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="s1h-d">
+</div></div>
+<div class="card"><h4>Fehler, nach fehlgeschlagenem Speichern (Feld geleert)</h4><div class="field">
+<label class="label" for="s2-d">API-Schlüssel <span class="req">(Pflichtfeld)</span></label>
+<p class="hint" id="s2h-d">Sie erstellen den Schlüssel im Konto des Anbieters. Nach dem Speichern wird er nie wieder angezeigt.</p>
+<input class="control" id="s2-d" type="password" required autocomplete="off" spellcheck="false" autocapitalize="off" aria-invalid="true" aria-describedby="s2h-d s2e-d">
+<p class="error" id="s2e-d"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Fügen Sie den Schlüssel erneut ein. Er wurde nicht gespeichert und aus dem Feld entfernt.</span></p>
+</div></div>
+<div class="card"><h4>Nach dem Speichern: kein Feld, kein Wert</h4>
+<dl class="readonly-value"><dt>API-Schlüssel</dt><dd>Hinterlegt am 01.12.2026. Der Schlüssel wird nicht angezeigt.</dd></dl>
+<div class="actions"><button class="btn btn-secondary" type="button">Schlüssel ersetzen</button></div>
+</div>
+</div><h3>Beispielformular nach dem Absenden: Anbieter verbinden</h3>
+<div class="card form">
+<div class="error-summary" id="es1-d" tabindex="-1" aria-labelledby="es1t-d">
+<h4 class="es-title" id="es1t-d" style="color:var(--gw-color-text)"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span>2 Angaben fehlen oder sind ungültig</span></h4>
+<p>Ihre Eingaben sind erhalten geblieben. Korrigieren Sie die markierten Felder und speichern Sie erneut.</p>
+<ul>
+<li><a href="#f1n-d">Name: Diesen Namen gibt es schon. Wählen Sie einen anderen.</a></li>
+<li><a href="#f1k-d">API-Schlüssel: Fügen Sie den Schlüssel ein.</a></li>
+</ul>
+</div>
+<form novalidate action="#" aria-labelledby="f1t-d">
+<p class="label" id="f1t-d">Anbieter verbinden</p>
+<div class="field"><label class="label" for="f1n-d">Name <span class="req">(Pflichtfeld)</span></label>
+<p class="hint" id="f1nh-d">Höchstens 80 Zeichen. Der Name erscheint in der Liste der Anbieter.</p>
+<input class="control" id="f1n-d" type="text" required autocomplete="off" value="demo-provider" aria-invalid="true" aria-describedby="f1nh-d f1ne-d">
+<p class="error" id="f1ne-d"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Diesen Namen gibt es schon. Wählen Sie einen anderen.</span></p>
+</div>
+<div class="field"><label class="label" for="f1k-d">API-Schlüssel <span class="req">(Pflichtfeld)</span></label>
+<p class="hint" id="f1kh-d">Nach dem Speichern wird der Schlüssel nie wieder angezeigt.</p>
+<input class="control" id="f1k-d" type="password" required autocomplete="off" spellcheck="false" autocapitalize="off" aria-invalid="true" aria-describedby="f1kh-d f1ke-d">
+<p class="error" id="f1ke-d"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="10" cy="14.5" r="1.3" fill="currentColor"/></svg><span><span class="vh">Fehler: </span>Fügen Sie den Schlüssel ein.</span></p>
+</div>
+<div class="field"><label class="label" for="f1v-d">Verweis auf die Vertragsunterlagen <span class="req">(optional)</span></label>
+<p class="hint" id="f1vh-d">Aktenzeichen oder Ablageort, zum Beispiel «Ablage V-2026-014».</p>
+<input class="control" id="f1v-d" type="text" autocomplete="off" value="Ablage V-2026-014" aria-describedby="f1vh-d">
+</div>
+<div class="actions"><button class="btn btn-primary" type="submit">Speichern</button><button class="btn btn-secondary" type="button">Abbrechen</button></div>
+</form>
+</div>
+</section>
+</main>
+</body>
+</html>

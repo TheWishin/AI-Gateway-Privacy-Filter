@@ -1,0 +1,845 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>API-Schlüssel – Gateway AI (Prototyp)</title>
+<!--
+  Static throwaway prototype (concept phase). Screen S-60 "API Keys".
+  Refs: Master v0.2 §07 Admin Screens (API Keys), §04 Auth und Schluessel, §05 api_keys,
+  §06 POST /api/v1/service-accounts/{id}/keys (secret once), DELETE /api/v1/keys/{id};
+  docs/ux/ux-konzept.md 5.4 (wireframe S-60), 8.2 (dialogs, forms), 10 (RISK-UX-08, RISK-UX-10).
+  Assumptions: key name and per-key scopes (subset of the service account) are not in §05 api_keys;
+  rotation = create a new key, then revoke the old one (no rotate endpoint in §06).
+  All sample data is synthetic. Example secrets are built at runtime from parts and are
+  deliberately not in any real key format. No external resources, no framework, no storage.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #F6F5F0;
+    --surface: #FFFFFF;
+    --text: #101915;
+    --text-muted: #4A554F;
+    --brand: #1F4633;
+    --on-brand: #FFFFFF;
+    --header: #12271D;
+    --on-header: #E8F1EC;
+    --accent-soft: #DCE9DF;
+    --line: #D8DFD9;
+    --field-border: #767F7A;
+    --danger: #B3271E;
+    --on-danger: #FFFFFF;
+    --focus: #B3271E;
+    --focus-on-header: #B4F5DC;
+    --brand-hover: #173626;
+    --danger-hover: #8F1F18;
+    --scrim: rgba(13, 20, 17, .62);
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-12: 48px;
+    --radius-control: 10px;
+    --radius-card: 20px;
+    --gutter: 20px;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-code: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0D1411;
+      --surface: #151F1A;
+      --text: #E8F1EC;
+      --text-muted: #A5B5AD;
+      --brand: #7ECBA8;
+      --on-brand: #0D1411;
+      --header: #0A120F;
+      --on-header: #E8F1EC;
+      --accent-soft: #223B2D;
+      --line: #34473B;
+      --field-border: #8D9E94;
+      --danger: #F08A7C;
+      --on-danger: #0D1411;
+      --focus: #B4F5DC;
+      --focus-on-header: #B4F5DC;
+      --brand-hover: #9BDABD;
+      --danger-hover: #F5A99E;
+      --scrim: rgba(0, 0, 0, .72);
+    }
+  }
+  @media (min-width: 768px) {
+    :root { --gutter: 32px; }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: 16px; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 1rem;
+    line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+  html:has(body.modal-offen), body.modal-offen { overflow: hidden; }
+  h1, h2, h3, p, ol, ul, dl, dd, table, fieldset, legend { margin: 0; padding: 0; }
+  fieldset { border: 0; min-width: 0; }
+  ol, ul { list-style: none; }
+
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  main[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
+
+  a { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  a:hover { text-decoration-thickness: 2px; }
+
+  .code { font-family: var(--font-code); font-size: .9375rem; overflow-wrap: anywhere; }
+
+  .nur-vorlesen {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+
+  .sprung {
+    position: absolute; left: var(--gutter); top: -200px; z-index: 5;
+    display: inline-flex; align-items: center; min-height: 48px; padding: 0 var(--space-4);
+    background: var(--surface); color: var(--brand); font-weight: 600;
+    border: 2px solid var(--brand); border-radius: var(--radius-control);
+  }
+  .sprung:focus { top: var(--space-2); outline-color: var(--focus-on-header); }
+
+  /* Shell */
+  .kopf { background: var(--header); color: var(--on-header); }
+  .kopf :focus-visible { outline-color: var(--focus-on-header); }
+  .kopf-innen {
+    padding: var(--space-2) var(--gutter); min-height: 64px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-6);
+  }
+  .marke { display: flex; align-items: center; gap: var(--space-3); font-size: 1.125rem; font-weight: 700; }
+  .demo {
+    font-size: .875rem; font-weight: 700; line-height: 1; padding: 6px var(--space-2);
+    border: 1px solid var(--on-header); border-radius: 6px;
+  }
+  .kopf-konto { font-size: .875rem; }
+  .menu-knopf {
+    display: none; align-items: center; gap: var(--space-2); min-height: 48px; padding: 0 var(--space-4);
+    font: inherit; font-weight: 600; color: var(--on-header); background: transparent;
+    border: 2px solid var(--on-header); border-radius: var(--radius-control); cursor: pointer;
+  }
+  .menu-knopf svg { width: 20px; height: 20px; }
+
+  .rahmen { display: block; }
+  .navi { background: var(--surface); border-bottom: 1px solid var(--line); padding: var(--space-2) var(--gutter); }
+  .navi ul { display: grid; gap: var(--space-1); }
+  .navi a {
+    display: flex; align-items: center; min-height: 48px; padding: 0 var(--space-4);
+    color: var(--text); text-decoration: none; border-radius: var(--radius-control);
+  }
+  .navi a:hover { background: var(--accent-soft); }
+  .navi a[aria-current="page"] { background: var(--accent-soft); font-weight: 700; box-shadow: inset 4px 0 0 var(--brand); }
+
+  .js .menu-knopf { display: inline-flex; }
+  .js .navi:not(.offen) { display: none; }
+
+  @media (min-width: 1024px) {
+    .js .menu-knopf { display: none; }
+    .js .navi:not(.offen), .navi { display: block; }
+    .rahmen { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: calc(100vh - 64px); }
+    .navi { border-bottom: 0; border-right: 1px solid var(--line); padding: var(--space-6) var(--space-4); }
+  }
+
+  .inhalt { max-width: 1080px; padding: var(--space-6) var(--gutter) var(--space-12); }
+  .inhalt > * + * { margin-top: var(--space-6); }
+
+  /* Prototype note: not part of the product UI */
+  .prototyp {
+    border: 1px dashed var(--field-border); border-radius: var(--radius-control);
+    padding: var(--space-3) var(--space-4); font-size: .875rem; color: var(--text-muted);
+  }
+  .prototyp strong { color: var(--text); }
+
+  .pfad { font-size: .875rem; color: var(--text-muted); }
+  h1 { font-size: 1.75rem; line-height: 1.2; font-weight: 700; margin-top: var(--space-1); }
+  .einleitung { max-width: 68ch; margin-top: var(--space-2); }
+
+  .karte { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-6); }
+  @media (max-width: 480px) { .karte { padding: var(--space-4); } }
+  .karte h2 { font-size: 1.25rem; line-height: 1.3; font-weight: 700; }
+
+  .konto { display: grid; gap: var(--space-4); }
+  @media (min-width: 900px) { .konto { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } }
+  .angaben { display: grid; gap: var(--space-2); margin-top: var(--space-3); }
+  .angaben div { display: grid; gap: 0 var(--space-4); }
+  @media (min-width: 600px) { .angaben div { grid-template-columns: 200px minmax(0, 1fr); } }
+  .angaben dt { font-size: .875rem; color: var(--text-muted); }
+  .klein { font-size: .875rem; color: var(--text-muted); }
+  .konto .klein { margin-top: var(--space-3); max-width: 64ch; }
+
+  .scopes { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+  .scope {
+    font-family: var(--font-code); font-size: .875rem; line-height: 1.4;
+    padding: 1px var(--space-2); border: 1px solid var(--field-border); border-radius: 6px; white-space: nowrap;
+  }
+
+  /* Buttons */
+  .knopf {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 48px; padding: var(--space-2) var(--space-6);
+    font: inherit; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none;
+    border-radius: var(--radius-control); border: 2px solid var(--brand); cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+  .knopf-haupt { background: var(--brand); color: var(--on-brand); }
+  .knopf-haupt:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+  .knopf-neben { background: transparent; color: var(--brand); }
+  .knopf-neben:hover { background: var(--accent-soft); }
+  .knopf-gefahr { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
+  .knopf-gefahr:hover { background: var(--danger-hover); border-color: var(--danger-hover); }
+  .knopf-gefahr-neben { background: transparent; border-color: var(--danger); color: var(--danger); }
+  .knopf-gefahr-neben:hover { background: var(--accent-soft); }
+  .knopf-klein { padding: var(--space-2) var(--space-4); }
+
+  .aktionen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  @media (max-width: 480px) { .aktionen .knopf { flex: 1 1 100%; } }
+
+  .meldung-status:empty { display: none; }
+  .meldung-status {
+    padding: var(--space-3) var(--space-4); border-radius: var(--radius-control);
+    background: var(--accent-soft); border-left: 4px solid var(--brand);
+  }
+
+  /* Form */
+  .formular { border: 2px solid var(--brand); }
+  .formular > * + * { margin-top: var(--space-6); }
+  .feld > label { display: block; font-weight: 600; }
+  .feld-hinweis { margin-top: var(--space-1); font-size: .875rem; color: var(--text-muted); max-width: 64ch; }
+  .feld-fehler { margin-top: var(--space-1); color: var(--danger); font-weight: 600; }
+  input[type="text"], select {
+    display: block; width: 100%; max-width: 420px; min-height: 48px; margin-top: var(--space-2);
+    padding: 0 var(--space-3); font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--field-border); border-radius: var(--radius-control);
+  }
+  select { max-width: 240px; }
+  [aria-invalid="true"] { border: 2px solid var(--danger) !important; }
+  legend { font-weight: 600; }
+  .wahlen { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+  @media (min-width: 768px) { .wahlen { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 760px; } }
+  .wahl {
+    display: flex; align-items: flex-start; gap: var(--space-3); min-height: 48px;
+    padding: var(--space-3) var(--space-4); border: 1px solid var(--field-border); border-radius: var(--radius-control);
+    cursor: pointer;
+  }
+  .wahl input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--brand); }
+  .wahl:has(input:checked) { border: 2px solid var(--brand); padding: 11px 15px; background: var(--accent-soft); }
+  .wahl:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
+  .wahl input:focus-visible { outline: none; }
+  .wahl .code { display: block; font-weight: 600; }
+  .wahl span span { display: block; font-size: .875rem; }
+  .fehlerliste { border: 2px solid var(--danger); border-radius: var(--radius-control); padding: var(--space-4); }
+  .fehlerliste h3 { font-size: 1rem; font-weight: 700; }
+  .fehlerliste ul { margin-top: var(--space-2); }
+  .fehlerliste a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+
+  /* Key table, cards below 768px */
+  .liste-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); }
+  .tabelle { width: 100%; margin-top: var(--space-4); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .tabelle caption { text-align: left; font-size: .875rem; color: var(--text-muted); padding-bottom: var(--space-2); }
+  .tabelle th, .tabelle td { text-align: left; vertical-align: top; padding: var(--space-3) var(--space-3) var(--space-3) 0; border-top: 1px solid var(--line); }
+  .tabelle thead th { border-top: 0; font-size: .875rem; font-weight: 700; color: var(--text-muted); }
+  .tabelle tbody th { font-weight: 700; }
+  .tabelle .code { display: block; font-weight: 400; color: var(--text-muted); }
+  .tabelle td:last-child { padding-right: 0; }
+  .zeile-aktionen { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .zeile-aktionen .knopf { min-width: 124px; }
+  .zeile-hinweis { margin-top: var(--space-2); font-size: .875rem; color: var(--text-muted); }
+  .widerrufen th, .widerrufen td { color: var(--text-muted); }
+
+  .status {
+    display: inline-flex; align-items: center; min-height: 28px; padding: 2px var(--space-2);
+    font-size: .875rem; font-weight: 700; line-height: 1.3; border-radius: 6px; white-space: nowrap;
+  }
+  .status-aktiv { background: var(--accent-soft); color: var(--text); border: 1px solid var(--brand); }
+  .status-bald { color: var(--text); border: 2px solid var(--danger); }
+  .status-widerrufen { color: var(--text-muted); border: 1px dashed var(--field-border); }
+  .status-detail { display: block; font-size: .875rem; color: var(--text-muted); margin-top: var(--space-1); }
+
+  @media (max-width: 767px) {
+    .tabelle, .tabelle tbody, .tabelle tr, .tabelle th, .tabelle td { display: block; }
+    .tabelle caption { display: block; }
+    .tabelle thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .tabelle tbody tr { border-top: 1px solid var(--line); padding: var(--space-4) 0; }
+    .tabelle tbody th, .tabelle tbody td { border: 0; padding: var(--space-1) 0; }
+    .tabelle tbody td::before {
+      content: attr(data-label); display: block; font-size: .875rem; font-weight: 400; color: var(--text-muted);
+    }
+    .tabelle tbody td.zelle-aktionen::before { display: none; }
+    .tabelle tbody td.zelle-aktionen { padding-top: var(--space-3); }
+    .zeile-aktionen .knopf { flex: 1 1 140px; }
+  }
+
+  /* Dialogs */
+  .schleier {
+    position: fixed; inset: 0; z-index: 10; background: var(--scrim);
+    display: flex; align-items: center; justify-content: center; padding: var(--space-4);
+    overflow-y: auto;
+  }
+  .dialog {
+    width: 100%; max-width: 640px; max-height: calc(100vh - 32px); overflow-y: auto;
+    background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-card);
+    padding: var(--space-6);
+  }
+  @media (max-width: 480px) { .dialog { padding: var(--space-4); } .schleier { padding: var(--space-2); } }
+  .dialog > * + * { margin-top: var(--space-4); }
+  .dialog h2 { font-size: 1.375rem; line-height: 1.25; font-weight: 700; }
+  .warnung { border: 2px solid var(--danger); border-radius: var(--radius-control); padding: var(--space-3) var(--space-4); }
+  .warnung strong { display: block; }
+  .geheim-bez { font-weight: 600; }
+  .geheim {
+    margin-top: var(--space-2); padding: var(--space-3) var(--space-4);
+    font-family: var(--font-code); font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere;
+    background: var(--page); border: 1px solid var(--field-border); border-radius: var(--radius-control);
+    user-select: all;
+  }
+  .geheim-verdeckt { color: var(--text-muted); font-family: var(--font); user-select: none; }
+  .schritte { counter-reset: schritt; }
+  .schritte li { counter-increment: schritt; position: relative; padding-left: var(--space-8); }
+  .schritte li + li { margin-top: var(--space-1); }
+  .schritte li::before { content: counter(schritt) "."; position: absolute; left: 0; font-weight: 700; }
+  .bestaetigung { display: flex; align-items: flex-start; gap: var(--space-3); min-height: 48px; padding: var(--space-3) var(--space-4); border: 1px solid var(--field-border); border-radius: var(--radius-control); cursor: pointer; font-weight: 600; }
+  .bestaetigung input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--brand); }
+  .bestaetigung:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
+  .bestaetigung input:focus-visible { outline: none; }
+  .bestaetigung.fehler { border: 2px solid var(--danger); padding: 11px 15px; }
+  .dialog-fuss { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); padding-top: var(--space-2); }
+  @media (max-width: 480px) { .dialog-fuss .knopf { flex: 1 1 100%; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+<a class="sprung" href="#inhalt">Zum Inhalt springen</a>
+
+<div id="seite">
+<header class="kopf">
+  <div class="kopf-innen">
+    <span class="marke">Gateway AI <span class="demo">Demo</span></span>
+    <span class="kopf-konto">Muster AG (Demo), angemeldet als Demo-Administrator</span>
+    <button type="button" class="menu-knopf" id="menu-knopf" aria-expanded="false" aria-controls="navi">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      Menü
+    </button>
+  </div>
+</header>
+
+<div class="rahmen">
+  <nav class="navi" id="navi" aria-label="Hauptnavigation">
+    <ul>
+      <li><a href="#">Webchat</a></li>
+      <li><a href="#">Übersicht</a></li>
+      <li><a href="#">Richtlinien</a></li>
+      <li><a href="#">Modellrouten</a></li>
+      <li><a href="#">Protokoll</a></li>
+      <li><a href="#inhalt" aria-current="page">API-Schlüssel</a></li>
+      <li><a href="#">Organisation</a></li>
+    </ul>
+  </nav>
+
+  <main class="inhalt" id="inhalt" tabindex="-1">
+    <p class="prototyp"><strong>Prototyp.</strong> Alle Angaben sind synthetisch. Schlüssel sind Beispielwerte ohne Funktion. Es besteht keine Verbindung zu einem Server.</p>
+
+    <div>
+      <p class="pfad">API-Schlüssel / Servicekonto demo-app</p>
+      <h1>API-Schlüssel</h1>
+      <p class="einleitung">Ihre Anwendungen melden sich mit einem API-Schlüssel beim Gateway an. Jeder Schlüssel gehört zu einem Servicekonto und erhält nur die Berechtigungen, die Sie hier auswählen.</p>
+    </div>
+
+    <section class="karte konto" aria-labelledby="konto-titel">
+      <div>
+        <h2 id="konto-titel">Servicekonto demo-app</h2>
+        <dl class="angaben">
+          <div><dt>Erlaubte Berechtigungen</dt><dd class="scopes"><span class="scope">chat:invoke</span><span class="scope">models:read</span><span class="scope">privacy:preview</span><span class="scope">usage:read</span></dd></div>
+          <div><dt>Freigegebene Modelle</dt><dd class="code">approved-general</dd></div>
+        </dl>
+        <p class="klein">Gateway AI speichert von jedem Schlüssel nur die Kurzkennung und einen Prüfwert. Den vollständigen Schlüssel sehen Sie nur einmal, direkt nach dem Erstellen.</p>
+      </div>
+      <div class="aktionen">
+        <button type="button" class="knopf knopf-haupt" id="neu-knopf" aria-expanded="false" aria-controls="formular">Neuen Schlüssel erstellen</button>
+      </div>
+    </section>
+
+    <p class="meldung-status" id="seiten-status" role="status" aria-live="polite"></p>
+
+    <form class="karte formular" id="formular" aria-labelledby="formular-titel" novalidate hidden>
+      <h2 id="formular-titel" tabindex="-1">Neuer Schlüssel für demo-app</h2>
+
+      <div class="fehlerliste" id="fehlerliste" role="alert" tabindex="-1" hidden>
+        <h3 id="fehlerliste-titel">Bitte prüfen Sie Ihre Angaben.</h3>
+        <ul id="fehlerliste-punkte"></ul>
+      </div>
+
+      <div class="feld">
+        <label for="name">Name</label>
+        <p class="feld-hinweis" id="name-hinweis">Wofür verwenden Sie den Schlüssel? 3 bis 40 Zeichen: Buchstaben, Ziffern, Leerzeichen und Bindestrich. Pflichtfeld.</p>
+        <p class="feld-fehler" id="name-fehler" hidden></p>
+        <input type="text" id="name" name="name" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="name-hinweis" required>
+      </div>
+
+      <fieldset class="feld" id="scopes-gruppe" aria-describedby="scopes-hinweis">
+        <legend>Berechtigungen</legend>
+        <p class="feld-hinweis" id="scopes-hinweis">Wählen Sie mindestens eine. Geben Sie nur, was die Anwendung braucht.</p>
+        <p class="feld-fehler" id="scopes-fehler" hidden></p>
+        <div class="wahlen">
+          <label class="wahl"><input type="checkbox" name="scope" value="chat:invoke" id="scope-erste" checked><span><span class="code">chat:invoke</span><span>Chat-Anfragen über das Gateway senden</span></span></label>
+          <label class="wahl"><input type="checkbox" name="scope" value="models:read" checked><span><span class="code">models:read</span><span>Freigegebene Modelle abfragen</span></span></label>
+          <label class="wahl"><input type="checkbox" name="scope" value="privacy:preview"><span><span class="code">privacy:preview</span><span>Datenschutz-Vorschau ohne Versand nutzen</span></span></label>
+          <label class="wahl"><input type="checkbox" name="scope" value="usage:read"><span><span class="code">usage:read</span><span>Nutzungszahlen lesen</span></span></label>
+        </div>
+      </fieldset>
+
+      <div class="feld">
+        <label for="dauer">Gültig für</label>
+        <select id="dauer" name="dauer" aria-describedby="dauer-hinweis">
+          <option value="30">30 Tage</option>
+          <option value="90" selected>90 Tage</option>
+          <option value="180">180 Tage</option>
+          <option value="365">365 Tage</option>
+        </select>
+        <p class="feld-hinweis" id="dauer-hinweis">Gültig bis <span id="dauer-datum">15.03.2027</span>. Danach lehnt das Gateway Anfragen mit diesem Schlüssel ab.</p>
+      </div>
+
+      <div class="aktionen">
+        <button type="submit" class="knopf knopf-haupt" id="erstellen-knopf">Schlüssel erstellen</button>
+        <button type="button" class="knopf knopf-neben" id="abbrechen-knopf">Abbrechen</button>
+      </div>
+    </form>
+
+    <section class="karte" aria-labelledby="liste-titel">
+      <div class="liste-kopf">
+        <h2 id="liste-titel">Schlüssel</h2>
+        <p class="klein" id="liste-zahl">4 Schlüssel, davon 3 gültig</p>
+      </div>
+      <table class="tabelle">
+        <caption>Schlüssel des Servicekontos demo-app. Stand 15.12.2026.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Name und Kurzkennung</th>
+            <th scope="col">Berechtigungen</th>
+            <th scope="col">Gültig bis</th>
+            <th scope="col">Status</th>
+            <th scope="col">Aktionen</th>
+          </tr>
+        </thead>
+        <tbody id="schluessel">
+          <tr data-name="Buchhaltung Produktion" data-id="BSP-K7M2" data-scopes="chat:invoke models:read">
+            <th scope="row" tabindex="-1">Buchhaltung Produktion <span class="code">BSP-K7M2</span></th>
+            <td data-label="Berechtigungen"><span class="scopes"><span class="scope">chat:invoke</span><span class="scope">models:read</span></span></td>
+            <td data-label="Gültig bis">12.03.2027</td>
+            <td data-label="Status"><span class="status status-aktiv">Aktiv</span></td>
+            <td class="zelle-aktionen"><div class="zeile-aktionen"><button type="button" class="knopf knopf-neben knopf-klein" data-aktion="rotieren">Rotieren</button><button type="button" class="knopf knopf-gefahr-neben knopf-klein" data-aktion="widerrufen">Widerrufen</button></div></td>
+          </tr>
+          <tr data-name="Testsystem" data-id="BSP-R4T8" data-scopes="chat:invoke models:read privacy:preview">
+            <th scope="row" tabindex="-1">Testsystem <span class="code">BSP-R4T8</span></th>
+            <td data-label="Berechtigungen"><span class="scopes"><span class="scope">chat:invoke</span><span class="scope">models:read</span><span class="scope">privacy:preview</span></span></td>
+            <td data-label="Gültig bis">22.12.2026</td>
+            <td data-label="Status"><span class="status status-bald">Läuft bald ab</span><span class="status-detail">in 7 Tagen</span></td>
+            <td class="zelle-aktionen"><div class="zeile-aktionen"><button type="button" class="knopf knopf-neben knopf-klein" data-aktion="rotieren">Rotieren</button><button type="button" class="knopf knopf-gefahr-neben knopf-klein" data-aktion="widerrufen">Widerrufen</button></div></td>
+          </tr>
+          <tr data-name="Nutzungsbericht" data-id="BSP-H2W9" data-scopes="usage:read">
+            <th scope="row" tabindex="-1">Nutzungsbericht <span class="code">BSP-H2W9</span></th>
+            <td data-label="Berechtigungen"><span class="scopes"><span class="scope">usage:read</span></span></td>
+            <td data-label="Gültig bis">30.06.2027</td>
+            <td data-label="Status"><span class="status status-aktiv">Aktiv</span></td>
+            <td class="zelle-aktionen"><div class="zeile-aktionen"><button type="button" class="knopf knopf-neben knopf-klein" data-aktion="rotieren">Rotieren</button><button type="button" class="knopf knopf-gefahr-neben knopf-klein" data-aktion="widerrufen">Widerrufen</button></div></td>
+          </tr>
+          <tr class="widerrufen" data-name="Altes Skript" data-id="BSP-P5Z3" data-scopes="chat:invoke">
+            <th scope="row" tabindex="-1">Altes Skript <span class="code">BSP-P5Z3</span></th>
+            <td data-label="Berechtigungen"><span class="scopes"><span class="scope">chat:invoke</span></span></td>
+            <td data-label="Gültig bis">01.02.2027</td>
+            <td data-label="Status"><span class="status status-widerrufen">Widerrufen</span><span class="status-detail">am 02.12.2026</span></td>
+            <td class="zelle-aktionen"><p class="zeile-hinweis">Keine Aktion möglich. Anfragen mit diesem Schlüssel werden abgelehnt.</p></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</div>
+</div>
+
+<!-- Dialog: one-time display of a new key -->
+<div class="schleier" id="dlg-geheim" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="geheim-titel" aria-describedby="geheim-warnung">
+    <h2 id="geheim-titel">Schlüssel erstellt</h2>
+    <div class="warnung" id="geheim-warnung">
+      <strong>Nur jetzt sichtbar.</strong>
+      Kopieren Sie den Schlüssel und legen Sie ihn an einem sicheren Ort ab, zum Beispiel in einem Passwortmanager. Nach dem Schliessen kann ihn niemand mehr anzeigen, auch der Support nicht. Geht er verloren, erstellen Sie mit «Rotieren» einen neuen.
+    </div>
+    <div>
+      <p class="geheim-bez" id="geheim-bez">API-Schlüssel <span class="klein">(Prototyp: Beispielwert ohne Funktion)</span></p>
+      <p class="geheim" id="geheim-wert" aria-labelledby="geheim-bez"></p>
+    </div>
+    <div class="aktionen">
+      <button type="button" class="knopf knopf-haupt" id="kopieren-knopf">Kopieren</button>
+      <button type="button" class="knopf knopf-neben" id="verbergen-knopf" aria-controls="geheim-wert">Verbergen</button>
+    </div>
+    <p class="klein" id="kopieren-status" role="status" aria-live="polite"></p>
+    <dl class="angaben">
+      <div><dt>Kurzkennung</dt><dd class="code" id="geheim-id"></dd></div>
+      <div><dt>Berechtigungen</dt><dd class="scopes" id="geheim-scopes"></dd></div>
+      <div><dt>Gültig bis</dt><dd id="geheim-ablauf"></dd></div>
+    </dl>
+    <p class="klein">Die Zwischenablage können auch andere Programme auf Ihrem Gerät lesen. Leeren Sie sie, nachdem Sie den Schlüssel eingefügt haben.</p>
+    <label class="bestaetigung" id="bestaetigung"><input type="checkbox" id="gesichert" aria-describedby="gesichert-fehler"><span>Ich habe den Schlüssel an einem sicheren Ort abgelegt.</span></label>
+    <p class="feld-fehler" id="gesichert-fehler" hidden>Bestätigen Sie zuerst, dass Sie den Schlüssel abgelegt haben. Danach können Sie den Dialog schliessen.</p>
+    <div class="dialog-fuss">
+      <button type="button" class="knopf knopf-haupt" id="schliessen-knopf">Schliessen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Dialog: confirm revocation -->
+<div class="schleier" id="dlg-widerruf" hidden>
+  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="widerruf-titel" aria-describedby="widerruf-text">
+    <h2 id="widerruf-titel">Schlüssel widerrufen?</h2>
+    <p id="widerruf-text">Anwendungen mit diesem Schlüssel erhalten ab sofort eine Ablehnung (401) und können keine Anfragen mehr senden. Der Widerruf lässt sich nicht rückgängig machen.</p>
+    <dl class="angaben">
+      <div><dt>Kurzkennung</dt><dd class="code" id="widerruf-id"></dd></div>
+      <div><dt>Berechtigungen</dt><dd class="scopes" id="widerruf-scopes"></dd></div>
+    </dl>
+    <p class="klein">Wollen Sie ohne Unterbruch wechseln, verwenden Sie zuerst «Rotieren» und widerrufen Sie danach.</p>
+    <div class="dialog-fuss">
+      <button type="button" class="knopf knopf-neben" data-schliessen>Abbrechen</button>
+      <button type="button" class="knopf knopf-gefahr" id="widerruf-knopf">Schlüssel widerrufen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Dialog: confirm rotation -->
+<div class="schleier" id="dlg-rotation" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rotation-titel" aria-describedby="rotation-text">
+    <h2 id="rotation-titel">Schlüssel rotieren?</h2>
+    <p id="rotation-text">Sie erhalten einen neuen Schlüssel mit denselben Berechtigungen, gültig für 90 Tage. Der bisherige Schlüssel bleibt gültig, bis Sie ihn widerrufen.</p>
+    <ol class="schritte">
+      <li>Neuen Schlüssel kopieren.</li>
+      <li>Schlüssel in der Anwendung ersetzen.</li>
+      <li>Bisherigen Schlüssel widerrufen.</li>
+    </ol>
+    <div class="dialog-fuss">
+      <button type="button" class="knopf knopf-neben" data-schliessen>Abbrechen</button>
+      <button type="button" class="knopf knopf-haupt" id="rotation-knopf">Neuen Schlüssel erstellen</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  document.documentElement.classList.add('js');
+
+  var TODAY = Date.UTC(2026, 11, 15);          // fixed demo date, keeps screenshots stable
+  var NEW_IDS = ['BSP-N4C8', 'BSP-Q7D2', 'BSP-W3F6', 'BSP-J8B5', 'BSP-X2G7'];
+  var NAME_RULE = /^[A-Za-zÀ-ÖØ-öø-ÿ0-9][A-Za-zÀ-ÖØ-öø-ÿ0-9 -]{2,39}$/;
+  var page = document.getElementById('seite');
+  var form = document.getElementById('formular');
+  var openButton = document.getElementById('neu-knopf');
+  var pageStatus = document.getElementById('seiten-status');
+  var tbody = document.getElementById('schluessel');
+  var ROW_ACTIONS = tbody.rows[0].cells[4].innerHTML;
+  var current = null;                          // { overlay, returnTo, onEscape }
+  var pending = null;                          // row being revoked or rotated
+  var issued = 0;
+
+  // Example secret: assembled at runtime from parts, never stored in the file as one string,
+  // deliberately without any provider prefix and with visible markers.
+  function exampleSecret(shortId) {
+    var parts = ['BEISPIEL', 'NICHT', 'GUELTIG', shortId, 'DEMO', '0000', '0000', '0000'];
+    return parts.join('-');
+  }
+
+  function dateIn(days) {
+    var d = new Date(TODAY + days * 86400000);
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    return two(d.getUTCDate()) + '.' + two(d.getUTCMonth() + 1) + '.' + d.getUTCFullYear();
+  }
+
+  function scopeList(target, scopes) {
+    target.textContent = '';
+    scopes.forEach(function (s) {
+      var span = document.createElement('span');
+      span.className = 'scope';
+      span.textContent = s;
+      target.appendChild(span);
+    });
+  }
+
+  function focusables(root) {
+    return Array.prototype.filter.call(
+      root.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'),
+      function (el) { return !el.disabled && !el.closest('[hidden]') && el.getClientRects().length > 0; }
+    );
+  }
+
+  function openDialog(id, returnTo, initial, onEscape) {
+    var overlay = document.getElementById(id);
+    overlay.hidden = false;
+    page.inert = true;
+    document.body.classList.add('modal-offen');
+    current = { overlay: overlay, returnTo: returnTo, onEscape: onEscape };
+    (initial || focusables(overlay)[0]).focus();
+  }
+
+  function closeDialog(returnTo) {
+    if (!current) { return; }
+    var target = returnTo || current.returnTo;
+    current.overlay.hidden = true;
+    current = null;
+    page.inert = false;
+    document.body.classList.remove('modal-offen');
+    if (target && document.contains(target)) { target.focus(); }
+  }
+
+  // Keep focus inside the open dialog; Escape cancels (or asks back for the one-time key).
+  document.addEventListener('keydown', function (event) {
+    if (!current) { return; }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (current.onEscape) { current.onEscape(); } else { closeDialog(); }
+      return;
+    }
+    if (event.key !== 'Tab') { return; }
+    var items = focusables(current.overlay);
+    var first = items[0];
+    var last = items[items.length - 1];
+    var inside = current.overlay.contains(document.activeElement);
+    if (event.shiftKey && (document.activeElement === first || !inside)) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && (document.activeElement === last || !inside)) { event.preventDefault(); first.focus(); }
+  });
+  document.addEventListener('focusin', function (event) {
+    if (current && !current.overlay.contains(event.target)) { focusables(current.overlay)[0].focus(); }
+  });
+  document.querySelectorAll('[data-schliessen]').forEach(function (b) { b.addEventListener('click', function () { closeDialog(); }); });
+
+  // Navigation menu below 1024 px (without JavaScript the list stays visible)
+  var menuButton = document.getElementById('menu-knopf');
+  menuButton.addEventListener('click', function () {
+    var open = menuButton.getAttribute('aria-expanded') !== 'true';
+    menuButton.setAttribute('aria-expanded', String(open));
+    document.getElementById('navi').classList.toggle('offen', open);
+  });
+
+  // Step 1: form
+  var nameField = document.getElementById('name');
+  var duration = document.getElementById('dauer');
+  function updateDate() { document.getElementById('dauer-datum').textContent = dateIn(Number(duration.value)); }
+  duration.addEventListener('change', updateDate);
+
+  function showForm(open) {
+    form.hidden = !open;
+    openButton.setAttribute('aria-expanded', String(open));
+    if (open) { nameField.focus(); } else { openButton.focus(); }
+  }
+  openButton.addEventListener('click', function () { showForm(form.hidden); });
+  document.getElementById('abbrechen-knopf').addEventListener('click', function () { form.reset(); clearErrors(); updateDate(); showForm(false); });
+
+  function setError(field, box, text) {
+    box.textContent = text;
+    box.hidden = !text;
+    var described = field.getAttribute('aria-describedby').split(' ').filter(function (x) { return x !== box.id; });
+    if (text) { described.push(box.id); field.setAttribute('aria-invalid', 'true'); } else { field.removeAttribute('aria-invalid'); }
+    field.setAttribute('aria-describedby', described.join(' '));
+  }
+  function clearErrors() {
+    setError(nameField, document.getElementById('name-fehler'), '');
+    setError(document.getElementById('scopes-gruppe'), document.getElementById('scopes-fehler'), '');
+    document.getElementById('fehlerliste').hidden = true;
+  }
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var name = nameField.value.trim().replace(/\s+/g, ' ');
+    var scopes = Array.prototype.map.call(form.querySelectorAll('input[name="scope"]:checked'), function (c) { return c.value; });
+    var errors = [];
+    var nameError = '';
+    if (name.length < 3) { nameError = 'Geben Sie einen Namen mit 3 bis 40 Zeichen ein.'; }
+    else if (!NAME_RULE.test(name)) { nameError = 'Der Name darf nur Buchstaben, Ziffern, Leerzeichen und Bindestriche enthalten und muss mit einem Buchstaben oder einer Ziffer beginnen.'; }
+    setError(nameField, document.getElementById('name-fehler'), nameError);
+    if (nameError) { errors.push(['name', nameError]); }
+    var scopeError = scopes.length ? '' : 'Wählen Sie mindestens eine Berechtigung.';
+    setError(document.getElementById('scopes-gruppe'), document.getElementById('scopes-fehler'), scopeError);
+    if (scopeError) { errors.push(['scope-erste', scopeError]); }
+
+    var summary = document.getElementById('fehlerliste');
+    if (errors.length) {
+      var list = document.getElementById('fehlerliste-punkte');
+      list.textContent = '';
+      document.getElementById('fehlerliste-titel').textContent = errors.length === 1 ? 'Bitte prüfen Sie 1 Angabe.' : 'Bitte prüfen Sie ' + errors.length + ' Angaben.';
+      errors.forEach(function (e) {
+        var li = document.createElement('li');
+        var a = document.createElement('a');
+        a.href = '#' + e[0];
+        a.textContent = e[1];
+        a.addEventListener('click', function (ev) { ev.preventDefault(); document.getElementById(e[0]).focus(); });
+        li.appendChild(a);
+        list.appendChild(li);
+      });
+      summary.hidden = false;
+      summary.focus();
+      return;
+    }
+    summary.hidden = true;
+    var key = issue(name, scopes, Number(duration.value), null);
+    form.reset();
+    updateDate();
+    form.hidden = true;
+    openButton.setAttribute('aria-expanded', 'false');
+    showSecret(key, openButton);
+  });
+
+  // Creates a synthetic key row and returns its data (the prototype keeps no secret after closing).
+  function issue(name, scopes, days, before) {
+    var shortId = NEW_IDS[issued % NEW_IDS.length];
+    issued += 1;
+    var key = { name: name, id: shortId, scopes: scopes, until: dateIn(days) };
+    var row = tbody.rows[0].cloneNode(true);
+    row.className = '';
+    row.setAttribute('data-name', name);
+    row.setAttribute('data-id', shortId);
+    row.setAttribute('data-scopes', scopes.join(' '));
+    var head = row.querySelector('th');
+    head.textContent = name + ' ';
+    var code = document.createElement('span');
+    code.className = 'code';
+    code.textContent = shortId;
+    head.appendChild(code);
+    scopeList(row.cells[1].querySelector('.scopes'), scopes);
+    row.cells[2].textContent = key.until;
+    row.cells[3].innerHTML = '<span class="status status-aktiv">Aktiv</span><span class="status-detail">neu</span>';
+    row.cells[4].innerHTML = ROW_ACTIONS;
+    tbody.insertBefore(row, before || tbody.rows[0]);
+    count();
+    return key;
+  }
+
+  function count() {
+    var all = tbody.rows.length;
+    var valid = tbody.querySelectorAll('tr:not(.widerrufen)').length;
+    document.getElementById('liste-zahl').textContent = all + ' Schlüssel, davon ' + valid + ' gültig';
+  }
+
+  // Step 2: one-time display
+  var secretBox = document.getElementById('geheim-wert');
+  var hideButton = document.getElementById('verbergen-knopf');
+  var confirmBox = document.getElementById('gesichert');
+  var confirmError = document.getElementById('gesichert-fehler');
+  var secretValue = '';
+
+  function renderSecret(visible) {
+    secretBox.classList.toggle('geheim-verdeckt', !visible);
+    secretBox.textContent = visible ? secretValue : 'Verdeckt. Wählen Sie «Anzeigen», um den Schlüssel zu sehen.';
+    hideButton.textContent = visible ? 'Verbergen' : 'Anzeigen';
+  }
+
+  function showSecret(key, returnTo) {
+    secretValue = exampleSecret(key.id);
+    document.getElementById('geheim-titel').textContent = 'Schlüssel «' + key.name + '» erstellt';
+    document.getElementById('geheim-id').textContent = key.id;
+    scopeList(document.getElementById('geheim-scopes'), key.scopes);
+    document.getElementById('geheim-ablauf').textContent = key.until;
+    document.getElementById('kopieren-status').textContent = '';
+    confirmBox.checked = false;
+    confirmError.hidden = true;
+    document.getElementById('bestaetigung').classList.remove('fehler');
+    renderSecret(true);
+    pageStatus.textContent = 'Schlüssel «' + key.name + '» (' + key.id + ') erstellt. Der vollständige Schlüssel wird nach dem Schliessen nicht mehr angezeigt.';
+    openDialog('dlg-geheim', returnTo, document.getElementById('kopieren-knopf'), askBack);
+  }
+
+  function askBack() {
+    confirmError.hidden = false;
+    document.getElementById('bestaetigung').classList.add('fehler');
+    confirmBox.focus();
+  }
+
+  hideButton.addEventListener('click', function () { renderSecret(secretBox.classList.contains('geheim-verdeckt')); });
+
+  document.getElementById('kopieren-knopf').addEventListener('click', function () {
+    var status = document.getElementById('kopieren-status');
+    function done(ok) {
+      status.textContent = ok
+        ? 'Schlüssel in die Zwischenablage kopiert.'
+        : 'Kopieren war nicht möglich. Markieren Sie den Schlüssel im Feld und kopieren Sie ihn von Hand.';
+      if (!ok) { renderSecret(true); window.getSelection().selectAllChildren(secretBox); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(secretValue).then(function () { done(true); }, function () { done(false); });
+    } else {
+      done(false);
+    }
+  });
+
+  confirmBox.addEventListener('change', function () {
+    if (confirmBox.checked) { confirmError.hidden = true; document.getElementById('bestaetigung').classList.remove('fehler'); }
+  });
+
+  document.getElementById('schliessen-knopf').addEventListener('click', function () {
+    if (!confirmBox.checked) { askBack(); return; }
+    secretValue = '';
+    secretBox.textContent = '';
+    closeDialog();
+  });
+
+  // Row actions: revoke (with confirmation) and rotate (new key, old one stays until revoked)
+  tbody.addEventListener('click', function (event) {
+    var button = event.target.closest('button[data-aktion]');
+    if (!button) { return; }
+    pending = button.closest('tr');
+    var name = pending.getAttribute('data-name');
+    var scopes = pending.getAttribute('data-scopes').split(' ');
+    if (button.getAttribute('data-aktion') === 'widerrufen') {
+      document.getElementById('widerruf-titel').textContent = 'Schlüssel «' + name + '» widerrufen?';
+      document.getElementById('widerruf-id').textContent = pending.getAttribute('data-id');
+      scopeList(document.getElementById('widerruf-scopes'), scopes);
+      openDialog('dlg-widerruf', button, document.querySelector('#dlg-widerruf [data-schliessen]'));
+    } else {
+      document.getElementById('rotation-titel').textContent = 'Schlüssel «' + name + '» rotieren?';
+      openDialog('dlg-rotation', button, document.querySelector('#dlg-rotation [data-schliessen]'));
+    }
+  });
+
+  document.getElementById('widerruf-knopf').addEventListener('click', function () {
+    var row = pending;
+    row.classList.add('widerrufen');
+    row.cells[3].innerHTML = '<span class="status status-widerrufen">Widerrufen</span><span class="status-detail">am ' + dateIn(0) + '</span>';
+    row.cells[4].innerHTML = '<p class="zeile-hinweis">Keine Aktion möglich. Anfragen mit diesem Schlüssel werden abgelehnt.</p>';
+    count();
+    pageStatus.textContent = 'Schlüssel «' + row.getAttribute('data-name') + '» (' + row.getAttribute('data-id') + ') widerrufen. Anfragen damit werden ab sofort abgelehnt.';
+    closeDialog(row.querySelector('th'));
+  });
+
+  document.getElementById('rotation-knopf').addEventListener('click', function () {
+    var row = pending;
+    var returnTo = row.querySelector('button[data-aktion="rotieren"]');
+    var key = issue(row.getAttribute('data-name'), row.getAttribute('data-scopes').split(' '), 90, row);
+    var note = row.querySelector('.zeile-hinweis') || document.createElement('p');
+    note.className = 'zeile-hinweis';
+    note.textContent = 'Ersetzt durch ' + key.id + '. Widerrufen Sie diesen Schlüssel, sobald die Anwendung umgestellt ist.';
+    row.cells[4].appendChild(note);
+    closeDialog(returnTo);
+    showSecret(key, returnTo);
+  });
+
+  updateDate();
+  count();
+})();
+</script>
+</body>
+</html>
