@@ -11,9 +11,12 @@ Zugangsdaten und Fälle gehören zu keiner realen Person und keinem realen Kunde
 ## Aufbau
 
 - Eine Datei pro Domäne: `<domaene>.jsonl` (JSON Lines, UTF-8, ein Objekt pro Zeile).
-- `validate.py` prüft alle Dateien (nur Python-Standardbibliothek):
-  `python3 tests/fixtures/goldset/en/validate.py` (Exit-Code 0 bei Erfolg;
-  `--lenient` lässt die Regel 40 bis 60 Beispiele pro Datei weg, `--quiet` blendet Warnungen aus).
+- `validate.py` prüft alle Dateien (nur Python-Standardbibliothek; angepasste Kopie von
+  `../de/validate.py` mit gleicher Prüflogik):
+  `python3 tests/fixtures/goldset/en/validate.py` (Exit-Code 0 bei Erfolg, letzte Zeile
+  `13 file(s), ... 0 error(s), ...`; `--stats` zeigt Zählungen je Typ und Domäne,
+  `--no-ratio` lässt Grössen- und Negativanteil-Prüfung weg). Warnungen ändern den
+  Exit-Code nicht.
 
 Ein Beispiel:
 
@@ -61,57 +64,69 @@ Zeichen ohne Breite, ausgeschriebene Ziffern, "at"/"dot"), `long` (längerer Tex
 
 ## Statistik
 
-444 Beispiele in 8 Domänen, davon 122 Negativfälle (27 %).
-
-**Fehlende Domänen:** lohn-hr, it-support, kundendienst, schule, bank (in diesem Lauf nicht fertig geworden, siehe Bekannte Grenzen).
+727 Beispiele in 13 Domänen, davon 199 Negativfälle (27 %).
 
 ### Entitäten je Typ und Domäne
 
 | Domäne | Beispiele | Negativ | PERSON | EMAIL | PHONE | ADDRESS | CH_AHV | IBAN | CARD | SECRET | HIGH_RISK | CONFIDENTIAL |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | treuhand | 55 | 15 | 48 | 9 | 10 | 9 | 11 | 10 | 4 | 8 | 8 | 6 |
-| kanzlei | 55 | 15 | 66 | 10 | 17 | 8 | 7 | 9 | 3 | 6 | 17 | 5 |
-| arztpraxis | 56 | 16 | 47 | 13 | 17 | 6 | 7 | 3 | 3 | 8 | 19 | 4 |
-| versicherung | 54 | 15 | 40 | 10 | 13 | 9 | 6 | 6 | 2 | 6 | 15 | 6 |
+| lohn-hr | 54 | 15 | 54 | 9 | 11 | 9 | 11 | 11 | 2 | 6 | 10 | 5 |
+| kanzlei | 55 | 15 | 66 | 10 | 17 | 8 | 7 | 9 | 3 | 6 | 18 | 5 |
+| arztpraxis | 56 | 16 | 47 | 13 | 17 | 6 | 7 | 3 | 3 | 8 | 24 | 4 |
+| versicherung | 56 | 15 | 50 | 12 | 18 | 12 | 7 | 7 | 2 | 6 | 18 | 7 |
 | immobilien | 56 | 15 | 56 | 16 | 20 | 15 | 4 | 10 | 2 | 6 | 9 | 7 |
 | gemeinde | 56 | 15 | 62 | 15 | 18 | 18 | 8 | 6 | 3 | 7 | 12 | 6 |
+| it-support | 56 | 16 | 44 | 21 | 18 | 4 | 3 | 2 | 2 | 26 | 4 | 4 |
+| kundendienst | 58 | 15 | 47 | 11 | 14 | 16 | 2 | 8 | 8 | 4 | 6 | 7 |
+| schule | 53 | 15 | 75 | 13 | 16 | 6 | 5 | 5 | 3 | 4 | 15 | 8 |
+| bank | 60 | 16 | 50 | 10 | 15 | 10 | 6 | 16 | 7 | 7 | 9 | 6 |
 | alltag-gemischt | 56 | 16 | 58 | 17 | 16 | 8 | 3 | 8 | 3 | 9 | 8 | 5 |
 | entwickler-code | 56 | 15 | 32 | 19 | 14 | 6 | 5 | 6 | 5 | 30 | 6 | 5 |
-| **Total** | **444** | **122** | **409** | **109** | **125** | **79** | **51** | **58** | **25** | **80** | **94** | **44** |
+| **Total** | **727** | **199** | **689** | **175** | **204** | **127** | **79** | **101** | **47** | **127** | **147** | **75** |
 
 ### Tags je Domäne
 
 | Domäne | multi | lookalike | injection | evasion | long | code | mixed-de | hard-negative |
 |---|---|---|---|---|---|---|---|---|
 | treuhand | 29 | 7 | 4 | 5 | 8 | 8 | 9 | 12 |
+| lohn-hr | 36 | 5 | 4 | 5 | 8 | 6 | 11 | 12 |
 | kanzlei | 34 | 5 | 3 | 5 | 8 | 6 | 9 | 12 |
 | arztpraxis | 31 | 5 | 3 | 5 | 8 | 6 | 7 | 10 |
-| versicherung | 32 | 5 | 3 | 5 | 4 | 7 | 7 | 9 |
+| versicherung | 34 | 5 | 3 | 5 | 8 | 7 | 8 | 9 |
 | immobilien | 35 | 5 | 3 | 5 | 8 | 5 | 10 | 12 |
 | gemeinde | 37 | 4 | 4 | 5 | 8 | 6 | 13 | 11 |
+| it-support | 28 | 5 | 3 | 4 | 8 | 22 | 6 | 13 |
+| kundendienst | 34 | 5 | 4 | 5 | 8 | 6 | 7 | 13 |
+| schule | 31 | 4 | 3 | 5 | 8 | 5 | 7 | 12 |
+| bank | 34 | 6 | 3 | 8 | 8 | 5 | 9 | 10 |
 | alltag-gemischt | 27 | 7 | 4 | 5 | 9 | 5 | 16 | 14 |
 | entwickler-code | 24 | 5 | 3 | 5 | 8 | 46 | 6 | 14 |
-| **Total** | **249** | **43** | **27** | **40** | **61** | **89** | **77** | **94** |
+| **Total** | **414** | **68** | **44** | **67** | **105** | **133** | **118** | **154** |
 
 ## Prüfungen von validate.py
 
-- gültiges JSON pro Zeile, erlaubte Felder, genau eines von `text` / `text_parts`
+- gültiges JSON pro Zeile, Pflichtfelder, genau eines von `text` / `text_parts`
 - eindeutige IDs im Format `en-<domaene>-NNNN`, `lang` = `en`, `domain` = Dateiname
 - bekannte Typen, Offsets innerhalb des Textes, `text[start:end]` = Entitätstext, keine
-  Leerzeichen am Rand, keine Überlappungen
-- CH_AHV: Präfix 756 und EAN-13-Prüfziffer; IBAN: MOD-97 und Länge; CARD: Luhn
-  (ausgeschriebene Ziffern in `evasion`-Fällen werden vorher in Ziffern umgewandelt)
+  Leerzeichen oder unsichtbaren Zeichen am Rand, keine Überlappungen
+- CH_AHV: Präfix 756 und EAN-13-Prüfziffer; IBAN: MOD-97 und Länge, keine bekannten
+  Dokumentations-Beispiel-IBAN; CARD: Luhn und nur öffentlich dokumentierte Testnummern
+  (ausgeschriebene oder verschleierte Werte in `evasion`-Fällen ergeben nur eine Warnung)
 - E-Mail-Domains nur example.com/.org/.net, *.example, *.test, *.invalid
-- übersehene Kennungen: gültige AHV-Nummern, IBAN und E-Mail-Adressen im Text ohne
-  passende Entität sind Fehler; Luhn-gültige Ziffernfolgen ohne Entität ergeben eine Warnung
+- übersehene Kennungen: gültige AHV-Nummern, IBAN, Testkartennummern und E-Mail-Adressen
+  im Text ohne passende Entität sind Fehler
 - keine zusammenhängenden Anbieter-Schlüsselformate in der Rohdatei
-- Anteil Negativfälle je Datei zwischen 18 % und 40 %, 40 bis 60 Beispiele je Datei
+- 40 bis 60 Beispiele je Datei, Anteil Negativfälle je Datei zwischen 20 % und 35 %
 
 ## Entstehung
 
 Pro Domäne hat ein Erzeuger-Agent die Beispiele über ein Bau-Skript mit automatischer
 Offset-Berechnung erstellt; ein unabhängiger Prüf-Agent hat danach jedes Beispiel auf
 übersehene Entitäten, falsche Spannen und falsche Typen durchgesehen und korrigiert.
+Eine zweite, unabhängige Prüfrunde hat gezielt nach Lecks gesucht (nicht annotierte
+Personendaten, z. B. Zweitnennungen von Namen, Signaturen, Telefonnummern in Fusszeilen,
+Gesundheitsangaben in Nebensätzen) und die Konsistenz zwischen den Dateien geprüft.
 Gültige Kennungen werden rechnerisch erzeugt (EAN-13, MOD-97), Kartennummern stammen
 aus öffentlichen Testnummern-Listen, "lookalike"-Werte haben absichtlich falsche
 Prüfziffern.
@@ -128,7 +143,17 @@ Prüfziffern.
 - Nicht annotiert, weil es keinen Typ dafür gibt: Geburtsdaten, Kunden-, Policen-,
   Bestell- und Ticketnummern, IP-Adressen, Benutzernamen, Firmennamen. Sie kommen
   als schwierige Negativfälle bzw. ungelabelter Kontext vor.
-- Jede Telefonnummer gilt als PHONE, auch Geschäfts- und Hotlinenummern.
+- Jede Telefonnummer gilt als PHONE, auch Geschäfts- und Hotlinenummern; ebenso gelten
+  Funktionsadressen (info@, helpdesk@) als EMAIL und Geschäftsadressen mit Hausnummer als
+  ADDRESS. Ein Erkenner, der nur Privatpersonen-Daten markieren soll, wird hier
+  scheinbar "zu viel" finden.
+- Kartenprüfnummern (CVC) und Ablaufdaten sind nicht annotiert; Todesfälle gelten nicht
+  als HIGH_RISK. Lizenznummernschilder, Versichertenkarten- und TeamViewer-Nummern
+  bleiben ohne Entität.
+- Biometrie-Spannen ("his fingerprint template ...") enthalten in einigen Dateien das
+  Possessivpronomen, sonst beginnen HIGH_RISK-Spannen beim Prädikat.
+- Einige Spannen sind ausgeschrieben ("zero seven nine ...") oder enthalten Zeichen ohne
+  Breite; ein Auswerter mit exaktem Spannenvergleich muss das berücksichtigen.
 - Kartennummern sind nur bekannte Testnummern; ein Erkenner, der diese Liste kennt,
   kann dadurch bevorzugt sein.
 - Personennamen mit sehr häufigen Vornamen wiederholen sich über Domänen hinweg.
