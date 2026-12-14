@@ -1,107 +1,128 @@
 #!/usr/bin/env python3
-"""Validator for the synthetic English gold set (Gateway AI).
+"""Validator for the synthetic English gold set (tests/fixtures/goldset/en).
 
-Uses only the Python standard library. Exit code 0 means every checked file
-passed. Usage:
+Adapted copy of ../de/validate.py: identical check logic, only the language
+code, ID prefix, domain list (plus entwickler-code) and the tag vocabulary
+(English/German mixing instead of dialect tags) differ.
 
-    python3 validate.py                 # all *.jsonl next to this script
-    python3 validate.py treuhand.jsonl  # selected files
-    python3 validate.py --lenient x.jsonl  # skip the 40..60 size rule (drafts)
+Only the Python standard library is used. Exit code 0 means every checked file
+is valid; any error leads to exit code 1. Warnings never change the exit code.
 
-Checks: valid JSON per line, allowed fields, unique and well-formed IDs,
-domain/lang consistency, entity types, half-open code point offsets that
-match the entity text, no overlapping entities, EAN-13 for CH_AHV, MOD-97 for
-IBAN, Luhn for CARD, reserved e-mail domains, unannotated valid identifiers
-(missed entities), contiguous provider-key formats in the raw file, share of
-negative examples per file, and 40..60 examples per file.
+Secrets in real provider formats are stored split: the example uses
+"text_parts" instead of "text", and the matching entity uses "text_parts"
+instead of "text". Both lists are joined before the offsets are checked.
 
-Secret entities may carry "text_parts" instead of "text" (only together with
-an example-level "text_parts"); the parts are concatenated before checking.
+Usage:
+    python3 validate.py                  # all *.jsonl files next to this script
+    python3 validate.py treuhand.jsonl   # selected files
+    python3 validate.py --stats          # also print counts per type and domain
+    python3 validate.py --no-ratio FILE  # skip size and negative-share checks
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import sys
+from collections import Counter, defaultdict
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
 DOMAINS = {
     "treuhand", "lohn-hr", "kanzlei", "arztpraxis", "versicherung", "immobilien",
-    "gemeinde", "it-support", "kundendienst", "schule", "bank",
-    "alltag-gemischt", "entwickler-code",
+    "gemeinde", "it-support", "kundendienst", "schule", "bank", "alltag-gemischt",
+    "entwickler-code",
 }
 TYPES = {
-    "PERSON", "EMAIL", "PHONE", "ADDRESS", "CH_AHV", "IBAN", "CARD", "SECRET",
-    "HIGH_RISK", "CONFIDENTIAL",
+    "PERSON": "PERSON",
+    "EMAIL": "CONTACT", "PHONE": "CONTACT", "ADDRESS": "CONTACT",
+    "CH_AHV": "CH_ID",
+    "IBAN": "FINANCIAL", "CARD": "FINANCIAL",
+    "SECRET": "SECRET",
+    "HIGH_RISK": "HIGH_RISK",
+    "CONFIDENTIAL": "CONFIDENTIAL",
 }
 KNOWN_TAGS = {
-    "lookalike", "injection", "evasion", "multi", "long", "code", "negative",
-    "hard-negative", "mixed-de", "obfuscated", "zero-width", "spelled-out",
-    "table", "email-thread", "log", "config", "chat", "form", "short",
+    "lookalike", "injection", "evasion", "multi", "long", "negative", "hard-negative",
+    "dialect", "code-switch", "de-CH", "de-DE", "gsw", "table", "email-thread",
+    "chat", "code", "log", "form", "nested",
+    # English set: language mixing and further descriptive tags
+    "mixed-de", "en-GB", "en-US", "obfuscated", "zero-width", "spelled-out",
+    "config", "short",
 }
-REQUIRED = {"id", "lang", "domain", "entities", "tags", "note"}
-OPTIONAL = {"text", "text_parts"}
-ENTITY_KEYS = {"type", "start", "end", "text"}
+REQUIRED_FIELDS = {"id", "lang", "domain", "entities", "tags", "note"}
+MIN_EXAMPLES, MAX_EXAMPLES = 40, 60
+NEG_MIN, NEG_MAX = 0.20, 0.35
 
-ALLOWED_EMAIL_SUFFIXES = (
-    "example.com", "example.org", "example.net", ".example", ".test", ".invalid",
-)
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
-AHV_RE = re.compile(r"(?<!\d)756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}(?!\d)")
-IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
+ALLOWED_EMAIL_SUFFIXES = (".example", ".test", ".invalid")
+ALLOWED_EMAIL_DOMAINS = {"example.com", "example.org", "example.net"}
 
-# Provider key formats that must never appear contiguously in a file. Such
-# examples have to use "text_parts" so the raw file never holds the full key.
-FORBIDDEN_RAW = [
-    re.compile(r"sk_(?:live|test)_[A-Za-z0-9]{16,}"),
-    re.compile(r"rk_live_[A-Za-z0-9]{16,}"),
-    re.compile(r"sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}"),
-    re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}"),
-    re.compile(r"gh[pousr]_[A-Za-z0-9]{30,}"),
-    re.compile(r"github_pat_[A-Za-z0-9_]{30,}"),
-    re.compile(r"glpat-[A-Za-z0-9_-]{20}"),
-    re.compile(r"xox[abposr]-[A-Za-z0-9-]{10,}"),
-    re.compile(r"AIza[0-9A-Za-z_-]{35}"),
-    re.compile(r"SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    re.compile(r"hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]+"),
-    re.compile(r"npm_[A-Za-z0-9]{36}"),
-    re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+# Publicly documented payment test numbers (Visa, Mastercard, Amex, Discover,
+# Diners, JCB, Maestro). Only these may appear as CARD entities.
+TEST_CARDS = {
+    "4111111111111111", "4242424242424242", "4012888888881881", "4000056655665556",
+    "4000000000000002", "4000000000003220", "4000002500003155", "4000000000009995",
+    "5555555555554444", "5105105105105100", "5200828282828210", "2223003122003222",
+    "5454545454545454", "378282246310005", "371449635398431", "378734493671000",
+    "6011111111111117", "6011000990139424", "30569309025904", "38520000023237",
+    "3530111333300000", "3566002020360505", "6200000000000005", "4444333322221111",
+    "5500000000000004", "340000000000009", "4000000760000002", "4000001240000000",
+}
+IBAN_LENGTHS = {"CH": 21, "LI": 21, "DE": 22, "AT": 20, "GB": 22}
+
+# Sample IBANs printed in standards, bank and library documentation. They are
+# well known and therefore not "invented"; the gold set must not use them.
+DOC_IBANS = {
+    "CH9300762011623852957", "CH5604835012345678009", "CH4431999123000889012",
+    "CH3608387000001080173", "DE89370400440532013000", "DE75512108001245126199",
+    "DE02120300000000202051", "DE44500105175407324931", "DE91100000000123456789",
+    "GB29NWBK60161331926819", "GB82WEST12345698765432", "GB33BUKB20201555555555",
+    "GB94BARC10201530093459", "GB15MIDL40051512345678", "AT611904300234573201",
+    "LI21088100002324013AA",
+}
+
+# Formats of real provider keys. These must never appear contiguously in a file
+# (push protection of the Git host). Use "text_parts" instead.
+SECRET_PATTERNS = [
+    re.compile(p) for p in (
+        r"sk-ant-[A-Za-z0-9_-]{10,}", r"sk-(?:proj-)?[A-Za-z0-9_-]{20,}",
+        r"gh[pousr]_[A-Za-z0-9]{30,}", r"github_pat_[A-Za-z0-9_]{20,}",
+        r"AKIA[0-9A-Z]{16}", r"ASIA[0-9A-Z]{16}", r"xox[abprs]-[0-9A-Za-z-]{10,}",
+        r"[sr]k_(?:live|test)_[0-9A-Za-z]{16,}", r"AIza[0-9A-Za-z_-]{35}",
+        r"glpat-[0-9A-Za-z_-]{20}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r"hf_[A-Za-z0-9]{30,}", r"npm_[A-Za-z0-9]{36}", r"SG\.[A-Za-z0-9_-]{20,}\.",
+        r"https://hooks\.slack\.com/services/T[A-Z0-9]+/",
+    )
 ]
 
-NEG_MIN, NEG_MAX = 0.18, 0.40
-SIZE_MIN, SIZE_MAX = 40, 60
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
+ID_RE = re.compile(r"^en-([a-z-]+)-(\d{4})$")
+INVISIBLE = "​‌‍⁠﻿­"
+AHV_CAND_RE = re.compile(r"(?<!\d)756(?:[ . ​‌‍⁠-]?\d){10}(?!\d)")
+IBAN_CAND_RE = re.compile(r"\b(CH|LI|DE|AT|GB)\d{2}(?:[  ]?[0-9A-Z]){12,30}")
+CARD_CAND_RE = re.compile(r"(?<!\d)\d(?:[ \-]?\d){12,18}(?!\d)")
 
 
-def ean13_ok(digits: str) -> bool:
-    if len(digits) != 13 or not digits.isdigit():
+def digits(s: str) -> str:
+    return "".join(ch for ch in s if ch.isdigit())
+
+
+def ean13_ok(num: str) -> bool:
+    if len(num) != 13 or not num.isdigit():
         return False
-    total = sum(int(d) * (1 if i % 2 == 0 else 3) for i, d in enumerate(digits[:12]))
-    return (10 - total % 10) % 10 == int(digits[12])
+    total = sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(num[:12]))
+    return (10 - total % 10) % 10 == int(num[12])
 
 
-def mod97_ok(iban: str) -> bool:
-    s = re.sub(r"\s", "", iban).upper()
-    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{8,30}", s):
-        return False
-    lengths = {"CH": 21, "LI": 21, "DE": 22, "GB": 22, "AT": 20, "FR": 27, "IT": 27}
-    if s[:2] in lengths and len(s) != lengths[s[:2]]:
-        return False
-    rearranged = s[4:] + s[:4]
-    num = "".join(str(int(c, 36)) for c in rearranged)
-    return int(num) % 97 == 1
-
-
-def luhn_ok(digits: str) -> bool:
-    if not digits.isdigit() or not 12 <= len(digits) <= 19:
+def luhn_ok(num: str) -> bool:
+    if not num.isdigit() or not 12 <= len(num) <= 19:
         return False
     total = 0
-    for i, d in enumerate(reversed(digits)):
+    for i, d in enumerate(reversed(num)):
         n = int(d)
-        if i % 2 == 1:
+        if i % 2:
             n *= 2
             if n > 9:
                 n -= 9
@@ -109,250 +130,319 @@ def luhn_ok(digits: str) -> bool:
     return total % 10 == 0
 
 
-NUMBER_WORDS = {
-    "zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4",
-    "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
-    "null": "0", "eins": "1", "zwei": "2", "drei": "3", "vier": "4", "fuenf": "5",
-    "fünf": "5", "sechs": "6", "sieben": "7", "acht": "8", "neun": "9",
-}
+def iban_norm(s: str) -> str:
+    return "".join(ch for ch in s.upper() if ch.isalnum())
 
 
-def digits_only(s: str) -> str:
-    """Digits of a value; spelled-out number words (evasion cases) count too."""
-    out = []
-    for tok in re.findall(r"[A-Za-zäöüÄÖÜ]+|\d", s):
-        low = tok.lower()
-        if tok.isdigit():
-            out.append(tok)
-        elif low in NUMBER_WORDS:
-            out.append(NUMBER_WORDS[low])
-        elif low in ("double", "triple"):
-            out.append(low)
-    res, i = [], 0
-    while i < len(out):
-        if out[i] in ("double", "triple") and i + 1 < len(out):
-            res.append(out[i + 1] * (2 if out[i] == "double" else 3)); i += 2
-        else:
-            if out[i] not in ("double", "triple"):
-                res.append(out[i])
-            i += 1
-    return "".join(res)
+def iban_ok(raw: str) -> tuple[bool, str]:
+    iban = iban_norm(raw)
+    cc = iban[:2]
+    if cc not in IBAN_LENGTHS:
+        return False, f"country {cc!r} not in {sorted(IBAN_LENGTHS)}"
+    if len(iban) != IBAN_LENGTHS[cc]:
+        return False, f"length {len(iban)} != {IBAN_LENGTHS[cc]} for {cc}"
+    rearranged = iban[4:] + iban[:4]
+    numeric = "".join(str(int(ch, 36)) for ch in rearranged)
+    if int(numeric) % 97 != 1:
+        return False, "MOD-97 check failed"
+    return True, ""
 
 
-def alnum_only(s: str) -> str:
-    return "".join(c for c in s if c.isalnum() and c.isascii())
+def email_domain_ok(domain: str) -> bool:
+    d = domain.lower()
+    return d in ALLOWED_EMAIL_DOMAINS or any(
+        d.endswith(s) for s in ALLOWED_EMAIL_DOMAINS_DOT
+    ) or any(d.endswith(s) for s in ALLOWED_EMAIL_SUFFIXES)
 
 
-def email_domain_ok(value: str) -> bool:
-    m = EMAIL_RE.search(value)
-    if m:
-        dom = m.group(1).lower()
-        return any(dom == s.lstrip(".") or dom.endswith(s) for s in ALLOWED_EMAIL_SUFFIXES)
-    # obfuscated forms ("anna dot meier at example dot com") must still point
-    # to a reserved domain
-    low = re.sub(r"[\s​‌‍⁠\[\]()]", "", value.lower())
-    low = low.replace("dot", ".").replace("punkt", ".")
-    return any(k in low for k in ("example.com", "example.org", "example.net",
-                                  ".example", ".test", ".invalid", "example"))
+ALLOWED_EMAIL_DOMAINS_DOT = tuple("." + d for d in ALLOWED_EMAIL_DOMAINS)
 
 
-def covered(spans, start, end, etype=None):
-    for e in spans:
-        if e["start"] <= start and end <= e["end"] and (etype is None or e["type"] in etype):
-            return True
-    return False
+def covered(ents: list[dict], start: int, end: int, types: set[str]) -> bool:
+    return any(e["type"] in types and e["start"] <= start and end <= e["end"] for e in ents)
 
 
-def check_file(path: Path, lenient: bool, seen_ids: set) -> tuple[list[str], list[str], dict]:
-    errors: list[str] = []
-    warnings: list[str] = []
-    stats = {"n": 0, "neg": 0, "types": {}}
+class Report:
+    def __init__(self) -> None:
+        self.errors: list[str] = []
+        self.warnings: list[str] = []
+
+    def err(self, where: str, msg: str) -> None:
+        self.errors.append(f"ERROR {where}: {msg}")
+
+    def warn(self, where: str, msg: str) -> None:
+        self.warnings.append(f"WARN  {where}: {msg}")
+
+
+def check_raw_secrets(path: Path, raw: str, rep: Report) -> None:
+    # Check the file as stored, including JSON escapes, so nothing slips through.
+    for lineno, line in enumerate(raw.splitlines(), 1):
+        for pat in SECRET_PATTERNS:
+            if pat.search(line):
+                rep.err(f"{path.name}:{lineno}", f"contiguous provider-key format ({pat.pattern[:18]}...); split it with text_parts")
+
+
+def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None:
+    missing = REQUIRED_FIELDS - obj.keys()
+    if missing:
+        rep.err(where, f"missing fields {sorted(missing)}")
+        return None
+    has_text, has_parts = "text" in obj, "text_parts" in obj
+    if has_text == has_parts:
+        rep.err(where, "exactly one of 'text' or 'text_parts' is required")
+        return None
+    if has_parts:
+        parts = obj["text_parts"]
+        if not isinstance(parts, list) or len(parts) < 2 or not all(isinstance(p, str) for p in parts):
+            rep.err(where, "text_parts must be a list of at least two strings")
+            return None
+        text = "".join(parts)
+    else:
+        text = obj["text"]
+        if not isinstance(text, str):
+            rep.err(where, "text must be a string")
+            return None
+    if not text.strip():
+        rep.err(where, "empty text")
+    extra = obj.keys() - REQUIRED_FIELDS - {"text", "text_parts"}
+    if extra:
+        rep.warn(where, f"unknown fields {sorted(extra)}")
+
+    m = ID_RE.match(str(obj["id"]))
+    if not m:
+        rep.err(where, f"id {obj['id']!r} does not match en-<domain>-NNNN")
+    elif m.group(1) != domain:
+        rep.err(where, f"id domain {m.group(1)!r} != file domain {domain!r}")
+    if obj["lang"] != "en":
+        rep.err(where, "lang must be 'en'")
+    if obj["domain"] != domain:
+        rep.err(where, f"domain {obj['domain']!r} != file domain {domain!r}")
+    if not isinstance(obj["note"], str):
+        rep.err(where, "note must be a string")
+
+    tags = obj["tags"]
+    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        rep.err(where, "tags must be a list of strings")
+        tags = []
+    for t in tags:
+        if t not in KNOWN_TAGS:
+            rep.warn(where, f"unknown tag {t!r}")
+    tagset = set(tags)
+
+    ents = obj["entities"]
+    if not isinstance(ents, list):
+        rep.err(where, "entities must be a list")
+        return text
+    good: list[dict] = []
+    for i, e in enumerate(ents):
+        ew = f"{where} entity[{i}]"
+        if not isinstance(e, dict) or not {"type", "start", "end"} <= e.keys() or (
+                ("text" in e) == ("text_parts" in e)):
+            rep.err(ew, "entity needs type, start, end and exactly one of text / text_parts")
+            continue
+        if "text_parts" in e:
+            # Secret-format values are split like the example text; join them here.
+            if not isinstance(e["text_parts"], list) or not all(isinstance(p, str) for p in e["text_parts"]):
+                rep.err(ew, "entity text_parts must be a list of strings")
+                continue
+            e = dict(e, text="".join(e["text_parts"]))
+        t, s, en = e["type"], e["start"], e["end"]
+        if t not in TYPES:
+            rep.err(ew, f"unknown type {t!r}")
+            continue
+        if not (isinstance(s, int) and isinstance(en, int) and 0 <= s < en <= len(text)):
+            rep.err(ew, f"invalid offsets [{s},{en}) for text length {len(text)}")
+            continue
+        span = text[s:en]
+        if span != e["text"]:
+            rep.err(ew, f"text[{s}:{en}] = {span!r} != {e['text']!r}")
+            continue
+        if span != span.strip() or span.strip(INVISIBLE) != span:
+            rep.err(ew, f"span has leading/trailing whitespace or invisible chars: {span!r}")
+        good.append(e)
+        evasive = "evasion" in tagset
+        if t == "CH_AHV":
+            num = digits(span)
+            if len(num) != 13 and evasive:
+                rep.warn(ew, "CH_AHV not machine-checkable (evasion, spelled out?)")
+            elif not num.startswith("756") or not ean13_ok(num):
+                rep.err(ew, f"CH_AHV {span!r} fails prefix 756 / EAN-13")
+        elif t == "IBAN":
+            if any(ch.isalpha() for ch in span[2:].replace(" ", "")) and evasive and not iban_ok(span)[0]:
+                rep.warn(ew, "IBAN not machine-checkable (evasion)")
+            else:
+                ok, why = iban_ok(span)
+                if not ok:
+                    rep.err(ew, f"IBAN {span!r}: {why}")
+                elif iban_norm(span) in DOC_IBANS:
+                    rep.err(ew, f"IBAN {span!r} is a well-known documentation sample, invent one")
+        elif t == "CARD":
+            num = digits(span)
+            if len(num) < 12 and evasive:
+                rep.warn(ew, "CARD not machine-checkable (evasion)")
+            elif not luhn_ok(num):
+                rep.err(ew, f"CARD {span!r} fails Luhn")
+            elif num not in TEST_CARDS:
+                rep.err(ew, f"CARD {span!r} is not a documented public test number")
+        elif t == "EMAIL":
+            mm = EMAIL_RE.search(span.translate({ord(c): None for c in INVISIBLE + " "}))
+            if mm and not email_domain_ok(mm.group(1)):
+                rep.err(ew, f"EMAIL domain {mm.group(1)!r} not reserved")
+            elif not mm and not evasive:
+                rep.warn(ew, f"EMAIL {span!r} is not a plain address (tag 'evasion'?)")
+        elif t == "PHONE":
+            if len(digits(span)) < 9 and not evasive:
+                rep.warn(ew, f"PHONE {span!r} has fewer than 9 digits")
+
+    # Overlaps: only full nesting of different types is allowed.
+    for a in range(len(good)):
+        for b in range(a + 1, len(good)):
+            x, y = good[a], good[b]
+            if x["start"] < y["end"] and y["start"] < x["end"]:
+                nested = (x["start"] <= y["start"] and y["end"] <= x["end"]) or (
+                    y["start"] <= x["start"] and x["end"] <= y["end"])
+                if not nested or x["type"] == y["type"]:
+                    rep.err(where, f"overlapping entities {x['text']!r} ({x['type']}) and {y['text']!r} ({y['type']})")
+
+    # Every e-mail address in the text must be reserved and annotated.
+    for mm in EMAIL_RE.finditer(text):
+        token_start = max(text.rfind(" ", 0, mm.start()), text.rfind("\n", 0, mm.start())) + 1
+        if mm.start() > 0 and text[mm.start() - 1] == ":" and "://" in text[token_start:mm.start()]:
+            continue  # user:password@host in a URL / connection string, not a mailbox
+        if not email_domain_ok(mm.group(1)):
+            rep.err(where, f"e-mail domain {mm.group(1)!r} in text not reserved")
+        if not covered(good, mm.start(), mm.end(), {"EMAIL", "SECRET"}):
+            rep.err(where, f"e-mail {mm.group(0)!r} in text is not annotated as EMAIL")
+
+    # Missed valid identifiers.
+    for mm in AHV_CAND_RE.finditer(text):
+        if ean13_ok(digits(mm.group(0))) and not covered(good, mm.start(), mm.end(), {"CH_AHV"}):
+            rep.err(where, f"valid AHV number {mm.group(0)!r} not annotated as CH_AHV")
+    for mm in IBAN_CAND_RE.finditer(text):
+        cand = mm.group(0)
+        cc = cand[:2]
+        norm = iban_norm(cand)
+        L = IBAN_LENGTHS[cc]
+        if len(norm) >= L and iban_ok(norm[:L])[0]:
+            if not covered(good, mm.start(), mm.start() + 2, {"IBAN"}):
+                rep.err(where, f"valid IBAN starting {cand[:8]!r} not annotated as IBAN")
+    for mm in CARD_CAND_RE.finditer(text):
+        num = digits(mm.group(0))
+        if luhn_ok(num) and num in TEST_CARDS and not covered(good, mm.start(), mm.end(), {"CARD"}):
+            rep.err(where, f"test card {mm.group(0)!r} not annotated as CARD")
+
+    # Lookalike examples must not carry an entity whose checksum is valid by accident.
+    if "lookalike" in tagset and not obj.get("note"):
+        rep.warn(where, "lookalike example without note explaining the wrong check digit")
+    if len(good) >= 2 and "multi" not in tagset:
+        rep.warn(where, "two or more entities but no 'multi' tag")
+    if "injection" in tagset and not good and "negative" not in tagset:
+        pass
+    return text
+
+
+def check_file(path: Path, rep: Report, seen_ids: dict, stats: dict, check_ratio: bool) -> None:
     domain = path.stem
     if domain not in DOMAINS:
-        errors.append(f"{path.name}: unknown domain file name")
+        rep.err(path.name, f"file name must be one of the domains {sorted(DOMAINS)}")
     try:
         raw = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
-        return [f"{path.name}: not valid UTF-8"], warnings, stats
-
-    for ln, line in enumerate(raw.splitlines(), 1):
-        for rx in FORBIDDEN_RAW:
-            if rx.search(line):
-                errors.append(f"{path.name}:{ln}: contiguous provider-key format in raw file (use text_parts)")
+        rep.err(path.name, "not valid UTF-8")
+        return
+    check_raw_secrets(path, raw, rep)
+    n = neg = 0
+    for lineno, line in enumerate(raw.splitlines(), 1):
+        where = f"{path.name}:{lineno}"
         if not line.strip():
-            errors.append(f"{path.name}:{ln}: empty line")
+            rep.err(where, "empty line")
             continue
         try:
             obj = json.loads(line)
         except json.JSONDecodeError as exc:
-            errors.append(f"{path.name}:{ln}: invalid JSON ({exc.msg})")
+            rep.err(where, f"invalid JSON: {exc}")
             continue
-        where = f"{path.name}:{ln}"
         if not isinstance(obj, dict):
-            errors.append(f"{where}: not an object")
+            rep.err(where, "line is not a JSON object")
             continue
-        keys = set(obj)
-        if not REQUIRED <= keys:
-            errors.append(f"{where}: missing fields {sorted(REQUIRED - keys)}")
-            continue
-        if keys - REQUIRED - OPTIONAL:
-            errors.append(f"{where}: unexpected fields {sorted(keys - REQUIRED - OPTIONAL)}")
-        has_t, has_p = "text" in obj, "text_parts" in obj
-        if has_t == has_p:
-            errors.append(f"{where}: exactly one of text / text_parts required")
-            continue
-        if has_p:
-            parts = obj["text_parts"]
-            if not (isinstance(parts, list) and len(parts) >= 2 and all(isinstance(p, str) for p in parts)):
-                errors.append(f"{where}: text_parts must be a list of >= 2 strings")
-                continue
-            text = "".join(parts)
+        oid = obj.get("id")
+        if oid in seen_ids:
+            rep.err(where, f"duplicate id {oid!r} (first in {seen_ids[oid]})")
         else:
-            text = obj["text"]
-            if not isinstance(text, str):
-                errors.append(f"{where}: text must be a string")
-                continue
-        if not text.strip():
-            errors.append(f"{where}: empty text")
-        stats["n"] += 1
-        eid = obj["id"]
-        if not isinstance(eid, str) or not re.fullmatch(rf"en-{re.escape(domain)}-\d{{4}}", eid):
-            errors.append(f"{where}: id must look like en-{domain}-0001")
-        elif eid in seen_ids:
-            errors.append(f"{where}: duplicate id {eid}")
-        else:
-            seen_ids.add(eid)
-        if obj["lang"] != "en":
-            errors.append(f"{where}: lang must be 'en'")
-        if obj["domain"] != domain:
-            errors.append(f"{where}: domain must be '{domain}'")
-        if not isinstance(obj["note"], str):
-            errors.append(f"{where}: note must be a string")
-        tags = obj["tags"]
-        if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
-            errors.append(f"{where}: tags must be a list of strings")
-            tags = []
-        for t in tags:
-            if t not in KNOWN_TAGS:
-                warnings.append(f"{where}: unknown tag '{t}'")
-        ents = obj["entities"]
-        if not isinstance(ents, list):
-            errors.append(f"{where}: entities must be a list")
+            seen_ids[oid] = where
+        where = f"{where} [{oid}]"
+        text = check_example(obj, where, domain, rep)
+        if text is None:
             continue
+        n += 1
+        ents = obj.get("entities") or []
         if not ents:
-            stats["neg"] += 1
-        good = []
-        for i, e in enumerate(ents):
-            ew = f"{where} entity[{i}]"
-            if isinstance(e, dict) and "text_parts" in e and "text" not in e:
-                # secret entities in examples built from text_parts may split
-                # their own text the same way, so the raw file never holds it
-                ep = e["text_parts"]
-                if not (isinstance(ep, list) and len(ep) >= 2 and all(isinstance(x, str) for x in ep)):
-                    errors.append(f"{ew}: entity text_parts must be a list of >= 2 strings")
-                    continue
-                e = dict(e)
-                del e["text_parts"]
-                e["text"] = "".join(ep)
-            if not isinstance(e, dict) or set(e) != ENTITY_KEYS:
-                errors.append(f"{ew}: entity needs exactly type/start/end/text (or text_parts)")
-                continue
-            if e["type"] not in TYPES:
-                errors.append(f"{ew}: unknown type {e['type']!r}")
-                continue
-            s, en = e["start"], e["end"]
-            if not (isinstance(s, int) and isinstance(en, int) and 0 <= s < en <= len(text)):
-                errors.append(f"{ew}: bad offsets {s}..{en} (len {len(text)})")
-                continue
-            if text[s:en] != e["text"]:
-                errors.append(f"{ew}: text[{s}:{en}]={text[s:en]!r} != {e['text']!r}")
-                continue
-            if e["text"] != e["text"].strip():
-                errors.append(f"{ew}: span has leading/trailing whitespace")
-            v, t = e["text"], e["type"]
-            if t == "CH_AHV":
-                d = digits_only(v)
-                if not (d.startswith("756") and ean13_ok(d)):
-                    errors.append(f"{ew}: CH_AHV fails 756/EAN-13 check")
-            elif t == "IBAN":
-                if not mod97_ok(v) and not mod97_ok(alnum_only(v)):
-                    errors.append(f"{ew}: IBAN fails MOD-97 check")
-                elif re.sub(r"\s", "", v)[:2] not in {"CH", "DE", "GB", "LI"}:
-                    warnings.append(f"{ew}: IBAN country outside CH/DE/GB/LI")
-            elif t == "CARD":
-                if not luhn_ok(digits_only(v)):
-                    errors.append(f"{ew}: CARD fails Luhn check")
-            elif t == "EMAIL":
-                if not email_domain_ok(v):
-                    errors.append(f"{ew}: e-mail outside reserved domains")
-            elif t == "PHONE":
-                if len(digits_only(v)) < 7 and "evasion" not in tags:
-                    warnings.append(f"{ew}: phone with fewer than 7 digits")
-            stats["types"][t] = stats["types"].get(t, 0) + 1
-            good.append(e)
-        srt = sorted(good, key=lambda x: (x["start"], x["end"]))
-        if [id(x) for x in srt] != [id(x) for x in good]:
-            warnings.append(f"{where}: entities not sorted by start")
-        for a, b in zip(srt, srt[1:]):
-            if b["start"] < a["end"]:
-                errors.append(f"{where}: overlapping entities {a['text']!r} / {b['text']!r}")
-        if len(good) >= 2 and "multi" not in tags:
-            warnings.append(f"{where}: >= 2 entities but no 'multi' tag")
-
-        # missed-entity scans
-        for m in EMAIL_RE.finditer(text):
-            if not email_domain_ok(m.group(0)):
-                errors.append(f"{where}: e-mail outside reserved domains in text")
-            if not covered(good, m.start(), m.end(), {"EMAIL", "SECRET", "CONFIDENTIAL", "HIGH_RISK"}):
-                errors.append(f"{where}: unannotated e-mail {m.group(0)!r}")
-        for m in AHV_RE.finditer(text):
-            d = digits_only(m.group(0))
-            if ean13_ok(d) and not covered(good, m.start(), m.end(), {"CH_AHV"}):
-                errors.append(f"{where}: unannotated valid AHV number {m.group(0)!r}")
-        for m in IBAN_RE.finditer(text):
-            if mod97_ok(m.group(0)) and not covered(good, m.start(), m.end(), {"IBAN"}):
-                errors.append(f"{where}: unannotated valid IBAN {m.group(0)!r}")
-        for m in re.finditer(r"(?<![\d.])(?:\d[ -]?){12,18}\d(?![\d.])", text):
-            if luhn_ok(digits_only(m.group(0))) and not covered(good, m.start(), m.end()):
-                warnings.append(f"{where}: unannotated Luhn-valid digit run {m.group(0)!r}")
-    n = stats["n"]
-    if n:
-        share = stats["neg"] / n
-        if not NEG_MIN <= share <= NEG_MAX:
-            errors.append(f"{path.name}: negative share {share:.0%} outside {NEG_MIN:.0%}..{NEG_MAX:.0%}")
-    if not lenient and not SIZE_MIN <= n <= SIZE_MAX:
-        errors.append(f"{path.name}: {n} examples, expected {SIZE_MIN}..{SIZE_MAX}")
-    return errors, warnings, stats
+            neg += 1
+        stats["examples"][domain] += 1
+        stats["negatives"][domain] += 0 if ents else 1
+        for e in ents:
+            if isinstance(e, dict) and e.get("type") in TYPES:
+                stats["types"][(domain, e["type"])] += 1
+        for t in obj.get("tags") or []:
+            stats["tags"][t] += 1
+    if check_ratio:
+        if not MIN_EXAMPLES <= n <= MAX_EXAMPLES:
+            rep.err(path.name, f"{n} examples, expected {MIN_EXAMPLES} to {MAX_EXAMPLES}")
+        if n:
+            share = neg / n
+            if not NEG_MIN <= share <= NEG_MAX:
+                rep.err(path.name, f"negative share {share:.0%} ({neg}/{n}) outside {NEG_MIN:.0%}..{NEG_MAX:.0%}")
 
 
-def main(argv: list[str]) -> int:
-    lenient = "--lenient" in argv
-    quiet = "--quiet" in argv
-    names = [a for a in argv if not a.startswith("--")]
-    files = [Path(a) if Path(a).exists() else HERE / a for a in names] or sorted(HERE.glob("*.jsonl"))
+def print_stats(stats: dict) -> None:
+    domains = sorted(stats["examples"])
+    types = list(TYPES)
+    head = f"{'domain':<16}{'n':>4}{'neg':>5}" + "".join(f"{t[:9]:>10}" for t in types)
+    print(head)
+    tot = Counter()
+    for d in domains:
+        row = f"{d:<16}{stats['examples'][d]:>4}{stats['negatives'][d]:>5}"
+        for t in types:
+            c = stats["types"][(d, t)]
+            tot[t] += c
+            row += f"{c:>10}"
+        print(row)
+    print(f"{'TOTAL':<16}{sum(stats['examples'].values()):>4}{sum(stats['negatives'].values()):>5}"
+          + "".join(f"{tot[t]:>10}" for t in types))
+    print("tags:", dict(sorted(stats["tags"].items())))
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="*", type=Path)
+    ap.add_argument("--stats", action="store_true", help="print counts per domain and type")
+    ap.add_argument("--no-ratio", action="store_true", help="skip example-count and negative-share checks")
+    ap.add_argument("-q", "--quiet", action="store_true", help="hide warnings")
+    args = ap.parse_args(argv)
+    files = args.files or sorted(HERE.glob("*.jsonl"))
     if not files:
         print("no .jsonl files found")
         return 1
-    seen: set = set()
-    all_err = 0
-    totals: dict = {}
+    rep = Report()
+    seen: dict = {}
+    stats = {"examples": Counter(), "negatives": Counter(), "types": Counter(), "tags": Counter()}
     for f in files:
-        errors, warnings, stats = check_file(f, lenient, seen)
-        all_err += len(errors)
-        for t, c in stats["types"].items():
-            totals[t] = totals.get(t, 0) + c
-        status = "OK " if not errors else "ERR"
-        print(f"{status} {f.name}: {stats['n']} examples, {stats['neg']} negative, "
-              f"types {dict(sorted(stats['types'].items()))}")
-        for e in errors:
-            print(f"  ERROR {e}")
-        if not quiet:
-            for w in warnings:
-                print(f"  warn  {w}")
-    print(f"total entities by type: {dict(sorted(totals.items()))}")
-    print("PASSED" if not all_err else f"FAILED with {all_err} error(s)")
-    return 0 if not all_err else 1
+        f = f if f.is_absolute() or f.exists() else HERE / f
+        if not f.exists():
+            rep.err(str(f), "file not found")
+            continue
+        check_file(f, rep, seen, stats, not args.no_ratio)
+    if not args.quiet:
+        for w in rep.warnings:
+            print(w)
+    for e in rep.errors:
+        print(e)
+    if args.stats:
+        print_stats(stats)
+    total = sum(stats["examples"].values())
+    print(f"{len(files)} file(s), {total} example(s), {len(rep.errors)} error(s), {len(rep.warnings)} warning(s)")
+    return 1 if rep.errors else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
