@@ -7,7 +7,7 @@
  * Protokoll and Abmeldung. Only synthetic data from tests/fixtures/demo/scenarios.json.
  */
 import { expect, test } from "@playwright/test";
-import type { APIRequestContext, APIResponse, Page } from "@playwright/test";
+import type { APIRequestContext, APIResponse, Page, Response as PageResponse } from "@playwright/test";
 import { expectNoCanariesInBrowser, findCanaries, readBrowserState } from "./support/canary";
 import type { Canary } from "./support/canary";
 import { expectBasicAccessibility, shot } from "./support/page";
@@ -16,13 +16,22 @@ import { scenario } from "./support/scenarios";
 test.describe.configure({ mode: "serial" });
 
 /**
- * The rule scanner (D1-03) is part of every preview and chat. Until it is merged the pipeline
- * fails closed (503 PRIVACY_UNAVAILABLE), so the steps that need a privacy decision are fixme.
+ * The rule scanner (D1-03) is part of every preview and chat. Without it the pipeline fails
+ * closed (503 PRIVACY_UNAVAILABLE), so the steps that need a privacy decision are fixme.
+ * playwright.config.ts probes the checkout; once D1-03 is merged these steps run on their own.
  */
-const SCANNER_MERGED = false;
+const SCANNER = scannerPresent();
+
+function scannerPresent(): boolean {
+  const state = process.env.GW_E2E_SCANNER;
+  if (state !== "present" && state !== "missing") {
+    throw new Error("GW_E2E_SCANNER fehlt: die Tests nur über apps/web/playwright.config.ts starten.");
+  }
+  return state === "present";
+}
 
 function needsScanner(): void {
-  test.fixme(!SCANNER_MERGED, "Braucht den Regel-Scanner aus D1-03 (noch nicht in main).");
+  test.fixme(!SCANNER, "Braucht den Regel-Scanner aus D1-03 (fehlt in diesem Stand).");
 }
 
 const harmless = scenario("harmloser-text");
@@ -54,12 +63,27 @@ const INPUT_CANARIES: readonly Canary[] = [
   { label: "AHV 2", value: "756.9876.5432.17" },
   { label: "Schlüsseltext", value: secretText.input },
 ];
+/** One message with every input canary: e-mail, names, IBAN, both AHV numbers, key text. */
+const canaryText = [personEmail, ibanPerson, samePerson, ahvMixed, ahv, secretText]
+  .map((entry) => entry.input)
+  .join(" ");
 
 let page: Page;
 const consoleLines: string[] = [];
 const pageErrors: string[] = [];
+/** Every URL the page requested: input values must never travel in a URL (CL-07). */
+const requestUrls: string[] = [];
+/** Request ids of the chats that reached a privacy decision (200 or 403): rows in Protokoll. */
+const decidedChats = new Set<string>();
 let keySecret = "";
 let keyPrefix = "";
+
+function noteDecidedChat(response: APIResponse | PageResponse): void {
+  const id = response.headers()["x-request-id"] ?? "";
+  if ([200, 403].includes(response.status()) && id !== "") {
+    decidedChats.add(id);
+  }
+}
 
 /** Canaries known so far: input values, admin password and, once created, the key secret. */
 function canaries(): Canary[] {
@@ -77,6 +101,7 @@ async function expectBrowserClean(where: string): Promise<void> {
   await expectNoCanariesInBrowser(page, canaries(), where, {
     Konsole: consoleLines.join("\n"),
     Skriptfehler: pageErrors.join("\n"),
+    "Angefragte URLs": requestUrls.join("\n"),
   });
 }
 
@@ -96,8 +121,15 @@ const sendButton = () => page.getByRole("button", { name: "Senden", exact: true 
 const previewPanel = () => page.getByRole("region", { name: "Das geht an den Anbieter" });
 const sentText = () => page.getByTestId("sent-text");
 const statusLine = () => page.getByTestId("status");
-const historyItems = () => page.getByRole("region", { name: "Verlauf" }).getByRole("listitem");
+/** Messages only: the region also holds the category list of «Prüfung dieser Anfrage». */
+const historyItems = () =>
+  page.getByRole("region", { name: "Verlauf" }).getByRole("list").first().getByRole("listitem");
 const blockCard = () => page.getByRole("region", { name: "Gesperrte Anfrage" });
+const unavailableCard = () =>
+  page.getByRole("alert", { name: "Nicht gesendet: Die lokale Prüfung ist zurzeit nicht verfügbar." });
+const checkSummary = () => page.getByRole("region", { name: "Prüfung dieser Anfrage" });
+/** Row of one stage («Ihre Anfrage», «Antwort des Modells») with its decision badge. */
+const stageRow = (label: string) => checkSummary().getByText(label, { exact: true }).locator("..");
 
 async function preview(text: string): Promise<void> {
   await messageField().fill(text);
@@ -137,6 +169,12 @@ test.beforeAll(async ({ browser }, testInfo) => {
   page = await context.newPage();
   page.on("console", (message) => consoleLines.push(message.text()));
   page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("request", (request) => requestUrls.push(request.url()));
+  page.on("response", (response) => {
+    if (response.request().method() === "POST" && response.url().endsWith("/v1/chat/completions")) {
+      noteDecidedChat(response);
+    }
+  });
 });
 
 test.afterAll(async () => {
@@ -206,7 +244,8 @@ test("Anmeldung: lokaler Demo-Zugang, danach Ausprobieren", async () => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Anmelden bei Gateway AI");
   await expect(page.getByText("Lokaler Demo-Zugang. Kein Single Sign-on.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Hinweis zur Demo" })).toContainText(
-    "Dies ist eine Demo, kein Produktivsystem.",
+    "Dies ist eine Demo, kein Produktivsystem. Verwenden Sie nur erfundene Testdaten. " +
+      "Die Erkennung ist nicht lückenlos.",
   );
   await expectBasicAccessibility(page, "Anmeldung");
   await expectBrowserClean("Anmeldung");
@@ -249,9 +288,10 @@ test("Schritt 1: harmloser Text geht unverändert durch (Vorschau)", async () =>
   needsScanner();
   await preview(harmless.input);
   await expectPreview("Unverändert", harmless.input, []);
-  await expect(
-    previewPanel().getByText("Die lokale Prüfung hat keine Angaben erkannt, die ersetzt oder geschwärzt würden."),
-  ).toBeVisible();
+  await expect(previewPanel()).toContainText(
+    "Die lokale Prüfung hat keine Angaben erkannt, die ersetzt oder geschwärzt würden. " +
+      "Der Text ginge unverändert an den Anbieter.",
+  );
 });
 
 test("Schritt 2: E-Mail, Name und IBAN: Vorschau mit Platzhaltern und [REDACTED]", async () => {
@@ -282,14 +322,62 @@ test("Schritt 2: Senden an den Demo-Anbieter, Antwort nennt die Platzhalter", as
       "[PERSON_1], [EMAIL_1], [PERSON_2], [REDACTED]. Die Originalwerte habe ich nie gesehen.",
   );
   expect(findCanaries((await answer.textContent()) ?? "", INPUT_CANARIES)).toEqual([]);
-  const summary = page.getByRole("region", { name: "Prüfung dieser Anfrage" });
-  await expect(summary).toContainText("Ihre Anfrage");
-  await expect(summary).toContainText("Geschwärzt");
+  await expect(stageRow("Ihre Anfrage")).toContainText("Geschwärzt");
+  await expect(stageRow("Antwort des Modells")).toContainText("Unverändert");
   await expect(
     page.getByText("Die Antwort enthält Platzhalter. Die Originalwerte werden nicht wieder eingesetzt."),
   ).toBeVisible();
+  const explain = checkSummary().getByRole("group");
+  await expect(explain).toContainText("Platzhalter erklären");
+  await expect(explain).toContainText("Platzhalter wie [PERSON_1] werden in der Antwort nicht zurückübersetzt.");
   await shot(page, "03-antwort", page.getByRole("region", { name: "Verlauf" }));
   await expectBrowserClean("Ausprobieren mit Antwort");
+});
+
+/**
+ * Runs with and without the rule scanner: every input canary goes through Senden and Vorschau.
+ * With D1-03 the AHV number and the key text block (403), without it the check fails closed
+ * (503). Either way no answer appears and no value may reach browser storage or a URL.
+ */
+test("CL-07: Eingaben auf Ausprobieren landen in keinem Browser-Speicher", async () => {
+  const historyBefore = await historyItems().count();
+  await messageField().fill(canaryText);
+  await expectBrowserClean("Ausprobieren mit Eingabe");
+
+  const chatResponse = page.waitForResponse((r) => r.url().endsWith("/v1/chat/completions"));
+  await sendButton().click();
+  expect((await chatResponse).status()).toBe(SCANNER ? 403 : 503);
+  const outcome = SCANNER ? blockCard() : unavailableCard();
+  if (SCANNER) {
+    await expect(statusLine()).toHaveText("Anfrage gesperrt. Es wurde nichts an das Modell übermittelt.");
+    await expect(outcome).toContainText("Nicht gesendet: Die Richtlinie sperrt diese Art von Inhalt.");
+  } else {
+    await expect(statusLine()).toHaveText(
+      "Die Anfrage wurde nicht abgeschlossen. Die Meldung nennt den nächsten Schritt.",
+    );
+    await expect(outcome).toContainText(
+      "Ohne abgeschlossene Prüfung gibt das Gateway nichts weiter. " +
+        "Ihre Anfrage wurde deshalb nicht an das Modell übermittelt.",
+    );
+  }
+  await expect(outcome.getByRole("button")).toHaveCount(0);
+  expect(findCanaries((await outcome.textContent()) ?? "", INPUT_CANARIES)).toEqual([]);
+  await expect(historyItems()).toHaveCount(historyBefore);
+  await expect(messageField()).toHaveValue(canaryText);
+  await expectBrowserClean("Ausprobieren nach Senden");
+
+  const previewResponse = page.waitForResponse((r) => r.url().endsWith("/api/v1/privacy/preview"));
+  await previewButton().click();
+  expect((await previewResponse).status()).toBe(SCANNER ? 200 : 503);
+  if (SCANNER) {
+    await expect(previewPanel().getByText("Gesperrt", { exact: true })).toBeVisible();
+    await expect(sentText()).toHaveCount(0);
+    expect(findCanaries((await previewPanel().textContent()) ?? "", INPUT_CANARIES)).toEqual([]);
+  } else {
+    await expect(unavailableCard()).toBeVisible();
+  }
+  await expect(historyItems()).toHaveCount(historyBefore);
+  await expectBrowserClean("Ausprobieren nach Vorschau");
 });
 
 test("CL-07: Neuladen löscht den Verlauf, kein Wert im Browser", async () => {
@@ -350,6 +438,7 @@ test("Schritt 5: API-Schlüssel erstellen, nur einmal angezeigt", async () => {
   await page.getByRole("button", { name: "Schlüssel erstellen" }).click();
   const dialog = page.getByRole("dialog", { name: "Schlüssel erstellt" });
   await expect(dialog).toContainText("Nur jetzt sichtbar.");
+  await expect(dialog.getByRole("button", { name: "Schlüssel kopieren" })).toBeVisible();
   keySecret = await dialog.getByLabel("Ihr neuer API-Schlüssel").inputValue();
   expect(keySecret).toMatch(/^gwk_[a-z0-9]{8}_[A-Za-z0-9_-]{43}$/);
   keyPrefix = keySecret.slice(0, "gwk_".length + 8);
@@ -386,6 +475,7 @@ test("Schritt 5: Aufruf per API mit dem Schlüssel: Modelle, Platzhalter, Sperre
   needsScanner();
 
   const ok = await chat(request, keySecret, personEmail.input);
+  noteDecidedChat(ok);
   expect(ok.status()).toBe(200);
   expect(ok.headers()["x-privacy-decision"]).toBe("pseudonymize");
   expect(ok.headers()["cache-control"]).toBe("no-store");
@@ -401,6 +491,7 @@ test("Schritt 5: Aufruf per API mit dem Schlüssel: Modelle, Platzhalter, Sperre
   expect(findCanaries(await ok.text(), INPUT_CANARIES)).toEqual([]);
 
   const blocked = await chat(request, keySecret, secretText.input);
+  noteDecidedChat(blocked);
   expect(blocked.status()).toBe(403);
   const error = (await blocked.json()) as { error: { code: string; request_id: string } };
   expect(error.error.code).toBe("POLICY_BLOCKED");
@@ -414,7 +505,11 @@ test("Schritt 5: Schlüssel widerrufen, danach 401", async ({ request }) => {
   await revoke.click();
   const dialog = page.getByRole("dialog", { name: `Schlüssel ${keyPrefix} widerrufen?` });
   await dialog.getByRole("button", { name: "Endgültig widerrufen" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Schlüssel widerrufen." })).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({
+      hasText: "Schlüssel widerrufen. Anfragen mit diesem Schlüssel werden ab sofort abgelehnt.",
+    }),
+  ).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(keyPrefix) })).toContainText("Widerrufen");
 
   const refused = await chat(request, keySecret, personEmail.input);
@@ -436,12 +531,20 @@ test("Schritt 6: Antwortprüfung: erfundene IBAN geschwärzt, fremder Platzhalte
   );
   await expect(answer).not.toContainText("[PERSON_99]");
   await expect(answer).not.toContainText("CH56");
+  await expect(stageRow("Ihre Anfrage")).toContainText("Unverändert");
+  await expect(stageRow("Antwort des Modells")).toContainText("Geschwärzt");
+  await expect(
+    checkSummary().getByRole("list", { name: "Erkannt nach Kategorie" }).getByRole("listitem"),
+  ).toHaveText(["Finanzangaben: 1"]);
   await shot(page, "06-antwortpruefung", page.getByRole("region", { name: "Verlauf" }));
 });
 
 test("Schritt 7: Richtlinie ändern: E-Mail schwärzen, neue Version aktivieren", async () => {
   await openArea("Richtlinie", "Richtlinie");
   await expect(page.getByRole("heading", { name: "Aktive Version: 1" })).toBeVisible();
+  await expect(
+    page.getByText("Änderungen gelten ab der nächsten Anfrage. Eine zweite Freigabe gibt es im Demo nicht."),
+  ).toBeVisible();
   await expectBasicAccessibility(page, "Richtlinie");
   const email = page.getByLabel("Aktion für E-Mail-Adresse");
   await expect(email).toHaveValue("pseudonymize");
@@ -488,7 +591,12 @@ test("Schritt 7: Version 1 wieder aktivieren", async () => {
 
 test("Schritt 8: Protokoll ohne Inhalte, kein Wert im Browser", async () => {
   await openArea("Protokoll", "Protokoll");
-  await expect(page.getByText("Das Protokoll enthält nur Metadaten.", { exact: false })).toBeVisible();
+  await expect(
+    page.getByText(
+      "Das Protokoll enthält nur Metadaten. Texte aus Anfragen und Antworten und erkannte Angaben " +
+        "werden nicht gespeichert. Sie erscheinen deshalb hier nicht.",
+    ),
+  ).toBeVisible();
   await expect(page.getByText("Die Einträge werden geladen.")).toHaveCount(0);
   await expectBasicAccessibility(page, "Protokoll");
   await expectDomClean("Protokoll");
@@ -498,18 +606,48 @@ test("Schritt 8: Protokoll ohne Inhalte, kein Wert im Browser", async () => {
 test("Schritt 8: Protokoll zeigt je Anfrage Entscheidung, Route und Version", async () => {
   needsScanner();
   const table = page.getByRole("table", { name: "Protokolleinträge, neueste zuerst" });
-  await expect(table.getByRole("row").nth(1)).toBeVisible();
+  // Two rows per sent request (start and end, same reference); previews leave no row.
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(2 * decidedChats.size);
+  const cells = await rows.evaluateAll((trs) =>
+    trs.map((tr) => Array.from(tr.querySelectorAll("td"), (td) => (td.textContent ?? "").trim())),
+  );
+  /** Per reference: [status, decision] of each row. */
+  const references = new Map<string, Array<[string, string]>>();
+  for (const [, decision, route, version, reference, status] of cells) {
+    expect(route, "Modellroute").toBe("demo");
+    expect(version, "Richtlinienversion").toBe("Version 1");
+    const key = reference ?? "";
+    references.set(key, [...(references.get(key) ?? []), [status ?? "", decision ?? ""]]);
+  }
+  expect([...references.keys()].sort()).toEqual([...decidedChats].sort());
+  for (const pair of references.values()) {
+    expect(pair).toHaveLength(2);
+    const start = pair.find(([status]) => status.startsWith("Gestartet"));
+    const end = pair.find(([status]) => /^(Abgeschlossen|Gesperrt)/.test(status));
+    expect(start, "Eintrag «Gestartet»").toBeDefined();
+    expect(end, "Eintrag «Abgeschlossen» oder «Gesperrt»").toBeDefined();
+    if (end?.[0].startsWith("Gesperrt") === true) {
+      // A block ends before any answer: the start row carries the decision, the end row none.
+      expect(start?.[1]).toBe("Gesperrt");
+      expect(end[1]).toBe("–");
+    }
+  }
   await expect(table).toContainText("Gesperrt");
   await expect(table).toContainText("Geschwärzt");
   await expect(table).toContainText("Ersetzt");
-  await expect(table).toContainText("Version 1");
   expect(findCanaries((await table.textContent()) ?? "", canaries())).toEqual([]);
   await shot(page, "09-protokoll");
 });
 
 test("Schritt 8: Übersicht nur mit zusammengefassten Zahlen", async () => {
   await openArea("Übersicht", "Übersicht");
-  await expect(page.getByText("Die Übersicht zeigt nur zusammengefasste Werte.", { exact: false })).toBeVisible();
+  await expect(
+    page.getByText(
+      "Die Übersicht zeigt nur zusammengefasste Werte. Sie enthält keine Texte aus Anfragen oder " +
+        "Antworten und keine Angaben zu einzelnen Personen.",
+    ),
+  ).toBeVisible();
   await expectBasicAccessibility(page, "Übersicht");
   await expectDomClean("Übersicht");
 });

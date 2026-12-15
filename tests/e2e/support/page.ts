@@ -38,5 +38,7 @@ export async function shot(page: Page, name: string, focus?: Locator): Promise<v
       window.scrollBy(0, -24);
     });
   }
+  // No hover highlight from the last click in the picture.
+  await page.mouse.move(0, 0);
   await page.screenshot({ path: `${dir.replace(/\/+$/, "")}/${name}.png` });
 }

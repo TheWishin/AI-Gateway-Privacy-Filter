@@ -6,7 +6,7 @@ Status: für die Vorführung am 15.12.2026 · Stand: 15.12.2026 · Bezug: Charte
 
 1. Dieses Drehbuch führt durch eine Vorführung von zehn Minuten am Abend.
 2. Es verwendet nur synthetische Daten aus `tests/fixtures/demo/scenarios.json`. Die Szenario-IDs stehen in Klammern. Den Text kopieren Sie aus der Datei, nicht aus dem Gedächtnis.
-3. Der Browsertest `tests/e2e/demo-flow.spec.ts` spielt die Schritte 1 bis 9 in derselben Reihenfolge durch und prüft jede Erwartung in diesem Dokument: Vorschauen, Entscheidungen, Antworten, Meldungen und Beschriftungen. Er läuft mit `npm run e2e` in `apps/web` (V10, Startanleitung Abschnitt 7).
+3. Der Browsertest `tests/e2e/demo-flow.spec.ts` spielt die Schritte 1 bis 9 in derselben Reihenfolge durch und prüft die Erwartungen in diesem Dokument: Vorschauen, Entscheidungen, Antworten, Meldungen, Beschriftungen und Protokolleinträge. Nicht geprüft werden die Ansagen und Schritt 10. Fehlt im geprüften Stand der Regel-Scanner (D1-03), überspringt der Test alle Teile mit einer Prüfentscheidung (`test.fixme`, Offene Punkte 4). Er läuft mit `npm run e2e` in `apps/web` (V10, Startanleitung Abschnitt 7).
 4. Der Schlüsseltext aus Szenario `schluessel-sperre` besteht aus Teilen (`input_parts`). Setzen Sie ihn zur Laufzeit zusammen (Befehl in Schritt 5). Legen Sie ihn nie am Stück in eine Datei.
 5. Begriffe der Oberfläche stehen in «». Die Entscheidung zeigt die Oberfläche als Wort: «Unverändert» (ALLOW), «Ersetzt» (PSEUDONYMIZE), «Geschwärzt» (REDACT), «Gesperrt» (BLOCK).
 
@@ -23,11 +23,14 @@ Status: für die Vorführung am 15.12.2026 · Stand: 15.12.2026 · Bezug: Charte
 | V7 | Abmelden. Terminal mit grosser Schrift öffnen und `export GW_URL=http://127.0.0.1:8080` setzen. | `curl -s "$GW_URL/health/live"` antwortet `{"status":"ok"}`. |
 | V8 | Die Szenario-Texte in einer Notizdatei bereitlegen: `harmloser-text`, `person-und-email`, `iban-mit-person`, `gleiche-person-zweimal`, `platzhalter-kollision`, `ahv-nummer-sperre`, `person-und-ahv-gemischt`, dazu den Auslöser `Demo: Antwortprüfung`. | Kopieren statt Tippen. |
 | V9 | Optional, nur mit dem Schlüssel des Owners: echter Anbieter nach Startanleitung Abschnitt 4. Variablen `GATEWAY_ALLOW_REAL_PROVIDERS=true`, `GATEWAY_OPENAI_API_KEY` (verdeckt mit `read -s`) und `GATEWAY_OPENAI_MODEL` setzen, Rauchtest `uv run --locked python scripts/provider_smoke.py --provider openai --confirm-real-call`, danach `./scripts/demo.sh` im selben Terminal. In der Oberfläche unter «Anbieter» «OpenAI aktivieren» anhaken, «Modell-ID» leer lassen, «Speichern». Für Anthropic gilt dasselbe mit `GATEWAY_ANTHROPIC_API_KEY`, `GATEWAY_ANTHROPIC_MODEL` und `--provider anthropic`. | Der Rauchtest meldet ein Ergebnis mit «OK». Unter «Ausprobieren» steht im Feld «Modell» zusätzlich «OpenAI». Bei einem Fehler entfällt Schritt 10. Der Schlüssel steht nie in einer Datei, im Protokoll oder auf dem Bildschirm. |
-| V10 | Optional, rund 1 Minute: Browsertest auf dem Vorführrechner nach Startanleitung Abschnitt 7 (`npm run e2e` in `apps/web`). Er startet ein eigenes Gateway auf Port 8093 mit eigener Datenbank und stört das Demo-Gateway nicht. | Alle Tests grün. Bei Rot: Ausgabe lesen, nicht improvisieren, Abschnitt 6. |
+| V10 | Optional, rund 1 Minute: Browsertest auf dem Vorführrechner nach Startanleitung Abschnitt 7 (`npm run e2e` in `apps/web`). Er startet ein eigenes Gateway auf Port 8093 mit eigener Datenbank und stört das Demo-Gateway nicht. | «21 passed». Meldet der Lauf «9 skipped», fehlt im Stand der Regel-Scanner (D1-03): Dann sperrt jede Vorschau und jede Anfrage, die Schritte 1 bis 8 lassen sich nicht vorführen. Bei Rot: Ausgabe lesen, nicht improvisieren, Abschnitt 6. |
 
 ## 3. Ablauf (9 Schritte, 10 Minuten, dazu der optionale Schritt 10)
 
-Sagen Sie vor Schritt 1 die Grenzen aus Abschnitt 5 an.
+**Vor Schritt 1 ansagen:**
+
+- [ ] Die Grenzen aus Abschnitt 5, Punkte 1 bis 8.
+- [ ] **Mündlich, denn die Oberfläche zeigt es in D1 nicht: «Namen: einfache Heuristik. Lokales Modell nicht aktiv. Angaben zu Gesundheit und anderen besonders schützenswerten Themen werden nicht erkannt.»**
 
 ### Schritt 1: Anmelden und harmloser Text (rund 1 Minute)
 
@@ -61,7 +64,7 @@ Szenarien: `person-und-email` und `iban-mit-person`, als eine Nachricht hinterei
 2. Vorschau «Das geht an den Anbieter»: `Bitte schreibe an Frau [PERSON_1] ([EMAIL_1]). Bitte überweisen Sie das Honorar an Herr [PERSON_2], IBAN [REDACTED].`
 3. Legende: «Ersetzt durch einen nummerierten Platzhalter (durchgezogener Rahmen): 3» und «Geschwärzt mit [REDACTED] (gestrichelter Rahmen): 1».
 4. Nach «Senden»: Statuszeile «Antwort erhalten.» Die Antwort trägt die Beschriftung «Modell demo» mit Uhrzeit und lautet: `Demo-Anbieter (Simulation im Gateway, keine echte KI): Ich habe Ihre Nachricht erhalten. Darin standen nur diese Platzhalter: [PERSON_1], [EMAIL_1], [PERSON_2], [REDACTED]. Die Originalwerte habe ich nie gesehen.`
-5. Unter «Prüfung dieser Anfrage» steht bei «Ihre Anfrage» «Geschwärzt». Hinweis: «Die Antwort enthält Platzhalter. Die Originalwerte werden nicht wieder eingesetzt.» Unter «Platzhalter erklären» steht «Platzhalter wie [PERSON_1] werden in der Antwort nicht zurückübersetzt.»
+5. Unter «Prüfung dieser Anfrage» steht bei «Ihre Anfrage» «Geschwärzt» und bei «Antwort des Modells» «Unverändert». Hinweis: «Die Antwort enthält Platzhalter. Die Originalwerte werden nicht wieder eingesetzt.» Unter «Platzhalter erklären» steht «Platzhalter wie [PERSON_1] werden in der Antwort nicht zurückübersetzt.»
 6. Nach dem Neuladen: weiterhin angemeldet, Seite «Ausprobieren», unter «Verlauf» «Noch keine Nachricht». Der Browsertest prüft an dieser Stelle, dass kein eingegebener Wert im Browser-Speicher liegt.
 
 **Warum neu laden:** Bei jedem «Senden» geht der ganze Verlauf mit und wird mitgeprüft. Ohne Neuladen nennt die Sperrmeldung in Schritt 4 auch die Kategorien aus Schritt 2.
@@ -126,7 +129,7 @@ Auslöser des Demo-Anbieters: `Demo: Antwortprüfung` (dokumentiert in `apps/gat
 
 **Was zeigen:** «Ausprobieren» öffnen, `Demo: Antwortprüfung` als Nachricht eingeben und «Senden» wählen.
 
-**Erwartung:** Statuszeile «Antwort erhalten.» Antwort: `Demo-Anbieter (Simulation im Gateway, keine echte KI): Ich habe Ihre Nachricht erhalten. Sie enthielt keine Platzhalter. Zur Vorführung der Antwortprüfung enthält diese Antwort die erfundene IBAN [REDACTED] und den erfundenen Platzhalter [UNBEKANNT].` Die IBAN des Anbieters und der Platzhalter `[PERSON_99]` erscheinen nicht.
+**Erwartung:** Statuszeile «Antwort erhalten.» Antwort: `Demo-Anbieter (Simulation im Gateway, keine echte KI): Ich habe Ihre Nachricht erhalten. Sie enthielt keine Platzhalter. Zur Vorführung der Antwortprüfung enthält diese Antwort die erfundene IBAN [REDACTED] und den erfundenen Platzhalter [UNBEKANNT].` Die IBAN des Anbieters und der Platzhalter `[PERSON_99]` erscheinen nicht. Unter «Prüfung dieser Anfrage» steht bei «Ihre Anfrage» «Unverändert» und bei «Antwort des Modells» «Geschwärzt» mit «Finanzangaben: 1».
 
 ### Schritt 7: Richtlinie ändern und Wirkung zeigen (rund 1,5 Minuten)
 
@@ -154,7 +157,7 @@ Szenario: `person-und-email`
 
 **Erwartung:**
 1. Hinweis: «Das Protokoll enthält nur Metadaten. Texte aus Anfragen und Antworten und erkannte Angaben werden nicht gespeichert. Sie erscheinen deshalb hier nicht.»
-2. Je gesendeter Anfrage ein Eintrag mit «Zeit», «Entscheidung», «Modellroute», «Richtlinienversion», «Referenz (Request-ID)» und «Status». Es kommen «Gesperrt», «Geschwärzt» und «Ersetzt» vor, die Richtlinienversion steht als «Version 1». Vorschauen erzeugen keinen Eintrag.
+2. Spalten «Zeit», «Entscheidung», «Modellroute», «Richtlinienversion», «Referenz (Request-ID)» und «Status». Je gesendeter Anfrage zwei Einträge mit derselben Referenz: zuerst «Gestartet», dann «Abgeschlossen» oder «Gesperrt». Bei einer Sperre steht die Entscheidung «Gesperrt» im Eintrag «Gestartet», der Eintrag «Gesperrt» zeigt «–». Es kommen «Gesperrt», «Geschwärzt» und «Ersetzt» vor. Modellroute `demo`, Richtlinienversion «Version 1». Vorschauen erzeugen keinen Eintrag.
 3. Keine Namen, keine E-Mail-Adressen, keine Nummern, keine Antworttexte.
 4. Übersicht: «Die Übersicht zeigt nur zusammengefasste Werte. Sie enthält keine Texte aus Anfragen oder Antworten und keine Angaben zu einzelnen Personen.»
 
@@ -191,7 +194,7 @@ Fehlt die Zeit, entfällt zuerst Schritt 10, dann Schritt 3. Auf beiden baut kei
 
 ## 5. Grenzen, die wir ansagen
 
-Sagen Sie diese Punkte vor Schritt 1 und noch einmal am Schluss. Die Punkte 1 bis 6 stehen so in der Oberfläche (`docs/backlog/release-d1-demo.md` Abschnitt 7).
+Sagen Sie diese Punkte vor Schritt 1 und noch einmal am Schluss (`docs/backlog/release-d1-demo.md` Abschnitt 7). Die zitierten Sätze der Punkte 1, 2 und 4 bis 6 stehen so in der Oberfläche, den Satz aus Punkt 3 zeigt sie in D1 noch nicht.
 
 1. Kopfzeile jeder Ansicht: «Demo» und «Dies ist eine Demo, kein Produktivsystem. Verwenden Sie nur erfundene Testdaten. Die Erkennung ist nicht lückenlos.»
 2. Ausprobieren, Vorschau: «Platzhalter wie [PERSON_1] werden in der Antwort nicht zurückübersetzt.» (unter «Platzhalter erklären»).
@@ -209,7 +212,7 @@ Sagen Sie diese Punkte vor Schritt 1 und noch einmal am Schluss. Die Punkte 1 bi
 | `./scripts/demo.sh` bricht ab | Port 8080 belegt, Voraussetzung fehlt | Meldung lesen. `GATEWAY_PORT=8090 ./scripts/demo.sh` und `GW_URL` anpassen, oder Startanleitung Abschnitt 6. Vorbereitung 15 Minuten vor dem Termin abschliessen. |
 | Anmeldung schlägt fehl | Falsches Passwort | Zeile `GATEWAY_ADMIN_PASSWORD` in `var/demo.env` prüfen. Nicht raten: nach zehn Versuchen pro Minute sperrt das Gateway kurz. |
 | Vorschau zeigt «Zu viele Anfragen in kurzer Zeit.» | Mehr als zehn Vorschauen pro Minute | Die Zeit aus der Meldung abwarten. Weniger Vorschauen, öfter direkt «Senden». |
-| Vorschau oder Antwort zeigt «Nicht gesendet: Die lokale Prüfung ist zurzeit nicht verfügbar.» | Prüfung nicht verfügbar (503 `PRIVACY_UNAVAILABLE`, fail closed) | `curl -s "$GW_URL/health/ready"` prüfen, Gateway neu starten. Das Gateway gibt dann bewusst nichts weiter. |
+| Vorschau oder Antwort zeigt «Nicht gesendet: Die lokale Prüfung ist zurzeit nicht verfügbar.», Statuszeile «Die Anfrage wurde nicht abgeschlossen. Die Meldung nennt den nächsten Schritt.» | Prüfung nicht verfügbar (503 `PRIVACY_UNAVAILABLE`, fail closed), zum Beispiel weil der Regel-Scanner (D1-03) im Stand fehlt | `curl -s "$GW_URL/health/ready"` prüfen, Gateway neu starten. Das Gateway gibt dann bewusst nichts weiter. |
 | Antwort kommt nicht | Echter Anbieter gewählt, aber nicht erreichbar | Im Feld «Modell» «Demo-Anbieter» wählen. |
 | Eine Entscheidung weicht vom Drehbuch ab | Richtlinie aus Schritt 7 nicht zurückgesetzt | «Richtlinie» öffnen, Version 1 wieder aktivieren. |
 | Ein Name wird nicht erkannt | Heuristik greift nur nach Anrede oder bei eingebauten Vornamen | Gehört zu den Grenzen. Offen sagen und den Text mit Anrede zeigen. |
@@ -225,4 +228,4 @@ Zeigt die Demo einmal echte Personendaten, brechen Sie ab. Folgen Sie dem Runboo
 1. Die Oberfläche zeigt den Erkennungshinweis aus Abschnitt 7 des Backlogs («Namen: einfache Heuristik. Lokales Modell nicht aktiv. ...») in D1 noch nicht an; der Text steht in `apps/web/src/texts/de.ts` bereit (D1-11). Bis dahin wird er mündlich angesagt (Abschnitt 5, Punkt 3).
 2. Der Hinweis «Platzhalter wie [PERSON_1] werden in der Antwort nicht zurückübersetzt.» steht nur im aufklappbaren Teil «Platzhalter erklären»; sichtbar ist «Die Antwort enthält Platzhalter. Die Originalwerte werden nicht wieder eingesetzt.» (D1-11).
 3. Schritt 10 (echter Anbieter) ist nicht automatisch geprüft; er hängt vom Schlüssel des Owners ab und wird nur im Rauchtest V9 geprüft.
-4. Solange der Regel-Scanner (D1-03) nicht in `main` ist, endet jede Vorschau und jede Anfrage mit «Nicht gesendet: Die lokale Prüfung ist zurzeit nicht verfügbar.» (fail closed). Im Browsertest sind die Teile, die eine Prüfentscheidung brauchen, bis dahin als `test.fixme` markiert: Schritte 1 bis 4, der API-Aufruf in Schritt 5, Schritt 6, die Vorschau in Schritt 7 und die Tabelle in Schritt 8. Ihre Erwartungen sind aus dem Code und dem Szenarienkatalog abgeleitet und noch nicht in einem Lauf bestätigt. Anmeldung, Anbieter, Schlüssel erstellen und widerrufen, Richtlinie, Protokoll, Abmeldung und die Speicherprüfung CL-07 laufen bereits.
+4. Solange der Regel-Scanner (D1-03) nicht in `main` ist, endet jede Vorschau und jede Anfrage mit «Nicht gesendet: Die lokale Prüfung ist zurzeit nicht verfügbar.» (fail closed). Der Browsertest erkennt das selbst, mit derselben Probe wie `tests/integration/data_plane/test_real_core.py`, und markiert dann die neun Teile mit einer Prüfentscheidung als `test.fixme`: Schritte 1 bis 4, den API-Aufruf in Schritt 5, Schritt 6, die Vorschau in Schritt 7 und die Tabelle in Schritt 8. Nach dem Merge laufen sie ohne Codeänderung mit. Gegen den Zweig `feat/d1-03-normalizer-rule-scanner` (Stand fe018b8, enthält `main` da041c8) liefen alle 21 Tests dreimal hintereinander grün; die Erwartungen in diesem Drehbuch sind damit bestätigt. Nach dem Merge in `main` den Test noch einmal laufen lassen (V10). Ohne Scanner laufen Anmeldung, Anbieter, Schlüssel erstellen und widerrufen, Richtlinie, Protokoll, Abmeldung und die Speicherprüfung CL-07, auf «Ausprobieren» mit allen eingegebenen Werten (fail closed).

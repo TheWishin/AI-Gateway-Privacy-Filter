@@ -4,6 +4,14 @@
  */
 declare const process: { env: Record<string, string | undefined> };
 
+declare module "node:child_process" {
+  export function spawnSync(
+    command: string,
+    args: readonly string[],
+    options: { cwd?: string; encoding: "utf8"; timeout?: number },
+  ): { status: number | null; stdout: string | null; stderr: string | null; error?: Error };
+}
+
 declare module "node:crypto" {
   export function randomBytes(size: number): { toString(encoding: "base64url" | "hex"): string };
 }

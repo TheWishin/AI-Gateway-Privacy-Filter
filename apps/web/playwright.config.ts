@@ -6,6 +6,7 @@
  * repository root with `uv run --locked gateway-demo`. Admin password, key pepper and the
  * database directory are generated per run and never written to the repository.
  */
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,7 +30,38 @@ function once(name: string, create: () => string): string {
   return value;
 }
 
+/**
+ * Is the rule scanner (D1-03) in this checkout? Same probe as the Python suite
+ * (tests/integration/data_plane/test_real_core.py): the stub raises NotImplementedError.
+ * "missing" turns the steps that need a privacy decision into test.fixme; once D1-03 is merged
+ * they run without a code change. Any other probe result stops the run instead of skipping.
+ */
+function probeScanner(): string {
+  const probe = [
+    "import sys",
+    "from gw_privacy import rules",
+    "try:",
+    '    rules.scan("Hallo")',
+    "except NotImplementedError:",
+    "    sys.exit(3)",
+  ].join("\n");
+  const result = spawnSync("uv", ["run", "--locked", "python", "-c", probe], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  if (result.status === 0) {
+    return "present";
+  }
+  if (result.status === 3) {
+    return "missing";
+  }
+  const detail = result.error?.message ?? (result.stderr ?? "").trim().split("\n").pop() ?? "";
+  throw new Error(`Scanner-Probe fehlgeschlagen (Exit-Code ${String(result.status)}): ${detail}`);
+}
+
 const port = Number.parseInt(once("GW_E2E_PORT", () => "8093"), 10);
+once("GW_E2E_SCANNER", probeScanner);
 const adminPassword = once("GW_E2E_ADMIN_PASSWORD", () => randomBytes(18).toString("base64url"));
 const keyPepper = once("GW_E2E_KEY_PEPPER", () => randomBytes(36).toString("base64url"));
 const dataDir = once("GW_E2E_DATA_DIR", () => mkdtempSync(join(tmpdir(), "gw-e2e-")));
