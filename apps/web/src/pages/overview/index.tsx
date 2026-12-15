@@ -32,14 +32,11 @@ export default function OverviewPage() {
 
   return (
     <div className="page overview">
-      <header className="page-header">
-        <h1>{de.overview.title}</h1>
-        <p className="lead">{de.overview.intro}</p>
-        <p className="muted">{de.overview.aggregateNote}</p>
-      </header>
+      <p className="page-intro">{de.overview.intro}</p>
 
       <section className="section" aria-labelledby="ov-usage">
         <h2 id="ov-usage">{fmt(de.overview.period, { period: de.overview.periodLast7Days })}</h2>
+        <p className="section-hint section-hint--top">{de.overview.aggregateNote}</p>
         {usage.state.status === "loading" && <LoadingState text={de.overview.loading} />}
         {usage.state.status === "error" && (
           <ErrorState

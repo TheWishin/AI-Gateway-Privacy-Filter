@@ -7,6 +7,7 @@ import { fmt } from "../../texts/format";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { describeError, errorReason } from "../shared/errors";
 import { ErrorState, LoadingState } from "../shared/feedback";
+import { InfoBar } from "../shared/InfoBar";
 import { formatDateTime } from "../shared/format";
 import { useAuthGuard, useLoad } from "../shared/useLoad";
 import { PolicyEditor } from "./PolicyEditor";
@@ -95,11 +96,8 @@ export default function PolicyPage() {
 
   return (
     <div className="page policy">
-      <header className="page-header">
-        <h1>{p.title}</h1>
-        <p className="lead">{p.intro}</p>
-        <p className="banner banner--demo">{p.demoNote}</p>
-      </header>
+      <p className="page-intro">{p.intro}</p>
+      <InfoBar severity="warning">{p.demoNote}</InfoBar>
 
       {state.status === "loading" && <LoadingState text={p.loading} />}
       {state.status === "error" && (
@@ -108,23 +106,23 @@ export default function PolicyPage() {
       {state.status === "ready" && (
         <>
           {activated !== null && (
-            <p className="banner banner--success" role="status">
+            <InfoBar severity="success" role="status">
               {fmt(p.versions.activated, { version: activated })}
-            </p>
+            </InfoBar>
           )}
           {state.data.active === null ? (
-            <p className="banner banner--danger" role="alert">
+            <InfoBar severity="danger" role="alert">
               {p.noActive}
-            </p>
+            </InfoBar>
           ) : (
             <>
               <section className="section" aria-labelledby="policy-active">
                 <h2 id="policy-active">{fmt(p.activeVersion, { version: state.data.active.version })}</h2>
-                {state.data.active.activated_at != null && (
-                  <p className="muted">
-                    {fmt(p.activeSince, { datetime: formatDateTime(state.data.active.activated_at) })}
-                  </p>
-                )}
+                <p className="section-hint section-hint--top">
+                  {state.data.active.activated_at != null &&
+                    `${fmt(p.activeSince, { datetime: formatDateTime(state.data.active.activated_at) })}. `}
+                  {`${fmt(p.draft.basedOn, { version: state.data.active.version })}.`}
+                </p>
               </section>
               <PolicyEditor
                 key={state.data.active.id}

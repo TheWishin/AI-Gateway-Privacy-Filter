@@ -98,6 +98,10 @@ describe("API keys", () => {
     expect(screen.queryByDisplayValue(SECRET)).toBeNull();
     expect(document.body.textContent).not.toContain(SECRET);
     expect(setItem).not.toHaveBeenCalled();
+    // The focus returns to the button that opened the dialog (in the window toolbar).
+    const create = screen.getByRole("button", { name: de.keys.create.button });
+    expect(create.closest(".app-toolbar")).not.toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(create));
   });
 
   it("rejects an expiry outside 1 to 365 without calling the server", async () => {
@@ -131,10 +135,13 @@ describe("API keys", () => {
     const user = userEvent.setup();
     const calls = mockApi(base());
     renderRoute("/keys");
-    await user.click(await screen.findByRole("button", { name: /gwk_old00000 widerrufen/ }));
+    const revoke = await screen.findByRole("button", { name: /gwk_old00000 widerrufen/ });
+    await user.click(revoke);
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: de.common.button.cancel }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+    // Focus return after the dialog closed (D1-15-C04).
+    await waitFor(() => expect(document.activeElement).toBe(revoke));
   });
 
   it("shows an empty state without service accounts", async () => {

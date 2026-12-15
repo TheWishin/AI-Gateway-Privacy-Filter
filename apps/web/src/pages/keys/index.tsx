@@ -13,6 +13,7 @@ import { fmt } from "../../texts/format";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { describeError } from "../shared/errors";
 import { EmptyState, ErrorState, LoadingState } from "../shared/feedback";
+import { InfoBar } from "../shared/InfoBar";
 import { useAuthGuard, useLoad } from "../shared/useLoad";
 import { AccountKeys } from "./AccountKeys";
 import { RevealDialog } from "./RevealDialog";
@@ -67,17 +68,26 @@ export default function KeysPage() {
 
   return (
     <div className="page keys">
-      <header className="page-header">
-        <h1>{de.keys.title}</h1>
-        <p className="lead">{de.keys.intro}</p>
-        <p className="muted">{de.keys.storageNote}</p>
-        <p className="muted">{de.keys.warning}</p>
-      </header>
+      <p className="page-intro">{de.keys.intro}</p>
+      <InfoBar
+        role="note"
+        label={de.keys.noteLabel}
+        details={
+          <>
+            <p>{de.keys.storageNote}</p>
+            <p>{de.keys.prefixHint}</p>
+            <p>{de.keys.usageHint}</p>
+            <p>{de.keys.serviceAccountHint}</p>
+          </>
+        }
+      >
+        {de.keys.warning}
+      </InfoBar>
 
       {notice !== null && (
-        <p className="banner banner--success" role="status">
+        <InfoBar severity="success" role="status">
           {notice}
-        </p>
+        </InfoBar>
       )}
 
       {state.status === "loading" && <LoadingState text={de.keys.loading} />}
@@ -89,13 +99,12 @@ export default function KeysPage() {
       )}
       {state.status === "ready" && state.data.length > 0 && (
         <div className="stack">
-          <p className="field__hint">{de.keys.prefixHint}</p>
-          <p className="field__hint">{de.keys.usageHint}</p>
           {state.data.map(({ account, keys }) => (
             <AccountKeys
               key={account.id}
               account={account}
               keys={keys}
+              toolbarAction={state.data.length === 1}
               onCreated={(created) => {
                 setNotice(null);
                 setRevealed(created);

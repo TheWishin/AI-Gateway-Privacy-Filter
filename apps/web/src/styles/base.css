@@ -1,27 +1,22 @@
 /*
- * Gateway AI web interface: base styles for Demo D1.
+ * Gateway AI admin console: base styles, desktop look (D1-15).
  *
- * Load after tokens.css. This file uses tokens only: no color literals,
- * no @import, no @font-face, no external resources.
+ * Load after tokens.css. Tokens only: no colour literals, no @import, no
+ * @font-face, no external resources. Look-specific rules are scoped with
+ * [data-look="mac"]; everything else is shared or Windows (the default).
  *
- * Sources: charter section 12 (house style), docs/ux/designsystem/
- * (tokens-und-kontrastnachweis.md, komponente-schaltflaechen-und-links.md,
- * komponente-formularfelder-und-auswahl.md, komponente-text-vergleich.md).
+ * Window layout:
+ *   .app > .skip-link, .app-sidebar (identity, nav, sign-out), .app-window
+ *   .app-window > header.app-toolbar (h1, page actions), .demo-banner,
+ *                 main.app-main (scrolls), footer.app-statusbar
+ * Below 760px the sidebar becomes a bar above the content and the page scrolls.
  *
- * Layout: header on top. Below 1024px the navigation sits under the header,
- * from 1024px it is a sidebar on the left. Review widths: 390, 768, 1280
- * (reflow down to 320 without horizontal page scrolling; tables may scroll).
- *
- * Hover without new colors: the hover tokens proposed in the button component
- * (brand-hover, danger-hover) are not decided yet. Filled buttons therefore
- * show an underline on hover, outlined buttons the accent-soft fill.
- *
- * Markup expectations (summary):
- *   .app > .skip-link, header.app-header, .demo-banner, nav.app-nav, main.app-main
- *   Buttons: .btn plus .btn--primary | .btn--secondary | .btn--quiet | .btn--danger
- *   Busy or unavailable buttons use aria-busy / aria-disabled, not the disabled attribute.
- *   Fields: .field > label, .field__hint, input|select|textarea, .field__error
- *   Decision badges: .badge--block | --redact | --pseudonymize | --allow, always with a word.
+ * Components: .btn (secondary by default; --primary, --quiet, --destructive, --danger),
+ * .field, .group (macOS grouped box, Windows card) with .group__row settings rows, .table-wrap
+ * list views, .banner info bars (--info, --success, --warning, --danger; neutral on
+ * macOS), .notice inline status text, .badge status text with a dot, .count-list,
+ * .ph placeholder tokens, dialog (macOS sheet, Windows ContentDialog).
+ * Busy or unavailable buttons use aria-busy / aria-disabled.
  */
 
 /* ---------------------------------------------------------------------------
@@ -42,45 +37,35 @@ html {
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--gw-color-page);
+  background: var(--gw-color-window);
   color: var(--gw-color-text);
   font-family: var(--gw-font-sans);
-  font-size: var(--gw-text-base);
+  font-size: var(--gw-text-body);
   font-weight: var(--gw-weight-regular);
-  line-height: var(--gw-leading-ui);
+  line-height: var(--gw-leading);
   overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
 }
 
 [hidden] {
   display: none !important;
 }
 
-img,
-video {
-  max-width: 100%;
-  height: auto;
-}
-
 h1,
 h2,
 h3,
 h4 {
-  margin: 0 0 var(--gw-space-3);
-  font-weight: var(--gw-weight-bold);
-  line-height: var(--gw-leading-tight);
+  margin: 0 0 var(--gw-space-2);
+  font-size: var(--gw-text-section);
+  font-weight: var(--gw-weight-semibold);
+  line-height: var(--gw-leading);
 }
-
-/* Page titles stay moderate in an admin interface; 48px (--gw-text-h1) is not used here. */
-h1 { font-size: var(--gw-text-h3); }
-h2 { font-size: var(--gw-text-lead); }
-h3 { font-size: var(--gw-text-base); }
-h4 { font-size: var(--gw-text-sm); }
 
 p,
 ul,
 ol,
 dl {
-  margin: 0 0 var(--gw-space-4);
+  margin: 0 0 var(--gw-space-2);
 }
 
 p,
@@ -89,12 +74,12 @@ li {
 }
 
 small {
-  font-size: var(--gw-text-sm);
+  font-size: var(--gw-text-small);
 }
 
 strong,
 b {
-  font-weight: var(--gw-weight-bold);
+  font-weight: var(--gw-weight-semibold);
 }
 
 code,
@@ -105,29 +90,13 @@ pre {
   font-size: 0.95em;
 }
 
-pre {
-  margin: 0 0 var(--gw-space-4);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-hr {
-  margin: var(--gw-space-6) 0;
-  border: 0;
-  border-top: var(--gw-border-hairline) solid var(--gw-color-line);
-}
-
-.lead {
-  font-size: var(--gw-text-read);
-  line-height: var(--gw-leading-read);
-}
-
 .muted {
-  color: var(--gw-color-text-muted);
+  color: var(--gw-color-text-secondary);
 }
 
 .mono {
   font-family: var(--gw-font-mono);
+  font-size: 0.95em;
   overflow-wrap: anywhere;
 }
 
@@ -136,7 +105,8 @@ hr {
 }
 
 /* Visually hidden, still read by screen readers. */
-.vh {
+.vh,
+caption.vh {
   position: absolute !important;
   width: 1px;
   height: 1px;
@@ -148,33 +118,34 @@ hr {
   border: 0;
 }
 
-/* Inline SVG icons: functional only, currentColor, aria-hidden in markup. */
+/* Inline SVG icons: currentColor, aria-hidden and focusable="false" in markup. */
 .icon {
   flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
+  width: var(--gw-size-icon);
+  height: var(--gw-size-icon);
 }
 
 /* ---------------------------------------------------------------------------
  * 2. Links and focus
  * ------------------------------------------------------------------------- */
 
-/* Links are always underlined: brand against text reaches only 1.69:1. */
 a {
-  color: var(--gw-color-brand);
+  color: var(--gw-color-accent-text);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.15em;
 }
 
-a:hover {
-  text-decoration-thickness: 2px;
-}
-
-/* Focus ring: solid 3px, 3px outside the element (rule U5, offset never 0). */
+/* Windows: Fluent double ring, 2px outer plus 1px inner in the inverse colour. */
 :focus-visible {
   outline: var(--gw-focus-width) solid var(--gw-color-focus);
   outline-offset: var(--gw-focus-offset);
+  box-shadow: 0 0 0 var(--gw-focus-inner-width) var(--gw-color-focus-inner);
+}
+
+/* macOS: 3px accent ring around the control, no inner ring. */
+[data-look="mac"] :focus-visible {
+  box-shadow: none;
 }
 
 :focus:not(:focus-visible) {
@@ -183,138 +154,91 @@ a:hover {
 
 .skip-link {
   position: absolute;
-  top: calc(-1 * var(--gw-space-24));
-  left: var(--gw-space-4);
+  top: -100px;
+  left: var(--gw-space-2);
   z-index: 100;
-  padding: var(--gw-space-3) var(--gw-space-4);
-  background: var(--gw-color-surface);
-  color: var(--gw-color-brand);
-  border: var(--gw-border-control) solid var(--gw-color-brand);
+  padding: var(--gw-space-1) var(--gw-space-3);
+  background: var(--gw-color-group);
+  color: var(--gw-color-text);
+  border: var(--gw-border-hairline) solid var(--gw-color-group-border);
   border-radius: var(--gw-radius-control);
-  font-weight: var(--gw-weight-medium);
 }
 
 .skip-link:focus {
-  top: var(--gw-space-3);
-}
-
-/* The skip link sits over the header, so the ring borders the header surface. */
-.skip-link:focus-visible {
-  outline-color: var(--gw-color-focus-on-header);
+  top: var(--gw-space-2);
 }
 
 /* ---------------------------------------------------------------------------
- * 3. Application layout
+ * 3. Window layout
  * ------------------------------------------------------------------------- */
 
 .app {
   display: grid;
-  min-height: 100vh;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto 1fr auto;
-  grid-template-areas:
-    "header"
-    "demo"
-    "nav"
-    "main"
-    "footer";
+  height: 100vh;
+  grid-template-columns: var(--gw-size-sidebar) minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--gw-color-window);
 }
 
-.app-header { grid-area: header; }
-.demo-banner { grid-area: demo; }
-.app-nav { grid-area: nav; }
-.app-main { grid-area: main; min-width: 0; }
-.app-footer { grid-area: footer; }
-
-/* Header: only on-header text and the focus-on-header ring (U1, U3). */
-.app-header {
+.app-sidebar {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--gw-space-2) var(--gw-space-4);
-  padding: var(--gw-space-2) var(--gw-space-4);
-  background: var(--gw-color-header);
-  color: var(--gw-color-on-header);
-}
-
-.app-header :focus-visible {
-  outline-color: var(--gw-color-focus-on-header);
-}
-
-.app-header a {
-  color: var(--gw-color-on-header);
-}
-
-.app-brand {
-  display: inline-flex;
-  align-items: center;
+  flex-direction: column;
   gap: var(--gw-space-3);
-  min-height: var(--gw-size-control-min);
-  margin: 0;
-  color: var(--gw-color-on-header);
-  font-size: var(--gw-text-lead);
-  font-weight: var(--gw-weight-bold);
-  line-height: var(--gw-leading-tight);
-  text-decoration: none;
+  min-height: 0;
+  padding: var(--gw-space-3) var(--gw-space-2) var(--gw-space-2);
+  overflow-y: auto;
+  background: var(--gw-color-sidebar);
 }
 
-.app-header__end {
+[data-look="mac"] .app-sidebar {
+  border-inline-end: var(--gw-border-hairline) solid var(--gw-color-content-border);
+}
+
+/* App identity: square app mark, name, tenant line. */
+.app-identity {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--gw-space-2) var(--gw-space-3);
-  margin-inline-start: auto;
-}
-
-.app-header__user {
-  font-size: var(--gw-text-sm);
-}
-
-/* Word mark "Demo": a framed word in the current text color (header or banner). */
-.demo-label {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2rem;
+  gap: var(--gw-space-2);
+  min-height: 36px;
   padding: 0 var(--gw-space-2);
-  border: var(--gw-border-control) solid currentColor;
-  border-radius: var(--gw-radius-control);
-  font-size: var(--gw-text-sm);
-  font-weight: var(--gw-weight-bold);
-  line-height: var(--gw-leading-ui);
+}
+
+.app-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.app-mark rect {
+  fill: var(--gw-color-brand);
+}
+
+.app-mark path {
+  stroke: var(--gw-color-on-brand);
+}
+
+.app-identity__text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.app-identity__name {
+  font-weight: var(--gw-weight-semibold);
+}
+
+.app-identity__tenant {
+  overflow: hidden;
+  color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Demo notice under the header on every view (backlog D1, section 7). */
-.demo-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--gw-space-2) var(--gw-space-3);
-  padding: var(--gw-space-3) var(--gw-space-4);
-  background: var(--gw-color-accent-soft);
-  color: var(--gw-color-text);
-  border-bottom: var(--gw-border-hairline) solid var(--gw-color-line);
-}
-
-.demo-banner p {
-  margin: 0;
-}
-
-.demo-banner .demo-label {
-  border-color: var(--gw-color-brand);
-}
-
-/* Navigation: horizontal and wrapping below 1024px, sidebar from 1024px. */
-.app-nav {
-  padding: var(--gw-space-2) var(--gw-space-4);
-  background: var(--gw-color-surface);
-  border-bottom: var(--gw-border-hairline) solid var(--gw-color-line);
-}
-
 .app-nav ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--gw-space-1) var(--gw-space-2);
+  display: grid;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -325,190 +249,592 @@ a:hover {
 }
 
 .app-nav a {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--gw-space-2);
-  min-height: var(--gw-size-control-min);
-  padding: var(--gw-space-2) var(--gw-space-3);
+  min-height: var(--gw-size-nav-item);
+  padding: 0 var(--gw-space-2) 0 var(--gw-space-3);
   color: var(--gw-color-text);
-  border: var(--gw-border-control) solid transparent;
   border-radius: var(--gw-radius-control);
-  font-weight: var(--gw-weight-medium);
   text-decoration: none;
-  transition:
-    background-color var(--gw-motion-fast) var(--gw-motion-ease),
-    border-color var(--gw-motion-fast) var(--gw-motion-ease);
+  transition: background-color var(--gw-motion-fast) var(--gw-motion-ease);
 }
 
 .app-nav a:hover {
-  background: var(--gw-color-accent-soft);
-  text-decoration: underline;
+  background: var(--gw-color-nav-hover);
 }
 
-/* Current page: fill plus brand border, never the fill alone (U8). */
+.app-nav a .icon {
+  color: var(--gw-color-text-secondary);
+}
+
+/* Windows: subtle grey fill plus a 3px by 16px accent indicator on the left. */
 .app-nav a[aria-current="page"] {
-  background: var(--gw-color-accent-soft);
-  border-color: var(--gw-color-brand);
+  background: var(--gw-color-nav-selected);
+  color: var(--gw-color-on-nav-selected);
 }
 
-.app-main {
-  padding: var(--gw-space-6) var(--gw-space-4) var(--gw-space-12);
+.app-nav a[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 3px;
+  height: 16px;
+  margin-top: -8px;
+  background: var(--gw-color-nav-indicator);
+  border-radius: 2px;
 }
 
-.app-footer {
-  padding: var(--gw-space-4);
-  color: var(--gw-color-text-muted);
-  font-size: var(--gw-text-sm);
-  border-top: var(--gw-border-hairline) solid var(--gw-color-line);
+/* macOS source list: 28px rows, accent-filled selection with white text. */
+[data-look="mac"] .app-nav a {
+  padding-inline: var(--gw-space-2);
 }
 
-/* Page container and page head inside main. */
-.page {
+[data-look="mac"] .app-nav a[aria-current="page"] .icon {
+  color: var(--gw-color-on-nav-selected);
+}
+
+[data-look="mac"] .app-nav a[aria-current="page"]::before {
+  display: none;
+}
+
+/* Sidebar footer: sign-out as a navigation-style item at the bottom. */
+.app-sidebar__footer {
+  margin-top: auto;
+  padding-top: var(--gw-space-2);
+}
+
+.app-nav__button {
+  display: flex;
+  align-items: center;
+  gap: var(--gw-space-2);
   width: 100%;
-  max-width: var(--gw-size-container-max);
-  margin-inline: auto;
+  min-height: var(--gw-size-nav-item);
+  margin: 0;
+  padding: 0 var(--gw-space-2) 0 var(--gw-space-3);
+  background: transparent;
+  color: var(--gw-color-text);
+  border: 0;
+  border-radius: var(--gw-radius-control);
+  font: inherit;
+  font-size: var(--gw-text-body);
+  text-align: left;
+  cursor: default;
+  transition: background-color var(--gw-motion-fast) var(--gw-motion-ease);
 }
 
-.page-header {
-  margin-bottom: var(--gw-space-6);
+.app-nav__button:hover {
+  background: var(--gw-color-nav-hover);
 }
 
-.page-header > :last-child {
-  margin-bottom: 0;
+.app-nav__button .icon {
+  color: var(--gw-color-text-secondary);
+}
+
+[data-look="mac"] .app-nav__button {
+  padding-inline: var(--gw-space-2);
+}
+
+.app-window {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Toolbar or command bar: page title left, actions right. No window buttons. */
+.app-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--gw-space-3);
+  min-height: var(--gw-size-toolbar);
+  padding: var(--gw-space-1) var(--gw-space-6);
+  background: var(--gw-color-toolbar);
+}
+
+.app-toolbar h1 {
+  margin: 0;
+  font-size: var(--gw-text-title);
+  font-weight: var(--gw-weight-semibold);
+  line-height: 1.3;
+}
+
+/* Page actions, primary action last (rightmost). */
+.app-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--gw-space-2);
+  margin-inline-start: auto;
+}
+
+.app-toolbar__actions:empty {
+  display: none;
+}
+
+/* A labelled pop-up button in the toolbar, for example a filter. */
+.toolbar-field {
+  display: flex;
+  align-items: center;
+  gap: var(--gw-space-2);
+}
+
+.toolbar-field select {
+  width: auto;
+  min-width: 11rem;
+}
+
+/* Quiet state text next to the actions, for example "Nicht gespeichert". */
+.toolbar-note {
+  margin: 0;
+  color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
+}
+
+[data-look="mac"] .app-toolbar {
+  padding-inline: var(--gw-space-5);
+  border-bottom: var(--gw-border-hairline) solid var(--gw-color-separator);
+}
+
+/* Windows: the content sits on a layer with a rounded top-left corner. */
+/* position: relative keeps visually hidden text inside the scrolling area. */
+.app-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scroll-padding-top: var(--gw-space-4);
+  background: var(--gw-color-content);
+}
+
+[data-look="windows"] .app-main,
+:root:not([data-look]) .app-main {
+  border-top: var(--gw-border-hairline) solid var(--gw-color-content-border);
+  border-left: var(--gw-border-hairline) solid var(--gw-color-content-border);
+  border-top-left-radius: var(--gw-radius-group);
+}
+
+.app-main:focus {
+  outline: none;
+}
+
+/* Status bar: real facts only (user, roles, access). */
+.app-statusbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--gw-space-4);
+  min-height: var(--gw-size-statusbar);
+  padding: 2px var(--gw-space-4);
+  background: var(--gw-color-window);
+  color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
+  line-height: var(--gw-leading-small);
+  border-top: var(--gw-border-hairline) solid var(--gw-color-content-border);
+}
+
+.app-statusbar p {
+  margin: 0;
+}
+
+.app-statusbar .app-statusbar__end {
+  margin-inline-start: auto;
+}
+
+/* Demo notice: a thin info bar above the content on every view. */
+.demo-banner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--gw-space-2);
+  min-height: 32px;
+  margin: 0;
+  padding: var(--gw-space-1) var(--gw-space-6);
+  background: var(--gw-color-warning-fill);
+  color: var(--gw-color-text);
+  border-bottom: var(--gw-border-hairline) solid var(--gw-color-warning-border);
+}
+
+.demo-banner::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: var(--gw-color-warning);
+  -webkit-mask: var(--gw-icon-warning) center / contain no-repeat;
+  mask: var(--gw-icon-warning) center / contain no-repeat;
+}
+
+/* macOS: neutral bar under the toolbar, the orange symbol carries the warning. */
+[data-look="mac"] .demo-banner {
+  padding-inline: var(--gw-space-5);
+  background: var(--gw-color-group);
+  border-bottom-color: var(--gw-color-separator);
+}
+
+.demo-label {
+  font-weight: var(--gw-weight-semibold);
+}
+
+/* Page content: left aligned, readable width, generous but compact spacing. */
+.page {
+  max-width: var(--gw-size-content-max);
+  padding: var(--gw-space-5) var(--gw-space-6) var(--gw-space-12);
+}
+
+.page-intro {
+  margin: 0 0 var(--gw-space-4);
+  color: var(--gw-color-text-secondary);
+}
+
+.section-hint.section-hint--top {
+  margin: calc(-1 * var(--gw-space-1)) 0 var(--gw-space-3);
 }
 
 .section {
-  margin-bottom: var(--gw-space-8);
+  margin: 0 0 var(--gw-space-6);
 }
 
-/* Simple layout helpers. */
-.stack > * {
-  margin-block: 0;
+.section > h2 {
+  margin: 0 0 var(--gw-space-2);
+  font-size: var(--gw-text-section);
+  font-weight: var(--gw-weight-semibold);
 }
 
-.stack > * + * {
-  margin-block-start: var(--gw-space-4);
+.section-hint,
+.field__hint {
+  max-width: var(--gw-size-measure);
+  margin: var(--gw-space-1) 0 0;
+  color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
+  line-height: var(--gw-leading-small);
+}
+
+/* Section note: one secondary line, more behind «Details anzeigen». */
+.section-note {
+  margin: calc(-1 * var(--gw-space-1)) 0 var(--gw-space-3);
+}
+
+.section-note .section-hint {
+  margin: 0;
 }
 
 .cluster {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--gw-space-3);
+  gap: var(--gw-space-2);
 }
 
-.grid {
-  display: grid;
-  gap: var(--gw-space-4);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
-}
-
-/* Two columns from 768px, for example "Ihr Text" next to "Das geht an den Anbieter". */
-.split {
-  display: grid;
-  gap: var(--gw-space-4);
-  grid-template-columns: minmax(0, 1fr);
-}
 
 /* ---------------------------------------------------------------------------
- * 4. Surfaces: cards, banners, dialogs, empty states
+ * 4. Grouped boxes (macOS) and cards (Windows), settings rows, disclosures
  * ------------------------------------------------------------------------- */
 
-/* The fill alone does not mark a card (surface vs page 1.09:1, U7); title and spacing do. */
-.card {
+.group {
   min-width: 0;
-  padding: var(--gw-space-4);
-  background: var(--gw-color-surface);
-  border: var(--gw-border-hairline) solid var(--gw-color-line);
-  border-radius: var(--gw-radius-card);
+  margin: 0 0 var(--gw-space-3);
+  background: var(--gw-color-group);
+  border: var(--gw-border-hairline) solid var(--gw-color-group-border);
+  border-radius: var(--gw-radius-group);
 }
 
-.card > :last-child {
+.group > :last-child {
   margin-bottom: 0;
 }
 
-/* Banner: notice inside the content area, never in the header (U3). */
-.banner {
+/* Row: label left, value or control right, hairline between rows. */
+.group__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gw-space-1) var(--gw-space-4);
+  min-height: var(--gw-size-row);
+  margin: 0;
+  padding: var(--gw-space-2) var(--gw-pad-row);
+}
+
+.group__row + .group__row {
+  border-top: var(--gw-border-hairline) solid var(--gw-color-separator);
+}
+
+[data-look="mac"] .group__row + .group__row {
+  border-top-color: transparent;
+  background-image: linear-gradient(var(--gw-color-separator), var(--gw-color-separator));
+  background-repeat: no-repeat;
+  background-position: var(--gw-pad-row) 0;
+  background-size: calc(100% - 2 * var(--gw-pad-row)) 1px;
+}
+
+.group__row--stack {
+  display: block;
+}
+
+.group__row--stack > * + * {
+  margin-top: var(--gw-space-2);
+}
+
+.group__row--top {
+  align-items: flex-start;
+}
+
+/* Left column: label plus at most one secondary line. */
+.group__label {
   display: grid;
+  flex: 1 1 14rem;
+  gap: 2px;
+  min-width: 0;
+}
+
+.group__label > * {
+  margin: 0;
+}
+
+/* Right column: the control, fixed width, right aligned. */
+.group__control {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: var(--gw-space-2);
-  margin: 0 0 var(--gw-space-6);
-  padding: var(--gw-space-4);
-  background: var(--gw-color-surface);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Fixed control width; more specific than the generic field rules in section 8. */
+.group__control > select,
+.group__control > input:not([type="checkbox"]):not([type="radio"]) {
+  width: 16rem;
+  max-width: 100%;
+}
+
+.group__control > :is(p, ul) {
+  margin: 0;
+}
+
+/* Disclosure: details moved out of the main line. */
+details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gw-space-1);
+  min-height: var(--gw-size-target-min);
+  color: var(--gw-color-accent-text);
+  cursor: pointer;
+  list-style: none;
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+details > summary::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: var(--gw-icon-disclosure) center / contain no-repeat;
+  mask: var(--gw-icon-disclosure) center / contain no-repeat;
+  transition: transform var(--gw-motion-fast) var(--gw-motion-ease);
+}
+
+details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+details > :not(summary) {
+  margin-top: var(--gw-space-1);
+}
+
+details p {
+  margin: 0 0 var(--gw-space-1);
+  color: var(--gw-color-text-secondary);
+}
+
+/* ---------------------------------------------------------------------------
+ * 5. Info bars (Windows InfoBar, macOS compact banner)
+ * ------------------------------------------------------------------------- */
+
+.banner,
+.error-summary {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--gw-space-3);
+  max-width: var(--gw-size-content-max);
+  min-height: calc(var(--gw-size-control) + 2 * var(--gw-space-1));
+  margin: 0 0 var(--gw-space-3);
+  padding: var(--gw-space-2) var(--gw-space-3) var(--gw-space-2) calc(var(--gw-space-3) + 16px + var(--gw-space-2));
+  background: var(--gw-color-info-fill);
   color: var(--gw-color-text);
-  border: var(--gw-border-control) solid var(--gw-color-field-border);
-  border-inline-start-width: 8px;
+  border: var(--gw-border-hairline) solid var(--gw-color-info-border);
   border-radius: var(--gw-radius-control);
 }
 
-.banner > * {
+/* macOS: no tinted surfaces. A neutral box, the coloured symbol carries the status. */
+[data-look="mac"] .banner,
+[data-look="mac"] .error-summary {
+  background: var(--gw-color-group);
+  border-color: var(--gw-color-group-border);
+}
+
+.banner::before,
+.error-summary::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--gw-space-2) + (1em * var(--gw-leading) - 16px) / 2);
+  left: var(--gw-space-3);
+  width: 16px;
+  height: 16px;
+  background: var(--gw-color-accent);
+  -webkit-mask: var(--gw-icon-info) center / contain no-repeat;
+  mask: var(--gw-icon-info) center / contain no-repeat;
+}
+
+.banner > *,
+.error-summary > * {
+  max-width: none;
   margin: 0;
+}
+
+.banner__text {
+  flex: 1 1 20rem;
 }
 
 .banner__title {
+  font-weight: var(--gw-weight-semibold);
+}
+
+.banner__action {
   display: flex;
-  align-items: flex-start;
+  flex: none;
+  flex-wrap: wrap;
   gap: var(--gw-space-2);
-  font-size: var(--gw-text-base);
-  font-weight: var(--gw-weight-bold);
-  line-height: var(--gw-leading-ui);
 }
 
-.banner--info,
-.banner--success {
-  border-color: var(--gw-color-brand);
+/* Details start on their own line below the message. */
+.banner__details {
+  flex: 1 1 100%;
 }
 
-.banner--danger {
-  border-color: var(--gw-color-danger);
+.banner__details summary {
+  min-height: 20px;
 }
 
-.banner--danger .banner__title .icon {
-  color: var(--gw-color-danger);
-}
-
-.banner--demo {
-  background: var(--gw-color-accent-soft);
-  border-color: var(--gw-color-brand);
-}
-
-/* Error summary above a form (component rule F-23). */
-.error-summary {
+.banner__details p {
   max-width: var(--gw-size-measure);
-  margin: 0 0 var(--gw-space-6);
-  padding: var(--gw-space-4);
-  background: var(--gw-color-surface);
-  color: var(--gw-color-text);
-  border: var(--gw-border-control) solid var(--gw-color-danger);
-  border-inline-start-width: 8px;
-  border-radius: var(--gw-radius-control);
+  font-size: var(--gw-text-small);
+  line-height: var(--gw-leading-small);
+}
+
+.error-summary > p {
+  flex: 1 1 100%;
+  font-weight: var(--gw-weight-semibold);
+}
+
+.banner--success {
+  background: var(--gw-color-success-fill);
+  border-color: var(--gw-color-success-border);
+}
+
+.banner--success::before {
+  background: var(--gw-color-success);
+  -webkit-mask-image: var(--gw-icon-success);
+  mask-image: var(--gw-icon-success);
+}
+
+.banner--warning {
+  background: var(--gw-color-warning-fill);
+  border-color: var(--gw-color-warning-border);
+}
+
+.banner--warning::before {
+  background: var(--gw-color-warning);
+  -webkit-mask-image: var(--gw-icon-warning);
+  mask-image: var(--gw-icon-warning);
+}
+
+.banner--danger,
+.error-summary {
+  background: var(--gw-color-danger-surface);
+  border-color: var(--gw-color-danger-border);
+}
+
+.banner--danger::before,
+.error-summary::before {
+  background: var(--gw-color-danger);
+  -webkit-mask-image: var(--gw-icon-error);
+  mask-image: var(--gw-icon-error);
 }
 
 .error-summary ul {
+  flex: 1 1 100%;
   margin: 0;
-  padding-inline-start: var(--gw-space-6);
+  padding-inline-start: var(--gw-space-4);
+}
+
+/* Inline status text with a 16px symbol, no box (sign-in panel). */
+.notice {
+  position: relative;
+  margin: 0 0 var(--gw-space-3);
+  padding-inline-start: calc(16px + var(--gw-space-2));
+}
+
+.notice::before {
+  content: "";
+  position: absolute;
+  top: calc((1em * var(--gw-leading) - 16px) / 2);
+  left: 0;
+  width: 16px;
+  height: 16px;
+  background: var(--gw-color-success);
+  -webkit-mask: var(--gw-icon-success) center / contain no-repeat;
+  mask: var(--gw-icon-success) center / contain no-repeat;
+}
+
+.notice--warning::before {
+  background: var(--gw-color-warning);
+  -webkit-mask-image: var(--gw-icon-warning);
+  mask-image: var(--gw-icon-warning);
 }
 
 .error-summary a {
   display: inline-flex;
   align-items: center;
-  min-height: var(--gw-size-control-compact-min);
-  color: var(--gw-color-text);
-  font-weight: var(--gw-weight-medium);
-  text-decoration-thickness: 2px;
+  min-height: var(--gw-size-target-min);
 }
 
+/* Empty state: quiet centred text in the list area, with the next step. */
 .empty-state {
   display: grid;
-  gap: var(--gw-space-3);
-  justify-items: start;
+  gap: var(--gw-space-1);
+  justify-items: center;
+  margin: 0 0 var(--gw-space-3);
   padding: var(--gw-space-6) var(--gw-space-4);
-  background: var(--gw-color-surface);
-  border: var(--gw-border-hairline) solid var(--gw-color-line);
-  border-radius: var(--gw-radius-card);
+  color: var(--gw-color-text-secondary);
+  text-align: center;
 }
 
 .empty-state > * {
   margin: 0;
+}
+
+.empty-state h2,
+.empty-state h3 {
+  color: var(--gw-color-text);
+  font-size: var(--gw-text-body);
+}
+
+.empty-state .btn {
+  margin-top: var(--gw-space-2);
 }
 
 /* Status line for role="status" regions (checking, processing, saved). */
@@ -516,34 +842,25 @@ a:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--gw-space-2) var(--gw-space-3);
-  min-height: var(--gw-size-control-compact-min);
-  margin: 0 0 var(--gw-space-4);
+  gap: var(--gw-space-1) var(--gw-space-2);
+  min-height: var(--gw-size-target-min);
+  margin: 0 0 var(--gw-space-2);
+  color: var(--gw-color-text-secondary);
 }
 
-/* Modal dialogs: border in field-border because the fill alone is not enough (U7). */
-dialog {
-  width: min(100% - 2 * var(--gw-space-4), 36rem);
-  max-height: calc(100vh - 2 * var(--gw-space-8));
-  padding: var(--gw-space-6);
-  background: var(--gw-color-surface);
-  color: var(--gw-color-text);
-  border: var(--gw-border-control) solid var(--gw-color-field-border);
-  border-radius: var(--gw-radius-card);
-  overflow: auto;
+.status-line:empty {
+  display: none;
 }
 
-dialog::backdrop {
-  background: var(--gw-color-header);
-  opacity: 0.7;
-}
-
-/* Spinner: functional progress symbol, always next to a text (button rule 6). */
+/* Spinner: functional progress symbol, always next to a text. */
 .spinner {
   flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
-  animation: gw-spin 1000ms linear infinite;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--gw-color-separator);
+  border-top-color: var(--gw-color-text-secondary);
+  border-radius: 50%;
+  animation: gw-spin 900ms linear infinite;
 }
 
 @keyframes gw-spin {
@@ -553,158 +870,213 @@ dialog::backdrop {
 }
 
 /* ---------------------------------------------------------------------------
- * 5. Buttons
+ * 6. Dialogs: macOS sheet, Windows ContentDialog
  * ------------------------------------------------------------------------- */
 
-/* Base and secondary look: outlined in brand, accent-soft on hover. */
+dialog {
+  width: min(100% - 2 * var(--gw-space-4), 30rem);
+  max-height: calc(100vh - 2 * var(--gw-space-8));
+  padding: 0;
+  background: var(--gw-color-group);
+  color: var(--gw-color-text);
+  border: var(--gw-border-hairline) solid var(--gw-color-group-border);
+  border-radius: var(--gw-radius-dialog);
+  box-shadow: var(--gw-shadow-dialog);
+  overflow: auto;
+}
+
+/* macOS sheet: attached below the toolbar instead of centred over a dark scrim. */
+[data-look="mac"] dialog {
+  margin-top: var(--gw-size-toolbar);
+  margin-bottom: auto;
+  background: var(--gw-color-content);
+}
+
+dialog::backdrop {
+  background: var(--gw-color-backdrop);
+}
+
+.dialog__title {
+  margin: 0;
+  padding: var(--gw-space-6) var(--gw-space-6) var(--gw-space-3);
+  font-size: var(--gw-text-dialog);
+  font-weight: var(--gw-weight-semibold);
+  line-height: 1.3;
+}
+
+.dialog__content {
+  padding: 0 var(--gw-space-6) var(--gw-space-5);
+}
+
+.dialog__content > * + * {
+  margin-top: var(--gw-space-3);
+}
+
+/* Buttons bottom right, primary rightmost (DOM order equals visual order). */
+.dialog__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--gw-space-2);
+  margin: 0;
+  padding: var(--gw-space-5) var(--gw-space-6);
+  background: var(--gw-color-window);
+  border-top: var(--gw-border-hairline) solid var(--gw-color-group-border);
+}
+
+.dialog__footer .btn {
+  min-width: 96px;
+}
+
+[data-look="mac"] .dialog__title {
+  padding: var(--gw-space-5) var(--gw-space-5) var(--gw-space-2);
+}
+
+[data-look="mac"] .dialog__content {
+  padding: 0 var(--gw-space-5) var(--gw-space-3);
+}
+
+[data-look="mac"] .dialog__footer {
+  padding: var(--gw-space-2) var(--gw-space-5) var(--gw-space-5);
+  background: transparent;
+  border-top: 0;
+}
+
+[data-look="mac"] .dialog__footer .btn {
+  min-width: 72px;
+}
+
+/* ---------------------------------------------------------------------------
+ * 7. Buttons
+ * ------------------------------------------------------------------------- */
+
+/* Secondary (default): Windows #FBFBFB with darker bottom stroke, macOS white with shadow. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--gw-space-2);
-  min-width: var(--gw-size-control-min);
-  min-height: var(--gw-size-control-min);
+  min-width: var(--gw-size-target-min);
+  min-height: var(--gw-size-control);
   margin: 0;
-  padding: var(--gw-space-2) var(--gw-space-5);
-  background: transparent;
-  color: var(--gw-color-brand);
-  border: var(--gw-border-control) solid var(--gw-color-brand);
+  padding: 0 var(--gw-pad-control);
+  background: var(--gw-color-control);
+  color: var(--gw-color-text);
+  border: var(--gw-border-hairline) solid var(--gw-color-control-border);
+  border-bottom-color: var(--gw-color-control-border-bottom);
   border-radius: var(--gw-radius-control);
+  box-shadow: var(--gw-shadow-control);
   font: inherit;
-  font-size: var(--gw-text-base);
-  font-weight: var(--gw-weight-medium);
-  line-height: var(--gw-leading-ui);
+  font-size: var(--gw-text-body);
+  font-weight: var(--gw-weight-regular);
+  line-height: 1.2;
   text-align: center;
   text-decoration: none;
-  cursor: pointer;
+  white-space: nowrap;
+  cursor: default;
   transition:
     background-color var(--gw-motion-fast) var(--gw-motion-ease),
-    border-color var(--gw-motion-fast) var(--gw-motion-ease),
-    color var(--gw-motion-fast) var(--gw-motion-ease);
+    border-color var(--gw-motion-fast) var(--gw-motion-ease);
 }
 
-.btn:hover,
-.btn--secondary:hover {
-  background: var(--gw-color-accent-soft);
+.btn:hover {
+  background: var(--gw-color-control-hover);
 }
 
-.btn:active,
-.btn--secondary:active {
-  background: var(--gw-color-accent-soft);
-  box-shadow: inset 0 0 0 1px var(--gw-color-brand);
+.btn:active {
+  background: var(--gw-color-control-pressed);
 }
 
-/* Primary: the one main action of a view. */
+/* Primary: accent fill, one main action per view. */
 .btn--primary {
-  background: var(--gw-color-brand);
-  color: var(--gw-color-on-brand);
-  border-color: var(--gw-color-brand);
+  background: var(--gw-color-accent-fill);
+  color: var(--gw-color-on-accent);
+  border-color: var(--gw-color-accent-fill);
 }
 
-.btn--primary:hover {
-  background: var(--gw-color-brand);
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 0.2em;
-}
-
+.btn--primary:hover,
 .btn--primary:active {
-  background: var(--gw-color-brand);
-  box-shadow: inset 0 0 0 2px var(--gw-color-on-brand);
+  background: var(--gw-color-accent-fill-hover);
+  border-color: var(--gw-color-accent-fill-hover);
 }
 
-/* Quiet: cancel, close, rare actions. The transparent border shows in forced colors. */
+/* Quiet: borderless, for rare actions such as "Warten beenden" or "Entfernen". */
 .btn--quiet {
+  background: transparent;
   border-color: transparent;
+  box-shadow: none;
 }
 
+.btn--quiet:hover,
 .btn--quiet:active {
-  box-shadow: inset 0 0 0 2px var(--gw-color-brand);
+  background: var(--gw-color-quiet-hover);
 }
 
-/* Danger: confirmation of an irreversible action, only inside a confirmation dialog. */
+/* Destructive action outside a dialog: red text on the normal button. */
+.btn--destructive {
+  color: var(--gw-color-danger-on-control, var(--gw-color-danger));
+}
+
+/* Red fill only inside a confirmation dialog. */
 .btn--danger {
-  background: var(--gw-color-danger);
-  color: var(--gw-color-on-danger);
-  border-color: var(--gw-color-danger);
+  background: var(--gw-color-danger-fill);
+  color: var(--gw-color-on-danger-fill);
+  border-color: var(--gw-color-danger-fill);
 }
 
-.btn--danger:hover {
-  background: var(--gw-color-danger);
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-  text-underline-offset: 0.2em;
-}
-
+.btn--danger:hover,
 .btn--danger:active {
-  background: var(--gw-color-danger);
-  box-shadow: inset 0 0 0 2px var(--gw-color-on-danger);
+  background: var(--gw-color-danger-fill);
+  filter: brightness(0.94);
 }
 
-/* Unavailable: dashed border, no fill, muted text, plus a visible reason in markup. */
+/* Unavailable: normal button fill, disabled text, the reason is shown as text. */
 .btn[aria-disabled="true"],
 .btn:disabled {
-  background: transparent;
-  color: var(--gw-color-text-muted);
-  border-color: var(--gw-color-field-border);
-  border-style: dashed;
+  background: var(--gw-color-control);
+  color: var(--gw-color-text-disabled);
+  border-color: var(--gw-color-control-border);
   box-shadow: none;
-  text-decoration: none;
-  cursor: not-allowed;
+  filter: none;
 }
 
-/* Busy: keeps its look and focus; the label changes to the loading text. */
 .btn[aria-busy="true"] {
   cursor: progress;
 }
 
-.btn--icon {
-  width: var(--gw-size-control-min);
-  padding: 0;
+/* Windows: keep the inner ring of the Fluent focus indicator on every button variant. */
+[data-look="windows"] .btn:focus-visible,
+:root:not([data-look]) .btn:focus-visible {
+  box-shadow: 0 0 0 var(--gw-focus-inner-width) var(--gw-color-focus-inner);
 }
 
-.btn--block {
-  width: 100%;
-}
-
-/* Quiet button on the header surface, for example "Abmelden". */
-.btn--on-header,
-.btn--on-header:hover,
-.btn--on-header:active {
-  background: transparent;
-  color: var(--gw-color-on-header);
-  border-color: transparent;
-  box-shadow: none;
-}
-
-.btn--on-header:hover {
-  border-color: var(--gw-color-on-header);
-}
-
-/* Action bar: main action first, then the others; DOM order equals visual order. */
+/* Action bar: DOM order equals visual order. */
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--gw-space-3);
-  margin: var(--gw-space-4) 0 0;
+  gap: var(--gw-space-2);
+  margin: var(--gw-space-3) 0 0;
+}
+
+.actions--end {
+  justify-content: flex-end;
 }
 
 /* ---------------------------------------------------------------------------
- * 6. Form fields
+ * 8. Form fields
  * ------------------------------------------------------------------------- */
 
 form {
   margin: 0;
 }
 
-/* Order: label, hint, control, error (component rule section 3). */
 .field {
   display: grid;
   gap: var(--gw-space-1);
   min-width: 0;
   max-width: 40rem;
-  margin: 0 0 var(--gw-space-6);
+  margin: 0 0 var(--gw-space-3);
 }
 
 .field:last-child {
@@ -713,32 +1085,22 @@ form {
 
 label,
 .label {
-  font-weight: var(--gw-weight-medium);
-}
-
-.req {
-  color: var(--gw-color-text-muted);
   font-weight: var(--gw-weight-regular);
 }
 
-.field__hint {
-  max-width: var(--gw-size-measure);
-  margin: 0;
-  color: var(--gw-color-text-muted);
-  font-size: var(--gw-text-sm);
-  font-weight: var(--gw-weight-regular);
+.label {
+  color: var(--gw-color-text);
 }
 
-/* Error text: symbol plus words in danger, 14px, weight 600 (rule F-13). */
 .field__error {
   display: flex;
   align-items: flex-start;
-  gap: var(--gw-space-2);
+  gap: var(--gw-space-1);
   max-width: var(--gw-size-measure);
   margin: 0;
   color: var(--gw-color-danger);
-  font-size: var(--gw-text-sm);
-  font-weight: var(--gw-weight-medium);
+  font-size: var(--gw-text-small);
+  line-height: var(--gw-leading-small);
 }
 
 input:not([type]),
@@ -749,100 +1111,106 @@ input[type="search"],
 input[type="number"],
 input[type="url"],
 input[type="tel"],
-input[type="date"],
 select,
 textarea {
   display: block;
   width: 100%;
-  min-height: var(--gw-size-control-min);
+  min-height: var(--gw-size-control);
   margin: 0;
-  padding: var(--gw-space-2) var(--gw-space-3);
-  background: var(--gw-color-surface);
+  padding: 0 var(--gw-space-2);
+  background: var(--gw-color-field);
   color: var(--gw-color-text);
-  border: var(--gw-border-control) solid var(--gw-color-field-border);
+  border: var(--gw-border-hairline) solid var(--gw-color-field-border);
+  border-bottom-color: var(--gw-color-field-border-bottom);
   border-radius: var(--gw-radius-control);
   font: inherit;
-  font-size: var(--gw-text-base);
-  line-height: var(--gw-leading-ui);
+  font-size: var(--gw-text-body);
+  line-height: var(--gw-leading);
   transition: border-color var(--gw-motion-fast) var(--gw-motion-ease);
 }
 
-input:not([type]):hover,
-input[type="text"]:hover,
-input[type="password"]:hover,
-input[type="email"]:hover,
-input[type="search"]:hover,
-input[type="number"]:hover,
-input[type="url"]:hover,
-input[type="tel"]:hover,
-input[type="date"]:hover,
-select:hover,
-textarea:hover {
-  border-color: var(--gw-color-text);
+/*
+ * Windows text fields: accent bottom edge on focus instead of the ring. The transparent
+ * outline becomes a visible system-colour ring in forced colours (high contrast).
+ */
+:is(input:not([type="checkbox"]):not([type="radio"]), textarea):focus {
+  background: var(--gw-color-field-focus);
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset 0 calc(-1 * var(--gw-field-focus-width)) 0 var(--gw-color-accent);
+  border-bottom-color: var(--gw-color-accent);
 }
 
-/* Error and disabled states keep their border on hover (selectors match the hover specificity). */
-:is(input, select, textarea)[aria-invalid="true"],
-:is(input, select, textarea)[aria-invalid="true"]:hover {
+/* macOS text fields: accent focus ring around the field. */
+[data-look="mac"] :is(input:not([type="checkbox"]):not([type="radio"]), textarea):focus {
+  outline: var(--gw-focus-width) solid var(--gw-color-focus);
+  outline-offset: 0;
+  box-shadow: none;
+  border-color: var(--gw-color-field-border);
+}
+
+:is(input, select, textarea)[aria-invalid="true"] {
   border-color: var(--gw-color-danger);
 }
 
-:is(input, select, textarea):disabled,
-:is(input, select, textarea):disabled:hover {
-  background: var(--gw-color-page);
-  color: var(--gw-color-text-muted);
-  border-color: var(--gw-color-field-border);
-  border-style: dashed;
+:is(input, select, textarea):disabled {
+  color: var(--gw-color-text-disabled);
   cursor: not-allowed;
 }
 
 /* Read-only, for example the message field while a request runs. */
 :is(input, textarea)[readonly] {
-  background: var(--gw-color-accent-soft);
-  border-color: var(--gw-color-field-border);
+  background: var(--gw-color-group);
 }
 
 textarea {
-  min-height: 9rem;
+  min-height: 8rem;
+  padding: var(--gw-space-2);
   resize: vertical;
 }
 
-/* Long values such as a one-time API key: monospace, wraps, never scrolls sideways. */
-.input--mono {
+/* Long values such as a one-time API key: monospace, never scrolls sideways. */
+input.input--mono,
+textarea.input--mono {
   font-family: var(--gw-font-mono);
-  overflow-wrap: anywhere;
+  font-size: 0.95em;
 }
 
-/* Select with own arrow drawn from borders (no image): wrap the select in .select. */
-.select {
-  position: relative;
-  max-width: 40rem;
+textarea.input--wrap {
+  min-height: 0;
+  resize: none;
+  word-break: break-all;
+  field-sizing: content;
 }
 
-.select > select {
+/* Select: pop-up button (macOS) or ComboBox (Windows) with a drawn chevron. */
+select {
   -webkit-appearance: none;
   appearance: none;
-  padding-inline-end: var(--gw-space-12);
-  cursor: pointer;
+  padding-inline-end: 28px;
+  background-color: var(--gw-color-control);
+  background-image: var(--gw-select-chevron);
+  background-position: right 8px center;
+  background-repeat: no-repeat;
+  background-size: 14px 14px;
+  border-color: var(--gw-color-control-border);
+  border-bottom-color: var(--gw-color-control-border-bottom);
+  box-shadow: var(--gw-shadow-control);
+  cursor: default;
+  text-overflow: ellipsis;
 }
 
-.select::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: var(--gw-space-5);
-  width: 10px;
-  height: 10px;
-  margin-top: -7px;
-  border-right: var(--gw-border-control) solid var(--gw-color-text);
-  border-bottom: var(--gw-border-control) solid var(--gw-color-text);
-  transform: rotate(45deg);
-  pointer-events: none;
+select:hover {
+  background-color: var(--gw-color-control-hover);
+}
+
+.select {
+  max-width: 24rem;
 }
 
 fieldset {
   min-width: 0;
-  margin: 0 0 var(--gw-space-6);
+  margin: 0 0 var(--gw-space-3);
   padding: 0;
   border: 0;
 }
@@ -850,85 +1218,98 @@ fieldset {
 legend {
   margin-bottom: var(--gw-space-1);
   padding: 0;
-  font-weight: var(--gw-weight-medium);
+  font-weight: var(--gw-weight-semibold);
 }
 
-/* Checkbox and radio: native controls, whole row is the label, at least 48px high. */
+/* Native checkbox and radio with the accent colour; the whole row is the target. */
 input[type="checkbox"],
 input[type="radio"] {
   flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: var(--gw-size-check);
+  height: var(--gw-size-check);
   margin: 0;
-  accent-color: var(--gw-color-brand);
-  cursor: pointer;
+  accent-color: var(--gw-color-accent-fill);
 }
 
 .choice {
   display: flex;
   align-items: center;
-  gap: var(--gw-space-3);
-  min-height: var(--gw-size-control-min);
-  font-weight: var(--gw-weight-regular);
-  cursor: pointer;
+  gap: var(--gw-space-2);
+  min-height: var(--gw-size-target-min);
 }
 
 .choice:has(input:disabled) {
-  color: var(--gw-color-text-muted);
-  cursor: not-allowed;
+  color: var(--gw-color-text-disabled);
 }
 
 /* Read-only setting shown as text, for example a platform minimum rule. */
 .readonly-value {
   display: inline-flex;
   align-items: center;
-  gap: var(--gw-space-2);
-  min-height: var(--gw-size-control-min);
-  font-weight: var(--gw-weight-medium);
+  min-height: var(--gw-size-target-min);
 }
 
 /* ---------------------------------------------------------------------------
- * 7. Tables
+ * 9. List views (tables)
  * ------------------------------------------------------------------------- */
 
-/* Tables may scroll sideways on narrow screens. Give the wrapper tabindex="0",
- * role="region" and an aria-label in markup. The inner padding keeps focus
- * rings visible inside the scroll area. */
+/* Tables may scroll sideways; give the wrapper tabindex="0", role="region" and a label. */
 .table-wrap {
-  margin: 0 calc(-1 * var(--gw-space-2)) var(--gw-space-6);
-  padding: var(--gw-space-2);
+  max-width: 100%;
+  margin: 0 0 var(--gw-space-3);
   overflow-x: auto;
+  background: var(--gw-color-group);
+  border: var(--gw-border-hairline) solid var(--gw-color-group-border);
+  border-radius: var(--gw-radius-group);
 }
 
+/* Tabular figures only on .num cells: some fallback fonts widen hyphens with tnum. */
 table {
   width: 100%;
   border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
 }
 
+/* Captions name the table for assistive technology; the section title is visible. */
 caption {
-  padding-bottom: var(--gw-space-2);
-  font-weight: var(--gw-weight-bold);
-  text-align: left;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 th,
 td {
-  padding: var(--gw-space-3);
+  padding: var(--gw-space-1) var(--gw-pad-row);
   text-align: left;
-  vertical-align: top;
-  border-bottom: var(--gw-border-hairline) solid var(--gw-color-line);
+  vertical-align: middle;
+  border-bottom: var(--gw-border-hairline) solid var(--gw-color-separator);
+}
+
+tbody tr {
+  height: var(--gw-size-row);
+}
+
+tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+tbody tr:hover > * {
+  background: var(--gw-color-row-hover);
 }
 
 thead th {
-  font-size: var(--gw-text-sm);
-  font-weight: var(--gw-weight-medium);
+  height: var(--gw-size-header-row);
+  padding-block: 0;
+  color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
+  font-weight: var(--gw-weight-regular);
   white-space: nowrap;
-  border-bottom: var(--gw-border-control) solid var(--gw-color-field-border);
 }
 
 tbody th {
-  font-weight: var(--gw-weight-medium);
+  font-weight: var(--gw-weight-regular);
 }
 
 td.num,
@@ -936,288 +1317,270 @@ th.num {
   text-align: right;
 }
 
+td .field__hint,
+th .field__hint {
+  display: block;
+  margin: 0;
+}
+
+td select {
+  min-height: calc(var(--gw-size-control) - 4px);
+  min-width: 9rem;
+}
+
+td .btn {
+  min-height: calc(var(--gw-size-control) - 4px);
+}
+
 /* ---------------------------------------------------------------------------
- * 8. Status badges and placeholder marks
+ * 10. Status text, counts, placeholder tokens, text output
  * ------------------------------------------------------------------------- */
 
-/* Every badge carries a word. Line style is a second signal besides color:
- *   BLOCK        "Gesperrt"     double line, danger
- *   REDACT       "Geschwärzt"   dashed line, text
- *   PSEUDONYMIZE "Ersetzt"      solid line, brand, accent-soft fill
- *   ALLOW        "Unverändert"  dotted line, field-border
- * The badge sets its own surface, so a badge on accent-soft (for example in a
- * selected row) never pairs danger with accent-soft (U10). */
+/* Status: plain text after an 8px dot. The word always carries the meaning. */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--gw-space-1);
-  min-height: 2rem;
-  padding: 0 var(--gw-space-2);
-  background: var(--gw-color-surface);
+  gap: 6px;
   color: var(--gw-color-text);
-  border: var(--gw-border-control) solid var(--gw-color-field-border);
-  border-radius: var(--gw-radius-control);
-  font-size: var(--gw-text-sm);
-  font-weight: var(--gw-weight-medium);
-  line-height: var(--gw-leading-ui);
   white-space: nowrap;
-  vertical-align: middle;
+  vertical-align: baseline;
 }
 
-.badge .icon {
-  width: 1rem;
-  height: 1rem;
+.badge::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--gw-color-neutral);
+  border-radius: 50%;
 }
 
-.badge--block {
-  color: var(--gw-color-danger);
-  border: 4px double var(--gw-color-danger);
+.badge--allow::before,
+.badge--active::before {
+  background: var(--gw-color-success);
 }
 
-.badge--redact {
-  border-style: dashed;
-  border-color: var(--gw-color-text);
+.badge--pseudonymize::before,
+.badge--redact::before {
+  background: var(--gw-color-warning);
 }
 
-.badge--pseudonymize {
-  background: var(--gw-color-accent-soft);
-  border-style: solid;
-  border-color: var(--gw-color-brand);
+/* Redacted: hollow dot as a second signal besides the word. */
+.badge--redact::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--gw-color-warning);
 }
 
-.badge--allow {
-  border-style: dotted;
-  border-color: var(--gw-color-field-border);
+.badge--block::before,
+.badge--error::before {
+  background: var(--gw-color-danger);
 }
 
-/* Error state, for example a log entry that ended with an error: solid danger line. */
+.badge--block,
 .badge--error {
   color: var(--gw-color-danger);
-  border-color: var(--gw-color-danger);
 }
 
-/* Neutral states such as "Aktiv", "Entwurf", "Widerrufen" use the base badge;
- * "Aktiv" may add the brand line. */
-.badge--active {
-  border-color: var(--gw-color-brand);
-}
-
-/* Placeholder marks in the text that goes to the provider (text comparison
- * component, section 5): replaced = solid brand frame on accent-soft,
- * redacted = dashed text frame, unknown placeholder = dotted text frame. */
-.ph {
-  display: inline-block;
-  padding: 0 var(--gw-space-1);
-  background: var(--gw-color-accent-soft);
-  color: var(--gw-color-text);
-  border: var(--gw-border-control) solid var(--gw-color-brand);
-  border-radius: var(--gw-space-1);
-  font-family: var(--gw-font-mono);
-  font-size: 0.95em;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.ph--redacted {
-  background: transparent;
-  border-style: dashed;
-  border-color: var(--gw-color-text);
-}
-
-.ph--unknown {
-  background: transparent;
-  border-style: dotted;
-  border-color: var(--gw-color-text);
-}
-
-/* Text output (preview text, model response): plain text, wraps, room for marks. */
-.text-output {
-  max-width: 75ch;
-  margin: 0;
-  padding: var(--gw-space-4);
-  background: var(--gw-color-surface);
-  color: var(--gw-color-text);
-  border: var(--gw-border-control) solid var(--gw-color-field-border);
-  border-radius: var(--gw-radius-control);
-  font-family: var(--gw-font-sans);
-  line-height: 1.9;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* The field "Das geht an den Anbieter" carries the brand frame. */
-.text-output--sent {
-  border-color: var(--gw-color-brand);
-}
-
-/* ---------------------------------------------------------------------------
- * 9. Overview figures (aggregated values only)
- * ------------------------------------------------------------------------- */
-
-.metrics {
+/* Category counts as a compact two-column list: "Finanzangaben   1". */
+.count-list {
   display: grid;
-  gap: var(--gw-space-4);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
-  margin: 0 0 var(--gw-space-6);
+  width: max-content;
+  min-width: min(100%, 14rem);
+  max-width: 100%;
+  row-gap: 2px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.metric {
-  min-width: 0;
-  padding: var(--gw-space-4);
-  background: var(--gw-color-surface);
-  border: var(--gw-border-hairline) solid var(--gw-color-line);
-  border-radius: var(--gw-radius-card);
+.count-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gw-space-6);
+  max-width: none;
 }
 
-.metric dt,
-.metric__label {
-  margin: 0;
-  color: var(--gw-color-text-muted);
-  font-size: var(--gw-text-sm);
-  font-weight: var(--gw-weight-medium);
-}
-
-.metric dd,
-.metric__value {
-  margin: 0;
-  font-size: var(--gw-text-h3);
-  font-weight: var(--gw-weight-bold);
-  line-height: var(--gw-leading-tight);
+.count-list__value {
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
-/* Login card, centered, readable on 390px. */
-.login {
-  width: 100%;
-  max-width: 32rem;
-  margin: var(--gw-space-8) auto;
+/* Placeholders in text: subtle monospace tokens on a grey fill. */
+.ph {
+  display: inline-block;
+  padding: 0 3px;
+  background: var(--gw-color-token);
+  color: var(--gw-color-text);
+  border-radius: var(--gw-radius-token);
+  font-family: var(--gw-font-mono);
+  font-size: 0.9em;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.ph--redacted {
+  background: var(--gw-color-token-redacted);
+}
+
+.ph--unknown {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--gw-color-token-border);
+}
+
+/* Text output (preview text, model answer): plain text, wraps. */
+.text-output {
+  max-width: 80ch;
+  margin: 0;
+  padding: var(--gw-space-2) var(--gw-space-3);
+  background: var(--gw-color-field);
+  color: var(--gw-color-text);
+  border: var(--gw-border-hairline) solid var(--gw-color-group-border);
+  border-radius: var(--gw-radius-control);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.text-output--user {
+  background: var(--gw-color-group);
 }
 
 /* ---------------------------------------------------------------------------
- * 10. Responsive steps: 390 (base), 768, 1024 (sidebar), 1280
+ * 11. Overview figures as rows
  * ------------------------------------------------------------------------- */
 
-/* Below 768px: action bars with three or more buttons stack at full width. */
-@media (max-width: 767.98px) {
-  .actions:has(> :nth-child(3)) > .btn {
-    flex: 1 1 100%;
-  }
-
-  /* Optional card view for tables: add .table--stack and data-label on cells.
-   * Changing the display of table parts removes table semantics in some
-   * browsers; add role="table", "row", "cell" and "columnheader" in markup. */
-  .table--stack thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .table--stack,
-  .table--stack tbody,
-  .table--stack tr,
-  .table--stack td,
-  .table--stack tbody th {
-    display: block;
-    width: 100%;
-  }
-
-  .table--stack tr {
-    margin-bottom: var(--gw-space-3);
-    padding: var(--gw-space-2) var(--gw-space-3);
-    background: var(--gw-color-surface);
-    border: var(--gw-border-hairline) solid var(--gw-color-field-border);
-    border-radius: var(--gw-radius-control);
-  }
-
-  .table--stack td,
-  .table--stack tbody th {
-    display: grid;
-    grid-template-columns: minmax(7rem, 40%) minmax(0, 1fr);
-    gap: var(--gw-space-3);
-    padding: var(--gw-space-1) 0;
-    border: 0;
-    text-align: left;
-  }
-
-  .table--stack td::before,
-  .table--stack tbody th::before {
-    content: attr(data-label);
-    color: var(--gw-color-text-muted);
-    font-weight: var(--gw-weight-medium);
-  }
+.metrics {
+  margin: 0 0 var(--gw-space-2);
+  padding: 0;
 }
 
-@media (min-width: 768px) {
-  h1 { font-size: var(--gw-text-h2); }
-  h2 { font-size: var(--gw-text-h3); }
-  h3 { font-size: var(--gw-text-lead); }
-
-  .app-header,
-  .demo-banner,
-  .app-nav,
-  .app-footer {
-    padding-inline: var(--gw-space-8);
-  }
-
-  .app-main {
-    padding: var(--gw-space-8) var(--gw-space-8) var(--gw-space-16);
-  }
-
-  .split {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .card {
-    padding: var(--gw-space-6);
-  }
-
-  .empty-state {
-    padding: var(--gw-space-8) var(--gw-space-6);
-  }
+.metric {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--gw-space-4);
+  min-height: var(--gw-size-row);
+  padding: var(--gw-space-1) var(--gw-pad-row);
 }
 
-@media (min-width: 1024px) {
+.metric + .metric {
+  border-top: var(--gw-border-hairline) solid var(--gw-color-separator);
+}
+
+.metric dt {
+  margin: 0;
+}
+
+.metric dd {
+  margin: 0;
+  color: var(--gw-color-text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.metric .field__hint {
+  grid-column: 1 / -1;
+  margin: 0 0 var(--gw-space-1);
+}
+
+/* ---------------------------------------------------------------------------
+ * 12. Sign-in panel
+ * ------------------------------------------------------------------------- */
+
+.login-window {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--gw-color-window);
+}
+
+.login {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--gw-space-8) var(--gw-space-4);
+}
+
+.login__panel {
+  width: min(100%, 360px);
+  padding: var(--gw-space-6);
+  background: var(--gw-color-group);
+  border: var(--gw-border-hairline) solid var(--gw-color-group-border);
+  border-radius: var(--gw-radius-dialog);
+  box-shadow: var(--gw-shadow-dialog);
+}
+
+[data-look="mac"] .login__panel {
+  background: var(--gw-color-content);
+}
+
+.login__mark {
+  display: block;
+  width: 40px;
+  height: 40px;
+  margin: 0 0 var(--gw-space-3);
+}
+
+.login h1 {
+  margin: 0;
+  font-size: var(--gw-text-title);
+}
+
+.login__sub {
+  margin: 0 0 var(--gw-space-4);
+  color: var(--gw-color-text-secondary);
+}
+
+
+.login__about {
+  width: min(100%, 360px);
+  margin-top: var(--gw-space-4);
+  font-size: var(--gw-text-small);
+}
+
+/* ---------------------------------------------------------------------------
+ * 13. Narrow windows: sidebar above the content, the page scrolls
+ * ------------------------------------------------------------------------- */
+
+@media (max-width: 759.98px) {
   .app {
-    grid-template-columns: 15rem minmax(0, 1fr);
-    grid-template-rows: auto auto 1fr auto;
-    grid-template-areas:
-      "header header"
-      "demo demo"
-      "nav main"
-      "nav footer";
+    display: block;
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
   }
 
-  .app-nav {
-    padding: var(--gw-space-6) var(--gw-space-3);
-    border-bottom: 0;
-    border-inline-end: var(--gw-border-hairline) solid var(--gw-color-line);
+  .app-sidebar {
+    gap: var(--gw-space-2);
+    padding: var(--gw-space-2);
+    border-inline-end: 0;
+    border-bottom: var(--gw-border-hairline) solid var(--gw-color-content-border);
   }
 
   .app-nav ul {
-    position: sticky;
-    top: var(--gw-space-6);
-    flex-direction: column;
-    flex-wrap: nowrap;
-    gap: var(--gw-space-1);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
   }
-}
 
-@media (min-width: 1280px) {
   .app-main {
-    padding-inline: var(--gw-space-12);
+    overflow: visible;
+    border-radius: 0;
+  }
+
+  .app-toolbar,
+  .demo-banner,
+  .page {
+    padding-inline: var(--gw-space-4);
   }
 }
 
 /* ---------------------------------------------------------------------------
- * 11. User preferences
+ * 14. User preferences
  * ------------------------------------------------------------------------- */
 
-/* tokens.css shortens the durations; this rule also stops animations and smooth scrolling. */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -1237,16 +1600,22 @@ th.num {
   }
 }
 
-/* Forced colors (Windows high contrast): keep boundaries visible as system colors. */
+/* Forced colors (Windows high contrast): boundaries and selection as system colours. */
 @media (forced-colors: active) {
-  .badge,
-  .ph,
-  .demo-label {
-    border-color: CanvasText;
+  .badge::before,
+  .ph {
+    border: 1px solid CanvasText;
   }
 
   .app-nav a[aria-current="page"] {
-    border-color: Highlight;
+    outline: 2px solid Highlight;
+  }
+
+  .banner::before,
+  .notice::before,
+  .demo-banner::before,
+  details > summary::before {
+    background: CanvasText;
   }
 
   .btn[aria-disabled="true"],
@@ -1254,4 +1623,18 @@ th.num {
     border-color: GrayText;
     color: GrayText;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * 15. Vertical rhythm. Last in the file on purpose: component rules above with the
+ *     same specificity (.field, .kv, .count-list, .text-output, .banner ...) must
+ *     not cancel the spacing between the children of a stack.
+ * ------------------------------------------------------------------------- */
+
+.stack > * {
+  margin-block: 0;
+}
+
+.stack > * + * {
+  margin-block-start: var(--gw-space-3);
 }

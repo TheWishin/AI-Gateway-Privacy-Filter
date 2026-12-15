@@ -16,7 +16,7 @@ Status: für die Vorführung am 15.12.2026 · Stand: 15.12.2026 · Bezug: Charte
 |---|---|---|
 | V1 | Im Repository-Wurzelverzeichnis `./scripts/demo.sh` ausführen (Startanleitung Abschnitt 2). Docker Compose ist optional (Startanleitung Abschnitt 5). | Das Skript meldet «Gateway AI Demo läuft gleich auf http://127.0.0.1:8080». Gateway und Oberfläche laufen unter derselben Adresse. Das Terminal bleibt belegt. |
 | V2 | In einem zweiten Terminal: `curl -s http://127.0.0.1:8080/health/ready` | Antwort `{"status":"ok"}`. |
-| V3 | Im Browser `http://127.0.0.1:8080` öffnen. Noch nicht anmelden. Das Passwort steht in `var/demo.env` (Zeile `GATEWAY_ADMIN_PASSWORD`), nicht in diesem Dokument. | Seite «Anmelden bei Gateway AI» mit dem Hinweis «Lokaler Demo-Zugang. Kein Single Sign-on.» und dem Demo-Hinweis in der Kopfzeile. |
+| V3 | Im Browser `http://127.0.0.1:8080` öffnen. Noch nicht anmelden. Das Passwort steht in `var/demo.env` (Zeile `GATEWAY_ADMIN_PASSWORD`), nicht in diesem Dokument. | Seite «Anmelden bei Gateway AI» mit dem Hinweis «Lokaler Demo-Zugang. Kein Single Sign-on.» und der Demo-Infoleiste oben im Fenster. |
 | V4 | Probelauf: anmelden, unter «Anbieter» prüfen. | «Demo-Anbieter» mit Status «Aktiv» und dem Hinweis «Simulation im Gateway. Es wird nichts versendet.» |
 | V5 | Unter «Richtlinie» prüfen. | «Aktive Version: 1» (oder die Version nach dem Probelauf). «E-Mail-Adresse» steht auf «Ersetzen». |
 | V6 | Unter «Protokoll» prüfen. | Leer («Noch keine Einträge») oder nur Einträge vom Probelauf. Keine Texte, nur Metadaten. |
@@ -60,9 +60,9 @@ Szenarien: `person-und-email` und `iban-mit-person`, als eine Nachricht hinterei
 3. Die Seite neu laden (Cmd+R) und sagen: «Der Verlauf liegt nur im Arbeitsspeicher dieses Browser-Tabs. Nach dem Neuladen ist er weg.»
 
 **Erwartung:**
-1. Entscheidung «Geschwärzt». Kategorien: «Finanzangaben: 1», «Kontaktangaben: 1», «Personennamen: 2».
+1. Zeile «Entscheidung» mit «Geschwärzt». Zeile «Erkannt nach Kategorie»: «Finanzangaben 1», «Kontaktangaben 1», «Personennamen 2».
 2. Vorschau «Das geht an den Anbieter»: `Bitte schreibe an Frau [PERSON_1] ([EMAIL_1]). Bitte überweisen Sie das Honorar an Herr [PERSON_2], IBAN [REDACTED].`
-3. Legende: «Ersetzt durch einen nummerierten Platzhalter (durchgezogener Rahmen): 3» und «Geschwärzt mit [REDACTED] (gestrichelter Rahmen): 1».
+3. Unter dem Text: «Ersetzt durch einen nummerierten Platzhalter: 3» und «Geschwärzt mit [REDACTED]: 1».
 4. Nach «Senden»: Statuszeile «Antwort erhalten.» Die Antwort trägt die Beschriftung «Modell demo» mit Uhrzeit und lautet: `Demo-Anbieter (Simulation im Gateway, keine echte KI): Ich habe Ihre Nachricht erhalten. Darin standen nur diese Platzhalter: [PERSON_1], [EMAIL_1], [PERSON_2], [REDACTED]. Die Originalwerte habe ich nie gesehen.`
 5. Unter «Prüfung dieser Anfrage» steht bei «Ihre Anfrage» «Geschwärzt» und bei «Antwort des Modells» «Unverändert». Hinweis: «Die Antwort enthält Platzhalter. Die Originalwerte werden nicht wieder eingesetzt.» Unter «Platzhalter erklären» steht «Platzhalter wie [PERSON_1] werden in der Antwort nicht zurückübersetzt.»
 6. Nach dem Neuladen: weiterhin angemeldet, Seite «Ausprobieren», unter «Verlauf» «Noch keine Nachricht». Der Browsertest prüft an dieser Stelle, dass kein eingegebener Wert im Browser-Speicher liegt.
@@ -78,8 +78,8 @@ Szenarien: `gleiche-person-zweimal`, `platzhalter-kollision`
 **Was zeigen:** Beide Texte nacheinander einfügen und jeweils «Vorschau anzeigen» wählen.
 
 **Erwartung:**
-1. Entscheidung «Ersetzt», «Personennamen: 2»: `Herr [PERSON_1] ruft morgen an. Danach schreibt Herr [PERSON_1] eine Notiz.`
-2. Entscheidung «Ersetzt», «Personennamen: 1»: `Frau [PERSON_1] hat geschrieben. Bitte antworte an Herr [PERSON_2].`
+1. Entscheidung «Ersetzt», «Personennamen 2»: `Herr [PERSON_1] ruft morgen an. Danach schreibt Herr [PERSON_1] eine Notiz.`
+2. Entscheidung «Ersetzt», «Personennamen 1»: `Frau [PERSON_1] hat geschrieben. Bitte antworte an Herr [PERSON_2].`
 
 ### Schritt 4: Sperre bei AHV-Nummer (rund 1 Minute)
 
@@ -93,10 +93,10 @@ Szenarien: `ahv-nummer-sperre`, danach `person-und-ahv-gemischt`
 3. Text aus `person-und-ahv-gemischt` einfügen und «Senden» wählen. Ein einziger Treffer sperrt die ganze Anfrage.
 
 **Erwartung:**
-1. Statuszeile: «Anfrage gesperrt. Es wurde nichts an das Modell übermittelt.»
-2. Meldung «Gesperrte Anfrage» mit «Nicht gesendet: Die Richtlinie sperrt diese Art von Inhalt.» und «Die lokale Prüfung hat erkannt: Behördliche Identifikatoren: 1. Es wurde nichts an das Modell übermittelt.» Die Meldung nennt die Nummer nicht. Es gibt keine Schaltfläche zum Umgehen. Der Verlauf bleibt leer («Noch keine Nachricht»), der Text bleibt im Eingabefeld.
+1. Unter dem Eingabebereich erscheint die Fehlerleiste «Nicht gesendet: Die Richtlinie sperrt diese Art von Inhalt.» mit «Die lokale Prüfung hat erkannt: Behördliche Identifikatoren: 1. Es wurde nichts an das Modell übermittelt.» Screenreader sagen «Anfrage gesperrt. Es wurde nichts an das Modell übermittelt.» an.
+2. Die Meldung nennt die Nummer nicht. Es gibt keine Schaltfläche zum Umgehen. Der Verlauf bleibt leer («Noch keine Nachricht»), der Text bleibt im Eingabefeld.
 3. Vorschau: Entscheidung «Gesperrt» und «Dieser Text würde nicht gesendet, weil die Richtlinie diese Art von Inhalt sperrt. Erkannt: Behördliche Identifikatoren: 1.» Kein Text unter «Das geht an den Anbieter». «Senden» ist inaktiv.
-4. Gemischter Text: wieder «Gesperrte Anfrage» mit «Behördliche Identifikatoren: 1», keine Antwort.
+4. Gemischter Text: wieder «Nicht gesendet: Die Richtlinie sperrt diese Art von Inhalt.» mit «Behördliche Identifikatoren: 1», keine Antwort.
 
 ### Schritt 5: API-Schlüssel erstellen, mit curl nutzen, widerrufen (rund 2 Minuten)
 
@@ -105,7 +105,7 @@ Szenarien: `person-und-email`, `schluessel-sperre`
 **Was sagen:** «Anwendungen sprechen nicht mit der Oberfläche, sondern mit der API. Dafür erstellen wir einen Gateway-Schlüssel. Er wird genau einmal angezeigt.»
 
 **Was zeigen:**
-1. «API-Schlüssel» öffnen, «Schlüssel erstellen» wählen. Im Dialog «Schlüssel erstellt» den Schlüssel mit «Schlüssel kopieren» kopieren. Im Terminal `read -s GW_KEY && export GW_KEY` eingeben und den Schlüssel einfügen (die Eingabe bleibt unsichtbar).
+1. «API-Schlüssel» öffnen, oben rechts «Schlüssel erstellen» wählen. Im Dialog «Schlüssel erstellt» den Schlüssel mit «Schlüssel kopieren» kopieren. Im Terminal `read -s GW_KEY && export GW_KEY` eingeben und den Schlüssel einfügen (die Eingabe bleibt unsichtbar).
 2. Im Dialog «Ich habe den Schlüssel an einem sicheren Ort abgelegt.» anhaken und «Schliessen» wählen.
 3. Modelle abfragen: `curl -s "$GW_URL/v1/models" -H "Authorization: Bearer $GW_KEY"`
 4. Anfrage mit dem Text aus `person-und-email`:
@@ -129,7 +129,7 @@ Auslöser des Demo-Anbieters: `Demo: Antwortprüfung` (dokumentiert in `apps/gat
 
 **Was zeigen:** «Ausprobieren» öffnen, `Demo: Antwortprüfung` als Nachricht eingeben und «Senden» wählen.
 
-**Erwartung:** Statuszeile «Antwort erhalten.» Antwort: `Demo-Anbieter (Simulation im Gateway, keine echte KI): Ich habe Ihre Nachricht erhalten. Sie enthielt keine Platzhalter. Zur Vorführung der Antwortprüfung enthält diese Antwort die erfundene IBAN [REDACTED] und den erfundenen Platzhalter [UNBEKANNT].` Die IBAN des Anbieters und der Platzhalter `[PERSON_99]` erscheinen nicht. Unter «Prüfung dieser Anfrage» steht bei «Ihre Anfrage» «Unverändert» und bei «Antwort des Modells» «Geschwärzt» mit «Finanzangaben: 1».
+**Erwartung:** Statuszeile «Antwort erhalten.» Antwort: `Demo-Anbieter (Simulation im Gateway, keine echte KI): Ich habe Ihre Nachricht erhalten. Sie enthielt keine Platzhalter. Zur Vorführung der Antwortprüfung enthält diese Antwort die erfundene IBAN [REDACTED] und den erfundenen Platzhalter [UNBEKANNT].` Die IBAN des Anbieters und der Platzhalter `[PERSON_99]` erscheinen nicht. Unter «Prüfung dieser Anfrage» steht bei «Ihre Anfrage» «Unverändert» und bei «Antwort des Modells» «Geschwärzt» mit «Finanzangaben 1».
 
 ### Schritt 7: Richtlinie ändern und Wirkung zeigen (rund 1,5 Minuten)
 
@@ -139,14 +139,14 @@ Szenario: `person-und-email`
 
 **Was zeigen:**
 1. «Richtlinie» öffnen. Bei «Aktion für E-Mail-Adresse» von «Ersetzen» auf «Schwärzen» stellen. In der Spalte «Änderung» steht «Verschärft».
-2. «Als neue Version speichern» wählen, dann «Version aktivieren» und im Dialog «Version 2 aktivieren?» nochmals «Version aktivieren».
+2. Oben rechts «Als neue Version speichern» wählen, dann in der Meldung «Version aktivieren» und im Dialog «Version 2 aktivieren?» nochmals «Version aktivieren».
 3. «Ausprobieren» öffnen, Text aus `person-und-email` einfügen, «Vorschau anzeigen».
 4. Zum Schluss «Richtlinie» öffnen und unter «Versionen» bei «Version 1» «Erneut aktivieren» wählen, im Dialog «Version aktivieren».
 
 **Erwartung:**
 1. Nach dem Speichern: «Version 2 ist gespeichert. Aktiv wird sie erst, wenn Sie sie aktivieren.»
 2. Nach dem Aktivieren: «Version 2 ist aktiv. Sie gilt ab der nächsten Anfrage.» und «Aktive Version: 2».
-3. Vorschau: Entscheidung «Geschwärzt», «Kontaktangaben: 1», «Personennamen: 1»: `Bitte schreibe an Frau [PERSON_1] ([REDACTED]).`
+3. Vorschau: Entscheidung «Geschwärzt», «Kontaktangaben 1», «Personennamen 1»: `Bitte schreibe an Frau [PERSON_1] ([REDACTED]).`
 4. Nach der Rücknahme: «Version 1 ist aktiv. Sie gilt ab der nächsten Anfrage.», «Aktive Version: 1», «E-Mail-Adresse» wieder auf «Ersetzen».
 
 ### Schritt 8: Protokoll und Übersicht ohne Inhalte (rund 1 Minute)
@@ -163,7 +163,7 @@ Szenario: `person-und-email`
 
 ### Schritt 9: Abmelden (rund 0,5 Minuten)
 
-**Was zeigen:** Oben rechts «Abmelden» wählen.
+**Was zeigen:** Unten in der Seitenleiste «Abmelden» wählen.
 
 **Erwartung:** Seite «Anmelden bei Gateway AI» mit «Sie sind abgemeldet. Der Verlauf ist gelöscht.» Auch mit «Zurück» im Browser erscheint kein früherer Text. Der Browsertest prüft hier zusätzlich localStorage, sessionStorage, IndexedDB, Cache Storage und Cookies: kein eingegebener Wert, kein Passwort, kein Gateway-Schlüssel.
 
@@ -196,7 +196,7 @@ Fehlt die Zeit, entfällt zuerst Schritt 10, dann Schritt 3. Auf beiden baut kei
 
 Sagen Sie diese Punkte vor Schritt 1 und noch einmal am Schluss (`docs/backlog/release-d1-demo.md` Abschnitt 7). Die zitierten Sätze der Punkte 1, 2 und 4 bis 6 stehen so in der Oberfläche, den Satz aus Punkt 3 zeigt sie in D1 noch nicht.
 
-1. Kopfzeile jeder Ansicht: «Demo» und «Dies ist eine Demo, kein Produktivsystem. Verwenden Sie nur erfundene Testdaten. Die Erkennung ist nicht lückenlos.»
+1. Infoleiste oben in jeder Ansicht: «Demo» und «Dies ist eine Demo, kein Produktivsystem. Verwenden Sie nur erfundene Testdaten. Die Erkennung ist nicht lückenlos.»
 2. Ausprobieren, Vorschau: «Platzhalter wie [PERSON_1] werden in der Antwort nicht zurückübersetzt.» (unter «Platzhalter erklären»).
 3. Ausprobieren, Erkennung: «Namen: einfache Heuristik. Lokales Modell nicht aktiv. Angaben zu Gesundheit und anderen besonders schützenswerten Themen werden nicht erkannt.» Die Heuristik findet einen Namen nur nach einer Anrede oder einem Titel («Frau», «Herr», «Dr.») oder nach einem Vornamen aus einer kurzen Liste. Diesen Satz zeigt die Oberfläche in D1 noch nicht (Offene Punkte), deshalb mündlich ansagen.
 4. Anbieter: Demo-Anbieter «Simulation im Gateway. Es wird nichts versendet.» Echte Anbieter: «Nur mit synthetischen Daten verwenden.»
@@ -216,7 +216,7 @@ Sagen Sie diese Punkte vor Schritt 1 und noch einmal am Schluss (`docs/backlog/r
 | Antwort kommt nicht | Echter Anbieter gewählt, aber nicht erreichbar | Im Feld «Modell» «Demo-Anbieter» wählen. |
 | Eine Entscheidung weicht vom Drehbuch ab | Richtlinie aus Schritt 7 nicht zurückgesetzt | «Richtlinie» öffnen, Version 1 wieder aktivieren. |
 | Ein Name wird nicht erkannt | Heuristik greift nur nach Anrede oder bei eingebauten Vornamen | Gehört zu den Grenzen. Offen sagen und den Text mit Anrede zeigen. |
-| Sperrmeldung nennt mehr Kategorien als erwartet | Der Verlauf aus früheren Schritten wird bei «Senden» mitgeprüft | «Verlauf leeren» wählen und bestätigen oder die Seite neu laden, dann wiederholen. |
+| Sperrmeldung nennt mehr Kategorien als erwartet | Der Verlauf aus früheren Schritten wird bei «Senden» mitgeprüft | Oben rechts «Verlauf leeren» wählen und im Dialog bestätigen oder die Seite neu laden, dann wiederholen. |
 | curl liefert 401 | Schlüssel falsch kopiert oder widerrufen | Neuen Schlüssel erstellen, `GW_KEY` neu setzen. |
 | curl liefert 403 bei einem erlaubten Text | Richtlinie sperrt die Art von Angabe | Aktive Version und Aktion unter «Richtlinie» prüfen. |
 | Gar nichts läuft mehr | Gesamtausfall | Die erwarteten Ergebnisse aus diesem Drehbuch und den Szenarienkatalog zeigen und sagen, dass die Demo heute nicht live läuft. Nichts erfinden. |

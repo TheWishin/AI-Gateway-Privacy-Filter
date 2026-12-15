@@ -38,6 +38,12 @@ describe("App shell", () => {
     expect(screen.getByRole("link", { name: de.nav.playground }).getAttribute("aria-current")).toBe(
       "page",
     );
+    // Window frame (D1-15): the content is named by the page title, the skip link lands on
+    // it, and sign-out sits in the sidebar.
+    const title = screen.getByRole("heading", { level: 1, name: de.playground.title });
+    expect(screen.getByRole("main", { name: de.playground.title })).toBeTruthy();
+    expect(screen.getByRole("link", { name: de.app.skipToContent }).getAttribute("href")).toBe(`#${title.id}`);
+    expect(screen.getByRole("button", { name: de.nav.signOut }).closest(".app-sidebar")).not.toBeNull();
   });
 
   it("never touches web storage", async () => {

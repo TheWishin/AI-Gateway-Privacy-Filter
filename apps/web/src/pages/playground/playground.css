@@ -1,59 +1,75 @@
 /* Page-specific styles of the playground. Tokens only; base.css classes do the rest. */
 
-.pg-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--gw-space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.pg-chip {
-  padding: var(--gw-space-1) var(--gw-space-3);
-  background: var(--gw-color-surface);
-  color: var(--gw-color-text);
-  border: var(--gw-border-control) solid var(--gw-color-field-border);
-  border-radius: var(--gw-radius-control);
-  font-size: var(--gw-text-sm);
-}
-
 .pg-messages {
   display: grid;
-  gap: var(--gw-space-4);
-  margin: 0;
+  gap: var(--gw-space-3);
+  margin: 0 0 var(--gw-space-2);
   padding: 0;
   list-style: none;
+}
+
+.pg-message {
+  max-width: none;
 }
 
 .pg-message__label {
   margin: 0 0 var(--gw-space-1);
-  color: var(--gw-color-text-muted);
-  font-size: var(--gw-text-sm);
+  color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
 }
 
+/* Same width as the messages above it. */
 .pg-summary {
-  display: grid;
-  gap: var(--gw-space-3);
+  max-width: 80ch;
   margin-top: var(--gw-space-4);
+}
+
+.pg-summary .group {
+  margin-bottom: var(--gw-space-2);
+}
+
+.pg-summary .section-hint {
+  margin: 0 0 var(--gw-space-1);
 }
 
 .pg-summary__row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--gw-space-2) var(--gw-space-3);
 }
 
-.pg-details summary {
-  min-height: var(--gw-size-control-compact-min);
-  cursor: pointer;
-  font-weight: var(--gw-weight-medium);
+.pg-summary .count-list {
+  padding-inline-start: var(--gw-space-3);
+  color: var(--gw-color-text-secondary);
 }
 
-.pg-details summary:focus-visible {
-  outline: var(--gw-focus-width) solid var(--gw-color-focus);
-  outline-offset: 2px;
+/* Placeholder counts in one secondary line, two items side by side. */
+.pg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--gw-space-4);
+  color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
+}
+
+/* Message field: full width below its label, actions bottom right. */
+.pg-compose textarea {
+  min-height: 7rem;
+}
+
+.pg-compose .actions {
+  margin-top: var(--gw-space-2);
+}
+
+/* Blocked or withheld request: the info bar spans the page width. */
+.pg-outcome {
+  margin: 0 0 var(--gw-space-6);
+}
+
+.pg-outcome .banner {
+  margin: 0;
 }
 
 .pg-layout {
@@ -62,7 +78,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-@media (min-width: 1280px) {
+@media (min-width: 1200px) {
   .pg-layout--wide {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;

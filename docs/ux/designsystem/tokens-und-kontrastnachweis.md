@@ -253,6 +253,97 @@ Geprüft durch das Skript: 74 Kontrastangaben und 30 Farbfelder samt ihren 60 Ko
 3. Die Liste der freigegebenen Paarungen (Abschnitt 5) wird bei jeder neuen Komponente geprüft; eine neue Paarung braucht eine Zeile im Skript.
 4. Die Probe bleibt unter `spikes/` und wird nicht ausgeliefert.
 
+## 10. Desktop-Look (D1-15)
+
+Die Admin-Konsole folgt seit D1-15 den Konventionen von macOS und Windows statt den Website-Regeln dieses Dokuments. Die 48-px-Bedienelemente, die Radien 10/20 px, die beige Seitenfläche und die grünen Markenflächen gelten für die Konsole nicht. Die Markenfarbe `--gw-color-brand` (#1F4633) erscheint nur noch im kleinen quadratischen App-Zeichen.
+
+**Auswahl des Looks.** `apps/web/src/look.ts` setzt vor dem ersten Rendern `data-look` am Wurzelelement: `mac` auf Apple-Plattformen (macOS, iPadOS, iOS), sonst `windows`. Erkennung über `navigator.userAgentData.platform`, ersatzweise `navigator.platform` und `userAgent`. `?look=mac` oder `?look=windows` übersteuert die Erkennung und wird im localStorage-Schlüssel `gw-look` gemerkt, `?look=auto` löscht ihn. Gespeichert wird nur der Name des Looks, nie Inhalt. Das ist eine Darstellungseinstellung und ändert die Annahme in Abschnitt 3, Regel 6 nicht: Hell oder dunkel folgt weiterhin dem Betriebssystem (`prefers-color-scheme`, Übersteuerung mit `data-theme`).
+
+**Masse.** Schrift 13/11/15/13 px (macOS: Text, klein, Titel, Abschnitt) und 14/12/20/14 px (Windows), Gewichte 400 und 600, Systemschriften ohne Webfont. Bedienelemente 28 px (macOS) und 32 px (Windows) hoch, Zeilen 32 und 36 px, Radien 6/10 px (macOS) und 4/8 px (Windows). Jedes Ziel ist mindestens 24 px gross (WCAG 2.2, 2.5.8); die Konsole verwendet bewusst die Desktop-Grössen statt der 48-px-Regel der Website. Schatten nur auf Dialogen und dem Anmeldefenster, nicht auf Inhalt.
+
+**Aufbau.** Werkzeugleiste mit dem Seitentitel links (die einzige Überschrift erster Ebene) und den Aktionen der Seite rechts, zum Beispiel «Verlauf leeren», «Schlüssel erstellen», «Als neue Version speichern» oder der Filter des Protokolls. «Abmelden» steht unten in der Seitenleiste, Anmeldung und Rollen stehen in der Statusleiste. Inhalte sind gruppierte Einstellungen: Bezeichnung links, Bedienelement rechts, Haarlinien zwischen den Zeilen, höchstens eine kurze Zusatzzeile. Längere Erklärungen stehen hinter «Details anzeigen». Ausnahme: «Speichern» je Anbieter bleibt in der Gruppe des Anbieters, weil die Seite mehrere unabhängige Formulare hat und eine Schaltfläche in der Werkzeugleiste nicht eindeutig wäre. Aus demselben Grund steht «Schlüssel erstellen» nur bei genau einem Servicekonto in der Werkzeugleiste.
+
+**Dialoge.** macOS: Blatt (Sheet) direkt unter der Werkzeugleiste, Abdunklung 8 % (hell) und 24 % (dunkel). Windows: zentrierter Dialog mit Fussleiste wie ContentDialog, Abdunklung 30 % (hell) und 50 % (dunkel). Nach dem Schliessen kehrt der Fokus zum auslösenden Element zurück, ersatzweise zum Hauptbereich.
+
+**Fokus.** macOS: 3-px-Ring in der Akzentfarbe. Windows: doppelter Ring, aussen 2 px (#000000 hell, #FFFFFF dunkel), innen 1 px in der Gegenfarbe; Schaltflächen behalten den inneren Ring. Textfelder unter Windows zeigen den Fokus wie WinUI mit einer 2-px-Unterkante in der Akzentfarbe statt des Doppelrings. Dazu tragen sie einen transparenten 2-px-Umriss, der im Modus «Erzwungene Farben» (Kontrastdesigns) in der Systemfarbe sichtbar wird.
+
+**Status.** Status steht als Wort hinter einem 8-px-Punkt (Zeile «Entscheidung» mit «Geschwärzt»). Grün, Orange und Rot erscheinen nur als Punkt, Symbol oder Text. Unter Windows haben die Infoleisten wie die InfoBar einen hellen beziehungsweise gedämpften Hintergrund je Schweregrad. Unter macOS sind Infoleisten und Demo-Leiste neutral (Fläche `group` mit Haarlinie), den Schweregrad trägt das farbige Symbol. Die macOS-Werte für `info-fill`, `success-fill`, `warning-fill`, `danger-surface` und die zugehörigen Rahmen sind deshalb entfernt.
+
+**Messung.** Gemessen am gebauten Frontend in Chromium: Die Werte stammen aus den berechneten Token des Wurzelelements je Look und Schema, nicht aus dem Quelltext. Alle Farben sind deckend; nur die Abdunklung hinter Dialogen (`--gw-color-backdrop`) ist halbtransparent und trägt keinen Text. Kein Paar liegt unter dem Soll.
+
+| Verwendung | Vordergrund auf Hintergrund (Token `--gw-color-…`) | Soll | macOS hell | macOS dunkel | Windows hell | Windows dunkel |
+|---|---|---|---|---|---|---|
+| Text | `text` auf `window` | 4,5:1 | 14,25 | 15,31 | 15,52 | 16,29 |
+| Text | `text` auf `sidebar` | 4,5:1 | 13,74 | 15,31 | 15,52 | 16,29 |
+| Text (Seitenleiste Hover) | `text` auf `nav-hover` | 4,5:1 | 12,27 | 12,47 | 14,32 | 13,77 |
+| Text | `text` auf `toolbar` | 4,5:1 | 16,83 | 13,54 | 16,36 | 14,94 |
+| Text | `text` auf `content` | 4,5:1 | 16,83 | 13,54 | 16,36 | 14,94 |
+| Text (auch Infoleisten macOS) | `text` auf `group` | 4,5:1 | 15,46 | 12,12 | 17,22 | 14,16 |
+| Text | `text` auf `control` | 4,5:1 | 16,83 | 7,41 | 16,65 | 13,77 |
+| Text | `text` auf `field` | 4,5:1 | 16,83 | 15,14 | 17,22 | 13,77 |
+| Text | `text` auf `row-hover` | 4,5:1 | 15,08 | 13,18 | 15,80 | 12,82 |
+| Text (Platzhalter) | `text` auf `token` | 4,5:1 | 13,78 | 10,42 | 14,45 | 11,37 |
+| Text (Platzhalter) | `text` auf `token-redacted` | 4,5:1 | 11,85 | 8,38 | 11,85 | 9,15 |
+| Text (Infoleiste) | `text` auf `info-fill` | 4,5:1 | entfällt | entfällt | 15,94 | 14,16 |
+| Text (Demo-Leiste) | `text` auf `warning-fill` | 4,5:1 | entfällt | entfällt | 15,65 | 11,92 |
+| Text (Infoleiste) | `text` auf `success-fill` | 4,5:1 | entfällt | entfällt | 15,06 | 11,31 |
+| Text (Fehlerleiste) | `text` auf `danger-surface` | 4,5:1 | entfällt | entfällt | 14,59 | 13,43 |
+| Sekundärtext | `text-secondary` auf `window` | 4,5:1 | 5,07 | 5,81 | 5,93 | 10,46 |
+| Sekundärtext | `text-secondary` auf `sidebar` | 4,5:1 | 4,89 | 5,81 | 5,93 | 10,46 |
+| Sekundärtext (Werkzeugleiste) | `text-secondary` auf `toolbar` | 4,5:1 | 5,99 | 5,13 | 6,25 | 9,59 |
+| Sekundärtext | `text-secondary` auf `content` | 4,5:1 | 5,99 | 5,13 | 6,25 | 9,59 |
+| Sekundärtext | `text-secondary` auf `group` | 4,5:1 | 5,50 | 4,60 | 6,58 | 9,09 |
+| Sekundärtext (Zeile Hover) | `text-secondary` auf `row-hover` | 4,5:1 | 5,37 | 5,00 | 6,04 | 8,23 |
+| Sekundärtext | `text-secondary` auf `info-fill` | 4,5:1 | entfällt | entfällt | 6,09 | 9,09 |
+| Sekundärtext | `text-secondary` auf `danger-surface` | 4,5:1 | entfällt | entfällt | 5,58 | 8,62 |
+| Link | `accent-text` auf `content` | 4,5:1 | 5,57 | 5,21 | 5,99 | 8,30 |
+| Link (auch Infoleisten macOS) | `accent-text` auf `group` | 4,5:1 | 5,11 | 4,66 | 6,31 | 7,87 |
+| Link (Infoleiste) | `accent-text` auf `info-fill` | 4,5:1 | entfällt | entfällt | 5,84 | 7,87 |
+| Link (Infoleiste) | `accent-text` auf `success-fill` | 4,5:1 | entfällt | entfällt | 5,52 | 6,29 |
+| Link (Infoleiste) | `accent-text` auf `warning-fill` | 4,5:1 | entfällt | entfällt | 5,73 | 6,63 |
+| Link (Fehlerleiste) | `accent-text` auf `danger-surface` | 4,5:1 | entfällt | entfällt | 5,34 | 7,46 |
+| Primärschaltfläche | `on-accent` auf `accent-fill` | 4,5:1 | 5,57 | 4,70 | 6,31 | 11,67 |
+| Primärschaltfläche (Hover) | `on-accent` auf `accent-fill-hover` | 4,5:1 | 6,64 | 5,31 | 5,22 | 9,54 |
+| Auswahl Seitenleiste | `on-nav-selected` auf `nav-selected` | 4,5:1 | 5,57 | 4,70 | 14,32 | 13,77 |
+| Bestätigung Widerrufen | `on-danger-fill` auf `danger-fill` | 4,5:1 | 5,38 | 5,38 | 5,66 | 5,66 |
+| Text Gesperrt | `danger` auf `content` | 4,5:1 | 5,38 | 5,23 | 5,38 | 7,36 |
+| Text Gesperrt | `danger` auf `group` | 4,5:1 | 4,94 | 4,68 | 5,66 | 6,97 |
+| Text Gesperrt (Zeile Hover) | `danger` auf `row-hover` | 4,5:1 | 4,83 | 5,09 | 5,19 | 6,32 |
+| Text Widerrufen | `danger-on-control` auf `control` | 4,5:1 | 5,38 | 5,26 | 5,47 | 6,78 |
+| Text Widerrufen (Hover) | `danger-on-control` auf `control-hover` | 4,5:1 | 5,16 | 4,72 | 5,24 | 6,32 |
+| Fehlertext | `danger` auf `danger-surface` | 4,5:1 | entfällt | entfällt | 4,79 | 6,61 |
+| Statuspunkt, Symbol | `success` auf `group` | 3,0:1 | 4,90 | 6,53 | 5,44 | 6,98 |
+| Statuspunkt, Symbol Demo-Leiste macOS | `warning` auf `group` | 3,0:1 | 4,77 | 6,42 | 5,25 | 10,73 |
+| Statuspunkt, Symbol | `danger` auf `group` | 3,0:1 | 4,94 | 4,68 | 5,66 | 6,97 |
+| Symbol Infoleiste macOS | `accent` auf `group` | 3,0:1 | 5,11 | 3,62 | 6,31 | 7,87 |
+| Statuspunkt (Zeile Hover) | `success` auf `row-hover` | 3,0:1 | 4,78 | 7,10 | 4,99 | 6,32 |
+| Statuspunkt (Zeile Hover) | `warning` auf `row-hover` | 3,0:1 | 4,66 | 6,98 | 4,82 | 9,71 |
+| Symbol Anmeldehinweis | `success` auf `content` | 3,0:1 | 5,33 | 7,29 | 5,17 | 7,36 |
+| Symbol Anmeldehinweis | `warning` auf `content` | 3,0:1 | 5,20 | 7,17 | 4,99 | 11,32 |
+| Symbol Demo-Leiste | `warning` auf `warning-fill` | 3,0:1 | entfällt | entfällt | 4,77 | 9,03 |
+| Symbol Infoleiste | `accent` auf `info-fill` | 3,0:1 | entfällt | entfällt | 5,84 | 7,87 |
+| Symbol Infoleiste | `success` auf `success-fill` | 3,0:1 | entfällt | entfällt | 4,76 | 5,57 |
+| Symbol Fehlerleiste | `danger` auf `danger-surface` | 3,0:1 | entfällt | entfällt | 4,79 | 6,61 |
+| Feldgrenze | `field-border-bottom` auf `field` | 3,0:1 | 3,44 | 5,06 | 3,64 | 4,89 |
+| Feldgrenze | `field-border-bottom` auf `group` | 3,0:1 | 3,16 | 4,05 | 3,64 | 5,03 |
+| Fokus Feld (Unterkante) | `accent` auf `field` | 3,0:1 | entfällt | entfällt | 6,31 | 7,66 |
+| Fokusrahmen | `focus` auf `content` | 3,0:1 | 5,57 | 4,04 | 19,95 | 14,94 |
+| Fokusrahmen | `focus` auf `group` | 3,0:1 | 5,11 | 3,62 | 21,00 | 14,16 |
+| Fokusrahmen | `focus` auf `window` | 3,0:1 | 4,71 | 4,57 | 18,93 | 16,29 |
+| Fokusrahmen | `focus` auf `sidebar` | 3,0:1 | 4,54 | 4,57 | 18,93 | 16,29 |
+| Fokusrahmen | `focus` auf `toolbar` | 3,0:1 | 5,57 | 4,04 | 19,95 | 14,94 |
+| Fokusring aussen gegen innen | `focus` auf `focus-inner` | 3,0:1 | entfällt | entfällt | 21,00 | 21,00 |
+| Auswahlmarke | `nav-indicator` auf `nav-selected` | 3,0:1 | entfällt | entfällt | 5,24 | 7,66 |
+| Grenze Primärschaltfläche | `accent-fill` auf `content` | 3,0:1 | 5,57 | 3,14 | 5,99 | 8,30 |
+
+Bemerkungen:
+
+1. «entfällt»: Das Paar kommt in diesem Look nicht vor. Infoleisten und Demo-Leiste liegen unter macOS auf `group`, dafür gelten die Zeilen mit `group`. macOS hat keine Auswahlmarke neben dem Navigationseintrag (die Auswahl ist eine gefüllte Zeile mit weisser Schrift), daher ist `nav-indicator` dort transparent. Textfelder zeigen den Fokus unter macOS mit dem Fokusring (Zeilen «Fokusrahmen»); Unterkante und Doppelring gibt es nur unter Windows.
+2. Rahmen von Sekundärschaltflächen und Gruppenkästen erreichen 3:1 nicht (zum Beispiel Windows hell #E5E5E5 auf #FBFBFB). Das entspricht den Systemvorlagen. Schaltflächen sind durch ihre Beschriftung erkennbar, Gruppen durch Titel und Inhalt; WCAG 1.4.11 verlangt die Kontur deshalb nicht. Eingabefelder haben eine Grenze mit mindestens 3:1 (`field-border-bottom`).
+3. Deaktivierte Bedienelemente (`text-disabled`) sind nach WCAG 1.4.3 ausgenommen; der Grund steht immer als Text daneben.
+4. Unter macOS dunkel hat die Schrift von «Widerrufen» ein eigenes Token `--gw-color-danger-on-control` (#FFC2BD), weil das Rot #FF6961 auf der hellgrauen Schaltfläche 4,5:1 nicht erreicht.
+5. Unter macOS dunkel ist `row-hover` #2A2A2A statt #333333. Mit #333333 erreichten Sekundärtext (4,40:1) und das Rot von «Gesperrt» (4,48:1) in der Zeile unter dem Mauszeiger 4,5:1 nicht.
+
 ## Offene Punkte
 
 | Nr. | Punkt | Optionen | Empfehlung |

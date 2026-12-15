@@ -28,11 +28,7 @@ export default function ProvidersPage() {
 
   return (
     <div className="page providers">
-      <header className="page-header">
-        <h1>{de.providers.title}</h1>
-        <p className="lead">{de.providers.intro}</p>
-        <p className="muted">{de.providers.coverage}</p>
-      </header>
+      <p className="page-intro">{de.providers.intro}</p>
 
       {state.status === "loading" && <LoadingState text={de.providers.loading} />}
       {state.status === "error" && (
@@ -41,35 +37,44 @@ export default function ProvidersPage() {
       {state.status === "ready" && (
         <>
           <section className="section" aria-labelledby="prov-demo">
-            <div className="card stack">
-              <div className="cluster">
-                <h2 id="prov-demo">{de.providers.demo.name}</h2>
+            <div className="group">
+              <div className="group__row">
+                <div className="group__label">
+                  <h2 id="prov-demo">{de.providers.demo.name}</h2>
+                  <p className="field__hint">{de.providers.demo.description}</p>
+                </div>
                 <span className="badge badge--active">
                   {providerStatusLabel(demo?.status ?? "approved")}
                 </span>
               </div>
-              <p>{de.providers.demo.description}</p>
-              <p className="field__hint">{de.providers.demo.detail}</p>
+              <div className="group__row">
+                <details>
+                  <summary>{de.common.button.showDetails}</summary>
+                  <p>{de.providers.demo.detail}</p>
+                </details>
+              </div>
             </div>
           </section>
 
           <section className="section" aria-labelledby="prov-real">
             <h2 id="prov-real">{de.providers.realTitle}</h2>
-            <div className="banner banner--info">
-              <p>{de.providers.enablement.byConfig}</p>
-              <p>{fmt(de.providers.enablement.setting, { setting: REAL_PROVIDERS_SETTING })}</p>
-              <p>{de.providers.external.syntheticExplain}</p>
+            <div className="section-note">
+              <p className="section-hint">{de.providers.enablement.byConfig}</p>
+              <details>
+                <summary>{de.common.button.showDetails}</summary>
+                <p>{fmt(de.providers.enablement.setting, { setting: REAL_PROVIDERS_SETTING })}</p>
+                <p>{de.providers.external.syntheticExplain}</p>
+                <p>{de.providers.coverage}</p>
+              </details>
             </div>
-            <div className="grid providers__grid">
-              {realProviders(state.data).map((name) => (
-                <ProviderCard
-                  key={name}
-                  name={name}
-                  config={state.data.find((config) => config.name === name)}
-                  onSaved={reload}
-                />
-              ))}
-            </div>
+            {realProviders(state.data).map((name) => (
+              <ProviderCard
+                key={name}
+                name={name}
+                config={state.data.find((config) => config.name === name)}
+                onSaved={reload}
+              />
+            ))}
           </section>
         </>
       )}

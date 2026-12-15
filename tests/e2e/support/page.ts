@@ -2,7 +2,28 @@
  * Small helpers for the browser tests: basic accessibility checks and optional screenshots.
  */
 import { expect } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
+
+/**
+ * Desktop look for the run (D1-15): GW_E2E_LOOK=mac|windows writes the console's own
+ * localStorage key "gw-look" before any page script runs. Unset means automatic detection.
+ */
+export async function applyLookFromEnv(context: BrowserContext): Promise<void> {
+  const look = process.env.GW_E2E_LOOK ?? "";
+  if (look === "") {
+    return;
+  }
+  if (look !== "mac" && look !== "windows") {
+    throw new Error("GW_E2E_LOOK must be mac or windows");
+  }
+  await context.addInitScript((value: string) => {
+    try {
+      window.localStorage.setItem("gw-look", value);
+    } catch {
+      // Storage blocked: the console falls back to automatic detection.
+    }
+  }, look);
+}
 
 /**
  * Basic checks without an extra dependency (T29 proposal, cheap part): exactly one h1 and an

@@ -10,7 +10,7 @@ import { expect, test } from "@playwright/test";
 import type { APIRequestContext, APIResponse, Page, Response as PageResponse } from "@playwright/test";
 import { expectNoCanariesInBrowser, findCanaries, readBrowserState } from "./support/canary";
 import type { Canary } from "./support/canary";
-import { expectBasicAccessibility, shot } from "./support/page";
+import { applyLookFromEnv, expectBasicAccessibility, shot } from "./support/page";
 import { scenario } from "./support/scenarios";
 
 test.describe.configure({ mode: "serial" });
@@ -166,6 +166,7 @@ test.beforeAll(async ({ browser }, testInfo) => {
     locale: use.locale,
     timezoneId: use.timezoneId,
   });
+  await applyLookFromEnv(context);
   page = await context.newPage();
   page.on("console", (message) => consoleLines.push(message.text()));
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -302,10 +303,8 @@ test("Schritt 2: E-Mail, Name und IBAN: Vorschau mit Platzhaltern und [REDACTED]
     "Kontaktangaben: 1",
     "Personennamen: 2",
   ]);
-  await expect(previewPanel()).toContainText(
-    "Ersetzt durch einen nummerierten Platzhalter (durchgezogener Rahmen): 3",
-  );
-  await expect(previewPanel()).toContainText("Geschwärzt mit [REDACTED] (gestrichelter Rahmen): 1");
+  await expect(previewPanel()).toContainText("Ersetzt durch einen nummerierten Platzhalter: 3");
+  await expect(previewPanel()).toContainText("Geschwärzt mit [REDACTED]: 1");
   await shot(page, "02-vorschau", previewPanel());
 });
 

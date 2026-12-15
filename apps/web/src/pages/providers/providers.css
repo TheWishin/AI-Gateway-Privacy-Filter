@@ -1,13 +1,17 @@
 /* Providers page. Only tokens from tokens.css. */
-.providers .providers__grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
-  align-items: start;
-}
 
-.providers .provider-card h3 {
+/* Provider name as the title of its group; the section title stays the h2 level. */
+.providers .group h2,
+.providers .group h3 {
   margin: 0;
+  font-size: var(--gw-text-body);
+  font-weight: var(--gw-weight-semibold);
 }
 
-.providers .provider-card .field {
-  max-width: none;
+.providers .provider__error {
+  flex: 1 1 100%;
+}
+
+.providers .provider__details {
+  flex: 1 1 12rem;
 }

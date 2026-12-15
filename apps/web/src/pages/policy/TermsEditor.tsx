@@ -33,58 +33,69 @@ export function TermsEditor({
 
   return (
     <div className="stack">
-      <p>{t.intro}</p>
-      <p className="field__hint">{t.testDataHint}</p>
-      <div className="field">
-        <label htmlFor={inputId}>{t.fieldLabel}</label>
-        <p className="field__hint">{fmt(t.fieldHint, { min: TERM_MIN, max: TERM_MAX })}</p>
-        <div className="cluster">
-          <input
-            id={inputId}
-            type="text"
-            autoComplete="off"
-            value={value}
-            aria-invalid={error !== null}
-            aria-describedby={error !== null ? errorId : undefined}
-            onChange={(event) => setValue(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                add();
-              }
-            }}
-          />
-          <button type="button" className="btn btn--secondary" onClick={add}>
-            {t.add}
-          </button>
+      <div className="section-note">
+        <p className="section-hint">{t.intro}</p>
+        <details>
+          <summary>{de.common.button.showDetails}</summary>
+          <p>{t.action}</p>
+          <p>{fmt(t.limitHint, { max: TERMS_MAX })}</p>
+          <p>{t.privacyNote}</p>
+        </details>
+      </div>
+      <div className="group">
+        <div className="group__row">
+          <div className="group__label">
+            <label htmlFor={inputId}>{t.fieldLabel}</label>
+            <p className="field__hint" id={`${inputId}-hint`}>
+              {fmt(t.fieldHint, { min: TERM_MIN, max: TERM_MAX })}
+            </p>
+          </div>
+          <div className="group__control">
+            <input
+              id={inputId}
+              type="text"
+              autoComplete="off"
+              value={value}
+              aria-invalid={error !== null}
+              aria-describedby={error !== null ? `${inputId}-hint ${errorId}` : `${inputId}-hint`}
+              onChange={(event) => setValue(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  add();
+                }
+              }}
+            />
+            <button type="button" className="btn" onClick={add}>
+              {t.add}
+            </button>
+          </div>
         </div>
         {error !== null && (
-          <p className="field__error" id={errorId} role="alert">
-            {error}
-          </p>
+          <div className="group__row">
+            <p className="field__error" id={errorId} role="alert">
+              {error}
+            </p>
+          </div>
         )}
-        <p className="field__hint">{fmt(t.limitHint, { max: TERMS_MAX })}</p>
       </div>
-      <p aria-live="polite">{plural({ one: t.count_one, other: t.count_other }, terms.length)}</p>
       {terms.length === 0 ? (
         <p className="muted">{t.empty}</p>
       ) : (
-        <ul className="terms-list" aria-label={t.listLabel}>
+        <ul className="group terms-list" aria-label={t.listLabel}>
           {terms.map((term, index) => (
-            <li key={`${term}-${index}`}>
-              <span className="terms-list__item">
-                <span className="mono">{term}</span>
-                <button
-                  type="button"
-                  className="btn btn--quiet"
-                  aria-label={fmt(t.removeLabel, { name: term })}
-                  onClick={() => onChange(terms.filter((_, i) => i !== index))}
-                >
-                  {t.remove}
-                </button>
-              </span>
+            <li key={`${term}-${index}`} className="group__row">
+              <span className="mono">{term}</span>
+              <button
+                type="button"
+                className="btn btn--quiet"
+                aria-label={fmt(t.removeLabel, { name: term })}
+                onClick={() => onChange(terms.filter((_, i) => i !== index))}
+              >
+                {t.remove}
+              </button>
               {serverErrors[index] !== undefined && (
-                <p className="field__error" role="alert">
+                <p className="field__error terms-list__error" role="alert">
                   {serverErrors[index]}
                 </p>
               )}
@@ -92,7 +103,10 @@ export function TermsEditor({
           ))}
         </ul>
       )}
-      <p className="field__hint">{t.privacyNote}</p>
+      {/* Live count; empty while the list is empty, the empty text above says it. */}
+      <p className="field__hint" aria-live="polite">
+        {terms.length > 0 && plural({ one: t.count_one, other: t.count_other }, terms.length)}
+      </p>
     </div>
   );
 }

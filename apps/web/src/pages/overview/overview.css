@@ -1,8 +1,22 @@
 /* Overview page: figures and tables. Only tokens from tokens.css. */
-.overview .metric .field__hint {
-  margin-top: var(--gw-space-2);
-}
 
+/* One width for the figures and every list view, so the blocks line up. */
+.overview .metrics,
+.overview .ov-block,
 .overview .table-wrap {
   max-width: 40rem;
+}
+
+/* Block title and hint sit directly above their list view. */
+.overview .ov-block > h3 {
+  margin: 0 0 var(--gw-space-1);
+  font-size: var(--gw-text-body);
+}
+
+.overview .ov-block > .field__hint {
+  margin: 0 0 var(--gw-space-2);
+}
+
+.overview .ov-block .table-wrap {
+  margin: 0;
 }

@@ -1,9 +1,11 @@
 import { useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { Policy, PolicyEntity } from "../../api/types";
+import { ToolbarActions } from "../../components/Toolbar";
 import { de } from "../../texts/de";
 import { fmt, plural } from "../../texts/format";
 import { describeError, errorReason } from "../shared/errors";
+import { InfoBar } from "../shared/InfoBar";
 import { useAuthGuard } from "../shared/useLoad";
 import { ActionTable, actionFieldId } from "./ActionTable";
 import { TermsEditor } from "./TermsEditor";
@@ -19,6 +21,9 @@ interface Saved {
 function draftKey(draft: Draft): string {
   return JSON.stringify([draft.actions, draft.terms]);
 }
+
+/** Form id: the save button sits in the window toolbar, outside the form element. */
+const FORM_ID = "policy-editor";
 
 /** Editor for a new policy version based on the active one. Saving never activates. */
 export function PolicyEditor({
@@ -142,6 +147,7 @@ export function PolicyEditor({
 
   return (
     <form
+      id={FORM_ID}
       className="stack"
       noValidate
       onSubmit={(event) => {
@@ -149,7 +155,28 @@ export function PolicyEditor({
         void save();
       }}
     >
-      <p className="muted">{fmt(p.draft.basedOn, { version: active.version })}</p>
+      <ToolbarActions>
+        {dirty && !alreadySaved && <p className="toolbar-note">{p.draft.unsaved}</p>}
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            edit(draftFromDefinition(active.definition));
+            setSaved(null);
+          }}
+        >
+          {p.draft.discard}
+        </button>
+        <button
+          type="submit"
+          form={FORM_ID}
+          className="btn btn--primary"
+          aria-busy={saving}
+          aria-disabled={alreadySaved}
+        >
+          {saving ? p.draft.saveLoading : p.draft.save}
+        </button>
+      </ToolbarActions>
 
       {summary !== null && (
         <div className="error-summary" role="alert" tabIndex={-1} ref={summaryRef}>
@@ -176,13 +203,19 @@ export function PolicyEditor({
 
       <section className="section" aria-labelledby="policy-classes">
         <h2 id="policy-classes">{p.classes.title}</h2>
-        <p>{p.classes.intro}</p>
-        <div className="banner banner--info">
-          <p className="banner__title">{p.minimum.label}</p>
-          <p>{p.minimum.help}</p>
-          <p>{p.minimum.summary}</p>
-          <p>{p.unknownFixed}</p>
-        </div>
+        <p className="section-hint section-hint--top">{p.classes.intro}</p>
+        <InfoBar
+          title={p.minimum.label}
+          details={
+            <>
+              <p>{p.minimum.help}</p>
+              <p>{p.unknownFixed}</p>
+              <p>{p.order}</p>
+            </>
+          }
+        >
+          {p.minimum.summary}
+        </InfoBar>
         <ActionTable
           active={active.definition}
           draft={draft}
@@ -191,7 +224,6 @@ export function PolicyEditor({
             edit({ ...draft, actions: { ...draft.actions, [entity]: action } })
           }
         />
-        <p className="field__hint">{p.order}</p>
         {relaxed > 0 && (
           <p role="status">{plural({ one: p.relaxedNote_one, other: p.relaxedNote_other }, relaxed)}</p>
         )}
@@ -206,42 +238,23 @@ export function PolicyEditor({
         />
       </section>
 
-      <div className="actions">
-        <button
-          type="submit"
-          className="btn btn--primary"
-          aria-busy={saving}
-          aria-disabled={alreadySaved}
-        >
-          {saving ? p.draft.saveLoading : p.draft.save}
-        </button>
-        <button
-          type="button"
-          className="btn btn--secondary"
-          onClick={() => {
-            edit(draftFromDefinition(active.definition));
-            setSaved(null);
-          }}
-        >
-          {p.draft.discard}
-        </button>
-        {dirty && !alreadySaved && <span className="muted">{p.draft.unsaved}</span>}
-      </div>
-
       {notice !== null && <p role="status">{notice}</p>}
       {saved !== null && (
-        <div className="banner banner--success" role="status">
-          <p>{fmt(p.draft.saved, { version: saved.version })}</p>
-          <div className="actions">
+        <InfoBar
+          severity="success"
+          role="status"
+          action={
             <button
               type="button"
-              className="btn btn--secondary"
+              className="btn"
               onClick={() => onActivate({ id: saved.id, version: saved.version })}
             >
               {p.versions.activate}
             </button>
-          </div>
-        </div>
+          }
+        >
+          {fmt(p.draft.saved, { version: saved.version })}
+        </InfoBar>
       )}
     </form>
   );

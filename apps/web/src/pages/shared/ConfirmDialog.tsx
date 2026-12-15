@@ -1,30 +1,36 @@
-import { useEffect, useId, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 /**
  * Modal dialog on the native <dialog> element (focus trap, Escape and inert background come
  * from the browser). `onCancel` runs on Escape and on the cancel button. Rendering the
- * component opens the dialog; unmounting it closes it.
+ * component opens the dialog; unmounting it closes it and returns the focus to the element
+ * that had it before, or to the content area when that element is gone. `footer` holds the
+ * button row (bottom right, primary button last).
  */
 export function Dialog({
   title,
   onCancel,
   children,
+  footer,
   describedBy,
 }: {
   title: string;
   onCancel: () => void;
   children: ReactNode;
+  footer?: ReactNode;
   describedBy?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
-  useEffect(() => {
+  // Layout effect: its cleanup runs while the dialog is still in the document.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (dialog === null) {
       return undefined;
     }
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (typeof dialog.showModal === "function") {
       if (!dialog.open) {
         dialog.showModal();
@@ -34,10 +40,20 @@ export function Dialog({
     }
     return () => {
       if (typeof dialog.close === "function") {
-        dialog.close();
+        if (dialog.open) {
+          dialog.close();
+        }
       } else {
         dialog.removeAttribute("open");
       }
+      // After the commit: the opener may have been removed together with the dialog.
+      queueMicrotask(() => {
+        const target =
+          opener !== null && opener !== document.body && opener.isConnected
+            ? opener
+            : document.querySelector<HTMLElement>("main[tabindex]");
+        target?.focus();
+      });
     };
   }, []);
 
@@ -51,8 +67,11 @@ export function Dialog({
         onCancel();
       }}
     >
-      <h2 id={titleId}>{title}</h2>
-      {children}
+      <h2 className="dialog__title" id={titleId}>
+        {title}
+      </h2>
+      <div className="dialog__content">{children}</div>
+      {footer !== undefined && <div className="dialog__footer">{footer}</div>}
     </dialog>
   );
 }
@@ -81,26 +100,32 @@ export function ConfirmDialog({
 }) {
   const bodyId = useId();
   return (
-    <Dialog title={title} onCancel={onCancel} describedBy={bodyId}>
+    <Dialog
+      title={title}
+      onCancel={onCancel}
+      describedBy={bodyId}
+      footer={
+        <>
+          <button type="button" className="btn" onClick={onCancel}>
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            className={danger ? "btn btn--danger" : "btn btn--primary"}
+            aria-busy={busy}
+            onClick={() => {
+              if (!busy) {
+                onConfirm();
+              }
+            }}
+          >
+            {confirmLabel}
+          </button>
+        </>
+      }
+    >
       <p id={bodyId}>{body}</p>
       {error}
-      <div className="actions">
-        <button
-          type="button"
-          className={danger ? "btn btn--danger" : "btn btn--primary"}
-          aria-busy={busy}
-          onClick={() => {
-            if (!busy) {
-              onConfirm();
-            }
-          }}
-        >
-          {confirmLabel}
-        </button>
-        <button type="button" className="btn btn--secondary" onClick={onCancel}>
-          {cancelLabel}
-        </button>
-      </div>
     </Dialog>
   );
 }
