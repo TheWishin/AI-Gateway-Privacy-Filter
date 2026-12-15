@@ -60,7 +60,7 @@ from gateway.platform.errors import ErrorCode, ErrorReason, GatewayError
 #: Server-side default when the client sends no ``max_tokens`` (AK-08.5, at most 2048). Set to
 #: the upper bound because models with a reasoning phase count those tokens against the limit;
 #: with a lower default a short answer can come back cut off or empty (finish reason ``length``,
-#: provider specs: Anthropic 4.1, OpenAI A5).
+#: provider specs: Anthropic 4.1, OpenAI R10).
 DEFAULT_MAX_TOKENS: Final = 2048
 
 

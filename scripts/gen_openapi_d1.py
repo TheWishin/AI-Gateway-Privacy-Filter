@@ -1,6 +1,6 @@
 """Generate packages/contracts/openapi/gateway-d1.yaml from gateway-v1.yaml (ticket D1-02).
 
-Run: uv run --locked --with pyyaml==6.0.4 python scripts/gen_openapi_d1.py (CI checks the result).
+Run: uv run --locked python scripts/gen_openapi_d1.py (CI checks the result).
 The excerpt is a subset of gateway-v1.yaml except the parts marked ``x-d1-proposal``.
 """
 
