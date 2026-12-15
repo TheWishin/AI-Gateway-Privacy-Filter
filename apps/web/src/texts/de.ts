@@ -615,6 +615,8 @@ export const de = {
     categoriesTitle: "Erkannte Kategorien",
     categoriesHint: "Anzahl erkannter Angaben je Kategorie, über alle Anfragen zusammengezählt.",
     categoriesEmpty: "Im gewählten Zeitraum wurden keine Angaben erkannt.",
+    categoriesCount: "Anzahl",
+    providersEmpty: "Es sind keine Anbieter konfiguriert. Öffnen Sie «Anbieter», um den Stand zu prüfen.",
     providersTitle: "Anbieterstatus",
     tableCaption: "Kennzahlen als Tabelle",
     emptyTitle: "Noch keine Anfragen",
@@ -648,6 +650,8 @@ export const de = {
       actionSelectLabel: "Aktion für {name}",
       actionsHelp: "Was bedeuten die Aktionen?",
       onlyChanges: "Nur Änderungen zeigen",
+      choosePlaceholder: "Bitte wählen",
+      notSet: "keine Regel",
     },
     minimum: {
       label: "Mindestregel, nicht änderbar",
@@ -716,6 +720,7 @@ export const de = {
       },
       versionLabel: "Version {version}",
       activate: "Version aktivieren",
+      activateLabel: "Version {version} aktivieren",
       activateLoading: "Wird aktiviert",
       reactivate: "Erneut aktivieren",
       activateTitle: "Version {version} aktivieren?",
@@ -733,6 +738,10 @@ export const de = {
         "Keine Verbindung zum Gateway. Ob die Version gespeichert wurde, ist nicht bekannt. Laden Sie die Seite neu und prüfen Sie die Liste der Versionen, bevor Sie erneut speichern.",
       activateFailed:
         "Version {version} wurde nicht aktiviert. Die bisher aktive Version gilt weiterhin. Laden Sie die Seite neu und versuchen Sie es erneut.",
+      fieldInvalid: "Das Gateway hat diese Aktion abgelehnt. Wählen Sie eine andere Aktion.",
+      termInvalid: "Das Gateway hat diesen Begriff abgelehnt. Passen Sie ihn an oder entfernen Sie ihn.",
+      fourEyes:
+        "Version {version} lockert die aktive Richtlinie. Das Gateway hat die Aktivierung abgelehnt, weil sie eine zweite Person freigeben müsste. Die bisher aktive Version gilt weiterhin.",
     },
   },
 
@@ -742,6 +751,19 @@ export const de = {
     intro:
       "Hier sehen Sie, an welche Anbieter das Gateway geprüfte Anfragen senden kann. Standard im Demo ist der Demo-Anbieter.",
     coverage: "Die Web- und Handy-Apps der Anbieter laufen nicht über Gateway AI.",
+    realTitle: "Echte Anbieter",
+    enabledLabel: "{provider} aktivieren",
+    model: {
+      label: "Modell-ID",
+      hint: "Tragen Sie die Modell-ID so ein, wie sie im Konto des Anbieters steht. Erlaubt sind Buchstaben, Ziffern und die Zeichen . _ : / -.",
+      invalid:
+        "Die Modell-ID ist nicht gültig. Erlaubt sind Buchstaben, Ziffern und die Zeichen . _ : / -, höchstens 128 Zeichen.",
+    },
+    errors: {
+      conflictTitle: "Die Konfiguration konnte nicht gespeichert werden.",
+      conflictBody:
+        "Für diesen Anbieter besteht schon eine Konfiguration, die das Gateway nicht überschreibt. Es wurde nichts geändert. Laden Sie die Seite neu und prüfen Sie den Stand.",
+    },
     loading: "Die Anbieter werden geladen.",
     loadFailed: "Die Anbieter konnten nicht geladen werden. Ihre Einstellungen sind unverändert. Laden Sie die Seite neu.",
     column: {
@@ -790,6 +812,8 @@ export const de = {
     key: {
       set: "hinterlegt",
       notSet: "nicht hinterlegt",
+      statusSet: "Schlüssel hinterlegt",
+      statusNotSet: "Kein Schlüssel hinterlegt",
       label: "Anbieterschlüssel für {provider}",
       hint: "Sie erstellen den Schlüssel im Konto des Anbieters. Nach dem Speichern zeigt das Gateway nur noch «hinterlegt», nie den Schlüssel selbst.",
       writeOnly: "Der Schlüssel lässt sich speichern oder ersetzen, aber nicht mehr anzeigen.",
@@ -826,6 +850,8 @@ export const de = {
     loadFailed: "Die Schlüssel konnten nicht geladen werden. Es wurde nichts verändert. Laden Sie die Seite neu.",
     emptyTitle: "Noch kein API-Schlüssel",
     emptyBody: "Erstellen Sie einen Schlüssel, um das Gateway aus einer Anwendung zu nutzen.",
+    emptyServiceAccounts:
+      "Es gibt noch kein Servicekonto. Ohne Servicekonto lassen sich keine Schlüssel erstellen. Nennen Sie das der Person, die das Gateway betreibt.",
     create: {
       title: "Neuer Schlüssel",
       expiresLabel: "Gültigkeit in Tagen",
@@ -896,6 +922,7 @@ export const de = {
       route: "Modellroute",
       policyVersion: "Richtlinienversion",
       requestId: "Referenz (Request-ID)",
+      status: "Status",
     },
     routeHint: "Modellroute: Modell und Anbieter, über die die Anfrage lief.",
     requestIdHint:
