@@ -506,7 +506,7 @@ paths:
               draft:
                 value:
                   definition:
-                    schema_version: 1
+                    schema_version: 2
                     mode: enforce
                     route: external-approved
                     supported_languages:
@@ -533,8 +533,9 @@ paths:
                     - entity: IBAN
                       action: redact
                       threshold: 0.4
+                    custom_terms: []
                     uncertain: block
-                    unknown_content: block_unless_approved_low_risk_use_case
+                    unknown_content: block
                     output_mode: enforce
       responses:
         '201':
@@ -642,7 +643,13 @@ paths:
 
         activation the ETag changes, so a blind retry cannot activate twice.
 
+
+        D1 deviation (ADR-023): there is one demo admin and no four-eyes check. `If-Match` is optional;
+
+        when it is sent and stale the answer is 412 with code `INVALID_REQUEST`.
+
         '
+      x-d1-proposal: D1
       x-plane: control
       x-required-scopes:
       - policy:approve
@@ -1141,7 +1148,21 @@ paths:
 
         before it has been approved. The name is unique per tenant (409 `CONFLICT` on duplicates).
 
+
+        D1 deviation (ADR-023): POST is an upsert by `name` (fixed names `demo`, `openai`, `anthropic`,
+
+        `gemini`) and answers 201 for create and update. There is no review step: `enabled: true` stores
+
+        status `approved`, `enabled: false` stores `disabled`. While `GATEWAY_ALLOW_REAL_PROVIDERS` is off,
+
+        enabling a real provider answers 403 `FORBIDDEN` with `details.reason: REAL_PROVIDERS_DISABLED`.
+
+        At startup the gateway creates a disabled configuration for each real provider whose key is set in
+
+        the environment, so the admin only enables it.
+
         '
+      x-d1-proposal: D1
       x-plane: control
       x-sensitive-body: true
       x-required-scopes:
@@ -1162,10 +1183,10 @@ paths:
               create:
                 summary: Obviously fake secret
                 value:
-                  name: demo-external
+                  name: openai
                   adapter_type: openai_compatible_external
-                  endpoint_ref: demo-endpoint
-                  region_claim: CH
+                  endpoint_ref: openai
+                  region_claim: US
                   secret: EXAMPLE-ONLY-NOT-A-REAL-PROVIDER-KEY
       responses:
         '201':

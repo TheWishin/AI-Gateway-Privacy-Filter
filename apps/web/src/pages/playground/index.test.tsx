@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider, useSession } from "../../session";
 import { de } from "../../texts/de";
+import { fmt } from "../../texts/format";
 import PlaygroundPage from "./index";
 
 const t = de.playground;
@@ -51,14 +52,14 @@ function installFetch() {
   });
 }
 
-async function renderPage() {
+async function renderPage(firstOption = "demo-model") {
   render(
     <SessionProvider>
       <Probe />
       <PlaygroundPage />
     </SessionProvider>,
   );
-  await screen.findByRole("option", { name: "demo-model" });
+  await screen.findByRole("option", { name: firstOption });
 }
 
 const previewOk = {
@@ -338,6 +339,27 @@ describe("Playground states", () => {
     await user.click(screen.getByRole("button", { name: t.model.switchAction }));
     expect(screen.getByText(t.history.emptyTitle)).toBeTruthy();
     expect(screen.getByText(t.model.routeExternal)).toBeTruthy();
+  });
+
+  it("names known providers in the model list and explains the route", async () => {
+    handlers["/v1/models"] = () =>
+      json(200, {
+        object: "list",
+        data: [
+          { id: "demo", object: "model", created: 1, owned_by: "gateway", route_kind: "local" },
+          { id: "openai", object: "model", created: 1, owned_by: "gateway", route_kind: "external" },
+        ],
+      });
+    await renderPage(de.providers.names.demo);
+    const select = screen.getByLabelText(t.model.label) as HTMLSelectElement;
+    const labels = Array.from(select.options).map((option) => option.textContent);
+    expect(labels).toContain(de.providers.names.demo);
+    expect(labels).toContain(de.providers.names.openai);
+    const user = userEvent.setup();
+    await user.selectOptions(select, "demo");
+    expect(screen.getByText(t.model.demoProvider)).toBeTruthy();
+    await user.selectOptions(select, "openai");
+    expect(screen.getByText(fmt(t.model.externalProvider, { provider: "OpenAI" }))).toBeTruthy();
   });
 
   it("shows a reload action when the model list fails", async () => {

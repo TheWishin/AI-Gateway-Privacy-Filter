@@ -128,7 +128,8 @@ export function ProviderCard({
       <div className="field">
         <label htmlFor={`${ids}-model`}>{de.providers.model.label}</label>
         <p className="field__hint" id={`${ids}-model-hint`}>
-          {de.providers.model.hint}
+          {de.providers.model.hint}{" "}
+          {fmt(de.providers.model.envHint, { setting: `GATEWAY_${name.toUpperCase()}_MODEL` })}
         </p>
         <input
           id={`${ids}-model`}
@@ -202,7 +203,7 @@ export function ProviderCard({
 
       <div className="actions">
         <button type="submit" className="btn btn--primary" aria-busy={saving}>
-          {saving ? k.saveLoading : secretSet ? k.replace : k.save}
+          {saving ? k.saveLoading : k.save}
         </button>
       </div>
     </form>
