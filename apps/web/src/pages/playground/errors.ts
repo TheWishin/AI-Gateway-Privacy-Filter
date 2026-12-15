@@ -27,6 +27,11 @@ type Entry = { title: string; body: string; action: string };
 const CODES: Record<string, Entry> = de.errors.codes;
 const REASONS: Record<string, Entry> = de.errors.reasons;
 
+/** Own-property lookup only: server keys like "constructor" must not hit Object.prototype. */
+function lookup(table: Record<string, Entry>, key: string | undefined): Entry | undefined {
+  return key !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 /** Map any thrown value to a UI failure using the catalogue texts only (never server text). */
 export function classifyFailure(error: unknown): Failure {
   if (!(error instanceof ApiError)) {
@@ -53,8 +58,7 @@ export function classifyFailure(error: unknown): Failure {
     };
   }
   const reason = error.details?.reason;
-  const entry =
-    (reason !== undefined ? REASONS[reason] : undefined) ?? CODES[error.code] ?? undefined;
+  const entry = lookup(REASONS, reason) ?? lookup(CODES, error.code);
   if (entry === undefined) {
     return { kind: "error", view: clientView(de.errors.client.unknown, error.requestId) };
   }

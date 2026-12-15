@@ -253,8 +253,15 @@ export default function PlaygroundPage() {
     applyModel(value);
   }
 
+  /** Abort any in-flight request and invalidate its late result. */
+  function cancelInFlight() {
+    controller.current?.abort();
+    runId.current += 1;
+  }
+
   function confirmModelSwitch() {
     if (pendingModel !== null) {
+      cancelInFlight();
       setHistory([]);
       setSummary(null);
       setPhase("idle");
@@ -264,6 +271,7 @@ export default function PlaygroundPage() {
   }
 
   function clearHistory() {
+    cancelInFlight();
     setHistory([]);
     setSummary(null);
     setConfirmClear(false);
@@ -318,7 +326,7 @@ export default function PlaygroundPage() {
         )}
       </div>
 
-      <div className="pg-layout">
+      <div className="pg-layout pg-layout--wide">
         <section className="section" aria-label={t.title}>
 
           <div className="field">

@@ -201,6 +201,27 @@ describe("Playground send", () => {
     expect(screen.queryByText(t.summary.title)).toBeNull();
   });
 
+  it("drops a late answer after the history was cleared during a send", async () => {
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    await screen.findByText(t.summary.title);
+    let release: (r: Response) => void = () => {};
+    handlers["/v1/chat/completions"] = () =>
+      new Promise<Response>((resolve) => {
+        release = resolve;
+      }) as unknown as Response;
+    await user.type(screen.getByLabelText(t.input.label), "Weiter");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/v1/chat/completions")).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: t.history.clear }));
+    await user.click(screen.getByRole("button", { name: t.history.clearAction }));
+    release(json(200, chatOk));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText(t.history.emptyTitle)).toBeTruthy();
+    expect(screen.queryByText(t.summary.title)).toBeNull();
+  });
+
   it("shows the blocked state with categories and no bypass", async () => {
     handlers["/v1/chat/completions"] = () =>
       json(403, errorBody("POLICY_BLOCKED", { details: { stage: "input", category_counts: { CH_ID: 1 } } }));
@@ -244,6 +265,15 @@ describe("Playground send", () => {
     await user.click(screen.getByRole("button", { name: t.actions.send }));
     const alert = await screen.findByRole("alert", { name: de.errors.client.network.title });
     expect(alert.textContent).toContain(de.errors.noReference);
+  });
+
+  it("falls back to the unknown text for prototype keys as error code", async () => {
+    handlers["/v1/chat/completions"] = () => json(500, errorBody("constructor"));
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const alert = await screen.findByRole("alert", { name: de.errors.client.unknown.title });
+    expect(alert.textContent).toContain(de.errors.client.unknown.body);
   });
 
   it("expires the session on 401", async () => {
