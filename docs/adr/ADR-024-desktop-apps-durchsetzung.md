@@ -12,6 +12,8 @@ Version 0.1 (Entwurf) · 15.12.2026 · Team Gateway AI — Solution-Architekt ·
 | Ersetzt / ersetzt durch | – |
 | Abhängige ADRs | ADR-017 (Antwortfilter und Platzhalter), ADR-018 (Mehranbieter-Routing) |
 
+Die Nummer ADR-024 ist für diesen Entscheid reserviert.
+
 ## Owner
 
 | Feld | Wert |

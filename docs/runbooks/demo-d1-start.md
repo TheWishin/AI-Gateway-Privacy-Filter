@@ -43,29 +43,38 @@ Die Oberfläche zeigt die Demo-Grenzen (Kopfzeile «Demo»). Die Erkennung ist n
 
 ## 4. Echte Anbieter (optional)
 
-Echte Anbieter sind standardmässig aus. Schlüssel nur in der Shell dieses Macs setzen, nie in Chats, Tickets, Dateien des Repositories oder in `var/demo.env` einfügen, die weitergegeben wird.
+Echte Anbieter sind standardmässig aus. Echte Schlüssel gehören in keine Datei, auch nicht in `var/demo.env`, und nie in Chats oder Tickets. Sie werden nur in der Shell dieses Macs gesetzt.
+
+`scripts/demo.sh` endet mit `exec uv run ... gateway-demo`: Das Terminal ist danach vom laufenden Gateway belegt. Deshalb gilt diese Reihenfolge, alles im selben Terminal und im Repository-Verzeichnis:
 
 1. Das Modell kommt aus der Konsole des Herstellers. Es gibt keinen Standardwert, das Gateway verlangt eine Angabe.
-2. In dem Terminal, in dem das Gateway startet, Werte setzen und neu starten. Für OpenAI:
+2. Zuerst die Variablen setzen (noch kein Gateway starten). Für OpenAI:
 
 ```bash
 export GATEWAY_ALLOW_REAL_PROVIDERS=true
 read -s GATEWAY_OPENAI_API_KEY && export GATEWAY_OPENAI_API_KEY
 export GATEWAY_OPENAI_MODEL="<Modell-ID aus der Konsole des Herstellers>"
-./scripts/demo.sh
 ```
 
-Für Anthropic stattdessen `GATEWAY_ANTHROPIC_API_KEY` und `GATEWAY_ANTHROPIC_MODEL`. `read -s` fragt den Schlüssel verdeckt ab, er landet nicht in der Shell-Historie und nicht im Bildschirm. Nach der Vorführung das Terminal schliessen.
+Für Anthropic stattdessen `GATEWAY_ANTHROPIC_API_KEY` und `GATEWAY_ANTHROPIC_MODEL`. `read -s` fragt den Schlüssel verdeckt ab, er landet nicht in der Shell-Historie und nicht im Bildschirm.
 
-3. Zuerst den Rauchtest ausführen, bevor Echtdaten oder die Oberfläche benutzt werden (**Stand: wird mit D1-07/D1-08 final**; das Skript entsteht in D1-07):
+3. Dann im selben Terminal den Rauchtest ausführen, bevor Echtdaten oder die Oberfläche benutzt werden (**Stand: wird mit D1-07/D1-08 final**; das Skript entsteht in D1-07):
 
 ```bash
 uv run --locked python scripts/provider_smoke.py --provider openai --confirm-real-call
 ```
 
-Der Test sendet einen einzigen synthetischen Prompt und gibt nur Ergebnis, Abschlussgrund, Token-Verbrauch und die Angabe aus, ob die Antwort «OK» ist. Er gibt weder Schlüssel noch Text aus. Der Aufruf kostet Geld beim Hersteller. Er braucht die oben gesetzten Variablen im selben Terminal.
+Der Test sendet einen einzigen synthetischen Prompt und gibt nur Ergebnis, Abschlussgrund, Token-Verbrauch und die Angabe aus, ob die Antwort «OK» ist. Er gibt weder Schlüssel noch Text aus. Der Aufruf kostet Geld beim Hersteller.
 
-4. Danach in der Oberfläche unter «Anbieter» den echten Anbieter nur mit synthetischen Daten verwenden.
+4. Erst nach erfolgreichem Rauchtest im selben Terminal das Gateway starten:
+
+```bash
+./scripts/demo.sh
+```
+
+Das Terminal bleibt nun belegt. Wer ein zweites Terminal braucht, muss dort die Variablen aus Schritt 2 erneut setzen, sie gelten nur für das Terminal, in dem sie gesetzt wurden.
+
+5. Danach in der Oberfläche unter «Anbieter» den echten Anbieter nur mit synthetischen Daten verwenden. Nach der Vorführung das Terminal schliessen.
 
 ## 5. Variante mit Docker Compose (optional)
 
