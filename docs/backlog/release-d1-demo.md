@@ -272,12 +272,16 @@ Sprach-Gate und Adresserkennung fehlen gegenüber §03 und P03. Das ist nur im D
 
 ## 11. Streichreihenfolge bei Verzug
 
+> Ersetzt durch den Phasentor-1-Entscheid (`docs/konzeption/phasentor-1-entscheid.md`, Abschnitt 5 und 6 Punkt 5): zuerst Gemini-Adapter, dann die Ansichten Protokoll und Nutzung, dann Ollama-Adapter; der Anthropic-Adapter bleibt wegen OW-5 im Umfang. Die Liste unten ist nur noch Hintergrund.
+
 1. Gemini-Adapter, danach Anthropic-Adapter (Demo-Anbieter und OpenAI-Adapter bleiben).
 2. Ollama-Adapter aus D1-06 (Heuristik bleibt, Grenze wird angesagt).
 3. Nutzungszahlen in der Übersicht (Protokoll bleibt).
 4. Nicht streichbar: Fail closed, Recheck, Antwortprüfung, Kanarien-Pflichtfälle, Demo-Grenzen.
 
 ## Offene Punkte
+
+> Die Punkte 1 bis 5 sind am Phasentor 1 behandelt; massgebend ist `docs/konzeption/phasentor-1-entscheid.md` (Abschnitt 5, Owner-Entscheide OW-1 bis OW-5). Der Wortlaut unten bleibt als Ausgangslage stehen.
 
 1. Anbieterschlüssel (A2): Option A Umgebungsvariable, Option B Eingabe in der Oberfläche nur im Prozessspeicher, Option C verschlüsselt in SQLite. Empfehlung: A und B, C erst mit Secret Store.
 2. Einordnung der IP-Adressen (A3) mit Privacy Engineer bestätigen; Klasse und Standardaktion von `IP_ADDRESS` sind auch in `policy-schema.md` offen (ÄV-02, OP-4) und müssen vor dem Freeze von D1-02 feststehen.

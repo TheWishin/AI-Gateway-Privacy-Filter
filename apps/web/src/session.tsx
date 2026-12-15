@@ -16,6 +16,7 @@ export interface SessionState {
   signedOutReason: SignedOutReason;
   /** Throws ApiError (401 wrong password, 429 too many attempts). */
   signIn: (password: string) => Promise<void>;
+  /** Throws ApiError if the server did not confirm the logout; the session state then stays. */
   signOut: () => Promise<void>;
   /** Call when any request returns 401: the session ended on the server. */
   expire: () => void;
@@ -61,13 +62,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     try {
       await api<void>("POST", "/api/v1/auth/logout");
-    } finally {
-      setCsrfToken(null);
-      setMe(null);
-      setSignedOutReason("signed-out");
-      setStatus("signed-out");
+    } catch (error) {
+      // 401: the session had already ended on the server, so the result is the same.
+      if (!(error instanceof ApiError) || error.status !== 401) {
+        // Not confirmed: the server session may still be valid, so never show a false
+        // sign-out. If the server answered (e.g. 403 after a stale CSRF token), reload the
+        // session state and token for the next attempt.
+        if (error instanceof ApiError && error.status > 0) {
+          await loadMe().catch(() => undefined);
+        }
+        throw error;
+      }
     }
-  }, []);
+    setCsrfToken(null);
+    setMe(null);
+    setSignedOutReason("signed-out");
+    setStatus("signed-out");
+  }, [loadMe]);
 
   const expire = useCallback(() => {
     setCsrfToken(null);
