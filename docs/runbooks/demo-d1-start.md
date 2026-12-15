@@ -1,0 +1,114 @@
+# Startanleitung Demo D1 auf einem frischen MacBook
+
+Status: Entwurf · Stand: 15.12.2026 · Für: Owner, Demo am Abend · Gilt für: macOS auf Apple Silicon · Bezug: `scripts/demo.sh`, `README.md`, `compose.yaml`, `apps/gateway/src/gateway/platform/config.py`
+
+Teile, die von noch nicht gemergten Tickets abhängen, tragen den Vermerk **Stand: wird mit D1-07/D1-08 final**. Die Demo verwendet nur erfundene Testdaten.
+
+## 1. Voraussetzungen
+
+| Was | Prüfen | Installieren |
+|---|---|---|
+| git | `git --version` | Beim ersten Aufruf bietet macOS die Command Line Tools an, oder `brew install git` |
+| uv | `uv --version` | Offizieller Installer von docs.astral.sh/uv oder `brew install uv` |
+| Node 22 mit npm | `node --version` zeigt v22 | `brew install node@22` (dann den Hinweis von Homebrew zum PATH befolgen) oder `nvm install 22` |
+| openssl | `openssl version` | auf macOS vorhanden |
+
+Terminal neu öffnen, damit die neuen Programme im Pfad sind. Internet wird beim ersten Start gebraucht (Abhängigkeiten). Danach läuft die Demo mit dem Demo-Anbieter ohne Netz.
+
+## 2. Repository holen und starten
+
+```bash
+git clone <Adresse des Repositories> gateway-ai
+cd gateway-ai
+./scripts/demo.sh
+```
+
+Was das Skript tut (so im Skript nachlesbar):
+
+1. Es prüft, dass `uv`, `npm` und `openssl` vorhanden sind, sonst bricht es mit «Fehlt: ...» ab.
+2. Es legt `var/` an (Rechte 700). Beim ersten Start erzeugt es `var/demo.env` mit `GATEWAY_ADMIN_PASSWORD` und `GATEWAY_KEY_PEPPER` und zeigt das neue Passwort einmal an. Beim nächsten Start wird die Datei wiederverwendet.
+3. Es installiert Python-Abhängigkeiten (`uv sync --locked --no-dev`) und baut die Oberfläche (`npm ci`, `npm run build`).
+4. Es startet das Gateway auf `http://127.0.0.1:8080` (Standard; änderbar mit `GATEWAY_PORT` und `GATEWAY_BIND_HOST`). Beenden mit Ctrl+C.
+
+Das erste Starten dauert wegen der Installation einige Minuten. Das Passwort steht auch später in `var/demo.env` in der Zeile `GATEWAY_ADMIN_PASSWORD`. Diese Datei nie weitergeben, nie in Chats oder Tickets einfügen und nie ins Repository legen (`var/` ist nicht für Commits gedacht).
+
+## 3. Anmelden und ausprobieren
+
+1. Im Browser `http://127.0.0.1:8080` öffnen.
+2. Mit dem Demo-Passwort aus `var/demo.env` anmelden (lokaler Demo-Zugang, kein Single Sign-on).
+3. «Ausprobieren» öffnen und einen erfundenen Text eingeben, zum Beispiel mit «Anna Muster» und einer Adresse der Form `anna.muster@example.com`. Die Vorschau zeigt Entscheid und Platzhalter.
+4. Senden. Der **Demo-Anbieter** antwortet ohne Netzwerk. Es wird nichts versendet.
+
+Die Oberfläche zeigt die Demo-Grenzen (Kopfzeile «Demo»). Die Erkennung ist nicht lückenlos, das gehört zur Ansage in der Vorführung. Das Drehbuch folgt in `docs/runbooks/demo-d1-drehbuch.md` (**Stand: wird mit D1-13 final**).
+
+## 4. Echte Anbieter (optional)
+
+Echte Anbieter sind standardmässig aus. Schlüssel nur in der Shell dieses Macs setzen, nie in Chats, Tickets, Dateien des Repositories oder in `var/demo.env` einfügen, die weitergegeben wird.
+
+1. Das Modell kommt aus der Konsole des Herstellers. Es gibt keinen Standardwert, das Gateway verlangt eine Angabe.
+2. In dem Terminal, in dem das Gateway startet, Werte setzen und neu starten. Für OpenAI:
+
+```bash
+export GATEWAY_ALLOW_REAL_PROVIDERS=true
+read -s GATEWAY_OPENAI_API_KEY && export GATEWAY_OPENAI_API_KEY
+export GATEWAY_OPENAI_MODEL="<Modell-ID aus der Konsole des Herstellers>"
+./scripts/demo.sh
+```
+
+Für Anthropic stattdessen `GATEWAY_ANTHROPIC_API_KEY` und `GATEWAY_ANTHROPIC_MODEL`. `read -s` fragt den Schlüssel verdeckt ab, er landet nicht in der Shell-Historie und nicht im Bildschirm. Nach der Vorführung das Terminal schliessen.
+
+3. Zuerst den Rauchtest ausführen, bevor Echtdaten oder die Oberfläche benutzt werden (**Stand: wird mit D1-07/D1-08 final**; das Skript entsteht in D1-07):
+
+```bash
+uv run --locked python scripts/provider_smoke.py --provider openai --confirm-real-call
+```
+
+Der Test sendet einen einzigen synthetischen Prompt und gibt nur Ergebnis, Abschlussgrund, Token-Verbrauch und die Angabe aus, ob die Antwort «OK» ist. Er gibt weder Schlüssel noch Text aus. Der Aufruf kostet Geld beim Hersteller. Er braucht die oben gesetzten Variablen im selben Terminal.
+
+4. Danach in der Oberfläche unter «Anbieter» den echten Anbieter nur mit synthetischen Daten verwenden.
+
+## 5. Variante mit Docker Compose (optional)
+
+Voraussetzung: Docker Desktop läuft.
+
+```bash
+set -a; . var/demo.env; set +a   # nach dem ersten Lauf von scripts/demo.sh; sonst Werte selbst setzen
+docker compose up --build
+```
+
+Das Compose-File veröffentlicht den Port nur auf `127.0.0.1:8080`, hält echte Anbieter standardmässig aus und bricht ohne `GATEWAY_ADMIN_PASSWORD` oder `GATEWAY_KEY_PEPPER` mit einer Meldung ab. Daten liegen im Volume `gateway-data`. Mit lokalem Klassifizierer: `docker compose --profile ollama up` (dauert länger, lädt ein Modell; für die Demo nicht nötig).
+
+## 6. Fehlerbehebung
+
+| Meldung oder Symptom | Bedeutung | Abhilfe |
+|---|---|---|
+| Port 8080 belegt («address already in use») | Ein anderes Programm oder ein alter Lauf nutzt den Port | Altes Terminal beenden oder `GATEWAY_PORT=8090 ./scripts/demo.sh`, dann die Adresse mit neuem Port öffnen |
+| «Fehlt: uv/npm/openssl» | Voraussetzung nicht installiert oder Pfad fehlt | Abschnitt 1, Terminal neu öffnen |
+| `GATEWAY_ADMIN_PASSWORD fehlt` | Variable nicht gesetzt (z. B. bei Start ohne Skript) | Über `./scripts/demo.sh` starten, es liest `var/demo.env` |
+| `GATEWAY_ADMIN_PASSWORD ist zu kurz` | Weniger als 12 Zeichen | Passwort in `var/demo.env` verlängern oder `var/` löschen (Abschnitt 7) |
+| `GATEWAY_KEY_PEPPER fehlt oder ist zu kurz` | Pepper kürzer als 32 Zeichen oder leer | `var/demo.env` prüfen oder `var/` löschen |
+| `GATEWAY_KEY_PEPPER darf nicht gleich dem Admin-Passwort sein` | Beide Werte identisch | Werte trennen |
+| `GATEWAY_*_MODEL hat ein ungültiges Format` | Modell-ID mit unzulässigen Zeichen | ID aus der Konsole exakt kopieren |
+| Node-Version falsch, `npm ci` schlägt fehl | Nicht Node 22 | `node --version` prüfen, Node 22 aktivieren |
+| 503 `PRIVACY_UNAVAILABLE` | Die Datenschutzprüfung ist nicht verfügbar (z. B. Klassifizierer nicht erreichbar). Das Gateway gibt dann bewusst nichts weiter (fail closed). | Mit `GATEWAY_CLASSIFIER=heuristic` (Standard) starten; bei `ollama` prüfen, ob der Dienst läuft; dann erneut senden |
+| `REAL_PROVIDERS_DISABLED` | Echter Anbieter gewählt, aber `GATEWAY_ALLOW_REAL_PROVIDERS` nicht `true` | Abschnitt 4, neu starten |
+| Provider 401 | Schlüssel falsch, abgelaufen oder für anderes Konto | Schlüssel in der Konsole des Herstellers prüfen, neu setzen, neu starten. Erscheint im Gateway als `PROVIDER_ERROR` (**Stand: wird mit D1-07/D1-08 final**) |
+| Provider 429 | Kontingent oder Rate-Limit beim Hersteller erreicht | Warten, Kontingent prüfen. Keine automatische Wiederholung. Erscheint als `PROVIDER_ERROR` mit Grund `PROVIDER_RATE_LIMITED` (**Stand: wird mit D1-07/D1-08 final**) |
+| 429 `RATE_LIMITED` | Limit des Gateways | Die Zeit aus dem Header `Retry-After` abwarten |
+| 403 `POLICY_BLOCKED` | Richtlinie hat die Anfrage gesperrt (gewollt, z. B. bei AHV-Nummer) | Kein Fehler, Teil der Vorführung |
+| Anmeldung schlägt fehl | Falsches Passwort | Zeile `GATEWAY_ADMIN_PASSWORD` in `var/demo.env` prüfen |
+
+## 7. Beenden und zurücksetzen
+
+- Beenden: Ctrl+C im Terminal. Mit Docker: `docker compose down`.
+- Alles zurücksetzen (Datenbank, Passwort, Pepper): Gateway beenden, dann `rm -rf var/`. Beim nächsten Start erzeugt das Skript neue Werte.
+- Docker-Daten löschen: `docker compose down -v`.
+- Schlüssel der Anbieter: Terminal schliessen. Bei Verdacht auf Weitergabe den Schlüssel in der Konsole des Herstellers widerrufen.
+
+## 8. Vor der Vorführung kurz prüfen
+
+1. Gateway läuft, Anmeldung klappt.
+2. Ein erfundener Text mit E-Mail und Name zeigt Platzhalter.
+3. Ein Text mit erfundener AHV-Nummer wird gesperrt.
+4. Bildschirm zeigt kein Passwort und keine Schlüssel.
+5. Ansage: Die Erkennung ist nicht lückenlos. Die Apps der Hersteller laufen am Gateway vorbei (siehe `docs/konzeption/desktop-apps-durchsetzung.md`).
