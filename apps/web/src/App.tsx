@@ -41,7 +41,7 @@ function Shell() {
   }
   const Page = page.component;
   return (
-    <Layout current={route}>
+    <Layout current={route} title={page.title}>
       <Page />
     </Layout>
   );

@@ -108,7 +108,7 @@ async function typeText(value: string) {
 }
 
 describe("Playground preview", () => {
-  it("shows badge, labelled category chips and highlighted placeholders", async () => {
+  it("shows the decision, the labelled category list and highlighted placeholders", async () => {
     await renderPage();
     const user = await typeText("Anna Muster");
     await user.click(screen.getByRole("button", { name: t.actions.preview }));
@@ -118,8 +118,12 @@ describe("Playground preview", () => {
     expect(screen.getByText(de.decisions.PSEUDONYMIZE.status).className).toContain(
       "badge--pseudonymize",
     );
-    expect(screen.getByText(`${de.categories.PERSON.label}: 1`)).toBeTruthy();
-    expect(screen.getByText(`${de.categories.CONTACT.label}: 1`)).toBeTruthy();
+    // Two visual columns, read as "Name: count" (the colon is visually hidden).
+    const categories = screen.getByRole("list", { name: t.preview.categoriesTitle });
+    expect(within(categories).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      `${de.categories.CONTACT.label}: 1`,
+      `${de.categories.PERSON.label}: 1`,
+    ]);
     expect(screen.getByText(de.placeholders.explainButton)).toBeTruthy();
     expect(screen.getByText(t.preview.recheck)).toBeTruthy();
     const call = calls.find((c) => c.path === "/api/v1/privacy/preview");

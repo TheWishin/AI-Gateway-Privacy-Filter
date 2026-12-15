@@ -324,10 +324,7 @@ export default function PlaygroundPage() {
 
   return (
     <div className="page">
-      <header className="page-header">
-        <h1>{t.title}</h1>
-        <p className="lead">{t.intro}</p>
-      </header>
+      <p className="page-intro">{t.intro}</p>
 
       <div className="status-line" role="status" aria-live="polite" data-testid="status">
         {busy && <span className="spinner" aria-hidden="true" />}
@@ -474,8 +471,11 @@ export default function PlaygroundPage() {
         <h2 id="pg-history-title">{t.history.title}</h2>
         <div className="banner banner--info" role="note" aria-label={t.history.noticeLabel}>
           <p>{t.history.memoryOnly}</p>
-          <p>{t.history.reloadClears}</p>
-          <p>{t.history.deviceOriginals}</p>
+          <details>
+            <summary>{de.common.button.showDetails}</summary>
+            <p>{t.history.reloadClears}</p>
+            <p>{t.history.deviceOriginals}</p>
+          </details>
         </div>
         {history.length === 0 ? (
           <div className="empty-state">
@@ -498,23 +498,23 @@ export default function PlaygroundPage() {
             {summary !== null && <SummaryCard summary={summary} />}
             <div className="actions">
               {!confirmClear && (
-                <button type="button" className="btn btn--secondary" onClick={() => setConfirmClear(true)}>
+                <button type="button" className="btn" onClick={() => setConfirmClear(true)}>
                   {t.history.clear}
                 </button>
               )}
             </div>
             {confirmClear && (
-              <div className="banner banner--danger" role="group" aria-labelledby="pg-clear-title">
+              <div className="banner banner--warning" role="group" aria-labelledby="pg-clear-title">
                 <p className="banner__title" id="pg-clear-title">
                   {t.history.clearTitle}
                 </p>
                 <p>{t.history.clearBody}</p>
                 <div className="actions">
-                  <button type="button" className="btn btn--danger" onClick={clearHistory}>
-                    {t.history.clearAction}
-                  </button>
-                  <button type="button" className="btn btn--secondary" onClick={() => setConfirmClear(false)}>
+                  <button type="button" className="btn" onClick={() => setConfirmClear(false)}>
                     {de.errors.retryConfirm.cancel}
+                  </button>
+                  <button type="button" className="btn btn--destructive" onClick={clearHistory}>
+                    {t.history.clearAction}
                   </button>
                 </div>
               </div>
@@ -566,11 +566,11 @@ function PreviewPanel({ preview, stale }: { preview: PreviewState | null; stale:
   const counts = transformed !== undefined ? countPlaceholders(transformed) : null;
   return (
     <div className="stack">
-      <p>{t.preview.lead}</p>
-      <div className="pg-summary__row">
+      <p className="section-hint">{t.preview.lead}</p>
+      <p className="kv">
+        <span className="kv__label">{de.decisions.heading}:</span>
         <DecisionBadge decision={result.decision} />
-        <span>{de.decisions.heading}</span>
-      </div>
+      </p>
       <CategoryChips counts={result.category_counts} />
       {result.decision === "block" || transformed === undefined ? (
         <div className="banner banner--danger">
@@ -590,7 +590,7 @@ function PreviewPanel({ preview, stale }: { preview: PreviewState | null; stale:
           {counts !== null && counts.numbered + counts.redacted > 0 ? (
             <>
               <p>{t.preview.transformed}</p>
-              <ul>
+              <ul className="pg-legend">
                 <li>{fmt(t.preview.legendReplaced, { count: counts.numbered })}</li>
                 <li>{fmt(t.preview.legendRedacted, { count: counts.redacted })}</li>
               </ul>
@@ -604,8 +604,8 @@ function PreviewPanel({ preview, stale }: { preview: PreviewState | null; stale:
           )}
         </>
       )}
-      <p className="muted">{t.preview.recheck}</p>
-      <p className="muted">{t.preview.detectionLimit}</p>
+      <p className="section-hint">{t.preview.recheck}</p>
+      <p className="section-hint">{t.preview.detectionLimit}</p>
     </div>
   );
 }
@@ -673,24 +673,28 @@ function SummaryCard({ summary }: { summary: PrivacySummary }) {
     [t.summary.output, summary.output],
   ];
   return (
-    <section className="card pg-summary" aria-labelledby="pg-summary-title">
+    <section className="pg-summary" aria-labelledby="pg-summary-title">
       <h3 id="pg-summary-title">{t.summary.title}</h3>
-      {rows.map(([label, stage]) => (
-        <div key={label} className="stack">
-          <div className="pg-summary__row">
-            <span className="label">{label}</span>
-            <DecisionBadge decision={stage.decision} />
+      <div className="group">
+        {rows.map(([label, stage]) => (
+          <div key={label} className="group__row group__row--stack">
+            <div className="pg-summary__row">
+              <span className="label">{label}</span>
+              <DecisionBadge decision={stage.decision} />
+            </div>
+            {categoryEntries(stage.category_counts).length > 0 ? (
+              <CategoryChips counts={stage.category_counts} />
+            ) : (
+              <p className="muted">{t.summary.none}</p>
+            )}
           </div>
-          {categoryEntries(stage.category_counts).length > 0 ? (
-            <CategoryChips counts={stage.category_counts} />
-          ) : (
-            <p className="muted">{t.summary.none}</p>
-          )}
+        ))}
+        <div className="group__row group__row--stack">
+          <p>{t.summary.outputNote}</p>
+          <p>{t.response.placeholdersHint}</p>
+          <PlaceholderExplanation />
         </div>
-      ))}
-      <p>{t.summary.outputNote}</p>
-      <p>{t.response.placeholdersHint}</p>
-      <PlaceholderExplanation />
+      </div>
     </section>
   );
 }

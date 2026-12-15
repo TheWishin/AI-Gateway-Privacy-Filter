@@ -57,10 +57,13 @@ export function CategoryChips({ counts }: { counts: CategoryCounts | undefined }
     return <p className="muted">{de.categories.noneDetected}</p>;
   }
   return (
-    <ul className="pg-chips" aria-label={de.playground.preview.categoriesTitle}>
+    <ul className="count-list" aria-label={de.playground.preview.categoriesTitle}>
       {entries.map(([key, count]) => (
-        <li key={key} className="pg-chip">
-          {fmt(de.categories.itemCount, { name: de.categories[key].label, count })}
+        <li key={key}>
+          <span>{de.categories[key].label}</span>
+          {/* Read as "Finanzangaben: 1"; shown as two columns. */}
+          <span className="vh">: </span>
+          <span className="count-list__value">{count}</span>
         </li>
       ))}
     </ul>

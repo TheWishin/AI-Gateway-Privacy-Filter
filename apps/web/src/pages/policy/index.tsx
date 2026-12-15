@@ -95,11 +95,8 @@ export default function PolicyPage() {
 
   return (
     <div className="page policy">
-      <header className="page-header">
-        <h1>{p.title}</h1>
-        <p className="lead">{p.intro}</p>
-        <p className="banner banner--demo">{p.demoNote}</p>
-      </header>
+      <p className="page-intro">{p.intro}</p>
+      <p className="banner banner--warning">{p.demoNote}</p>
 
       {state.status === "loading" && <LoadingState text={p.loading} />}
       {state.status === "error" && (

@@ -16,7 +16,7 @@ Status: für die Vorführung am 15.12.2026 · Stand: 15.12.2026 · Bezug: Charte
 |---|---|---|
 | V1 | Im Repository-Wurzelverzeichnis `./scripts/demo.sh` ausführen (Startanleitung Abschnitt 2). Docker Compose ist optional (Startanleitung Abschnitt 5). | Das Skript meldet «Gateway AI Demo läuft gleich auf http://127.0.0.1:8080». Gateway und Oberfläche laufen unter derselben Adresse. Das Terminal bleibt belegt. |
 | V2 | In einem zweiten Terminal: `curl -s http://127.0.0.1:8080/health/ready` | Antwort `{"status":"ok"}`. |
-| V3 | Im Browser `http://127.0.0.1:8080` öffnen. Noch nicht anmelden. Das Passwort steht in `var/demo.env` (Zeile `GATEWAY_ADMIN_PASSWORD`), nicht in diesem Dokument. | Seite «Anmelden bei Gateway AI» mit dem Hinweis «Lokaler Demo-Zugang. Kein Single Sign-on.» und dem Demo-Hinweis in der Kopfzeile. |
+| V3 | Im Browser `http://127.0.0.1:8080` öffnen. Noch nicht anmelden. Das Passwort steht in `var/demo.env` (Zeile `GATEWAY_ADMIN_PASSWORD`), nicht in diesem Dokument. | Seite «Anmelden bei Gateway AI» mit dem Hinweis «Lokaler Demo-Zugang. Kein Single Sign-on.» und der Demo-Infoleiste oben im Fenster. |
 | V4 | Probelauf: anmelden, unter «Anbieter» prüfen. | «Demo-Anbieter» mit Status «Aktiv» und dem Hinweis «Simulation im Gateway. Es wird nichts versendet.» |
 | V5 | Unter «Richtlinie» prüfen. | «Aktive Version: 1» (oder die Version nach dem Probelauf). «E-Mail-Adresse» steht auf «Ersetzen». |
 | V6 | Unter «Protokoll» prüfen. | Leer («Noch keine Einträge») oder nur Einträge vom Probelauf. Keine Texte, nur Metadaten. |
@@ -60,9 +60,9 @@ Szenarien: `person-und-email` und `iban-mit-person`, als eine Nachricht hinterei
 3. Die Seite neu laden (Cmd+R) und sagen: «Der Verlauf liegt nur im Arbeitsspeicher dieses Browser-Tabs. Nach dem Neuladen ist er weg.»
 
 **Erwartung:**
-1. Entscheidung «Geschwärzt». Kategorien: «Finanzangaben: 1», «Kontaktangaben: 1», «Personennamen: 2».
+1. «Entscheidung: Geschwärzt». Kategorienliste: «Finanzangaben 1», «Kontaktangaben 1», «Personennamen 2».
 2. Vorschau «Das geht an den Anbieter»: `Bitte schreibe an Frau [PERSON_1] ([EMAIL_1]). Bitte überweisen Sie das Honorar an Herr [PERSON_2], IBAN [REDACTED].`
-3. Legende: «Ersetzt durch einen nummerierten Platzhalter (durchgezogener Rahmen): 3» und «Geschwärzt mit [REDACTED] (gestrichelter Rahmen): 1».
+3. Legende: «Ersetzt durch einen nummerierten Platzhalter: 3» und «Geschwärzt mit [REDACTED]: 1».
 4. Nach «Senden»: Statuszeile «Antwort erhalten.» Die Antwort trägt die Beschriftung «Modell demo» mit Uhrzeit und lautet: `Demo-Anbieter (Simulation im Gateway, keine echte KI): Ich habe Ihre Nachricht erhalten. Darin standen nur diese Platzhalter: [PERSON_1], [EMAIL_1], [PERSON_2], [REDACTED]. Die Originalwerte habe ich nie gesehen.`
 5. Unter «Prüfung dieser Anfrage» steht bei «Ihre Anfrage» «Geschwärzt» und bei «Antwort des Modells» «Unverändert». Hinweis: «Die Antwort enthält Platzhalter. Die Originalwerte werden nicht wieder eingesetzt.» Unter «Platzhalter erklären» steht «Platzhalter wie [PERSON_1] werden in der Antwort nicht zurückübersetzt.»
 6. Nach dem Neuladen: weiterhin angemeldet, Seite «Ausprobieren», unter «Verlauf» «Noch keine Nachricht». Der Browsertest prüft an dieser Stelle, dass kein eingegebener Wert im Browser-Speicher liegt.
@@ -78,8 +78,8 @@ Szenarien: `gleiche-person-zweimal`, `platzhalter-kollision`
 **Was zeigen:** Beide Texte nacheinander einfügen und jeweils «Vorschau anzeigen» wählen.
 
 **Erwartung:**
-1. Entscheidung «Ersetzt», «Personennamen: 2»: `Herr [PERSON_1] ruft morgen an. Danach schreibt Herr [PERSON_1] eine Notiz.`
-2. Entscheidung «Ersetzt», «Personennamen: 1»: `Frau [PERSON_1] hat geschrieben. Bitte antworte an Herr [PERSON_2].`
+1. Entscheidung «Ersetzt», «Personennamen 2»: `Herr [PERSON_1] ruft morgen an. Danach schreibt Herr [PERSON_1] eine Notiz.`
+2. Entscheidung «Ersetzt», «Personennamen 1»: `Frau [PERSON_1] hat geschrieben. Bitte antworte an Herr [PERSON_2].`
 
 ### Schritt 4: Sperre bei AHV-Nummer (rund 1 Minute)
 
@@ -129,7 +129,7 @@ Auslöser des Demo-Anbieters: `Demo: Antwortprüfung` (dokumentiert in `apps/gat
 
 **Was zeigen:** «Ausprobieren» öffnen, `Demo: Antwortprüfung` als Nachricht eingeben und «Senden» wählen.
 
-**Erwartung:** Statuszeile «Antwort erhalten.» Antwort: `Demo-Anbieter (Simulation im Gateway, keine echte KI): Ich habe Ihre Nachricht erhalten. Sie enthielt keine Platzhalter. Zur Vorführung der Antwortprüfung enthält diese Antwort die erfundene IBAN [REDACTED] und den erfundenen Platzhalter [UNBEKANNT].` Die IBAN des Anbieters und der Platzhalter `[PERSON_99]` erscheinen nicht. Unter «Prüfung dieser Anfrage» steht bei «Ihre Anfrage» «Unverändert» und bei «Antwort des Modells» «Geschwärzt» mit «Finanzangaben: 1».
+**Erwartung:** Statuszeile «Antwort erhalten.» Antwort: `Demo-Anbieter (Simulation im Gateway, keine echte KI): Ich habe Ihre Nachricht erhalten. Sie enthielt keine Platzhalter. Zur Vorführung der Antwortprüfung enthält diese Antwort die erfundene IBAN [REDACTED] und den erfundenen Platzhalter [UNBEKANNT].` Die IBAN des Anbieters und der Platzhalter `[PERSON_99]` erscheinen nicht. Unter «Prüfung dieser Anfrage» steht bei «Ihre Anfrage» «Unverändert» und bei «Antwort des Modells» «Geschwärzt» mit «Finanzangaben 1».
 
 ### Schritt 7: Richtlinie ändern und Wirkung zeigen (rund 1,5 Minuten)
 
@@ -146,7 +146,7 @@ Szenario: `person-und-email`
 **Erwartung:**
 1. Nach dem Speichern: «Version 2 ist gespeichert. Aktiv wird sie erst, wenn Sie sie aktivieren.»
 2. Nach dem Aktivieren: «Version 2 ist aktiv. Sie gilt ab der nächsten Anfrage.» und «Aktive Version: 2».
-3. Vorschau: Entscheidung «Geschwärzt», «Kontaktangaben: 1», «Personennamen: 1»: `Bitte schreibe an Frau [PERSON_1] ([REDACTED]).`
+3. Vorschau: Entscheidung «Geschwärzt», «Kontaktangaben 1», «Personennamen 1»: `Bitte schreibe an Frau [PERSON_1] ([REDACTED]).`
 4. Nach der Rücknahme: «Version 1 ist aktiv. Sie gilt ab der nächsten Anfrage.», «Aktive Version: 1», «E-Mail-Adresse» wieder auf «Ersetzen».
 
 ### Schritt 8: Protokoll und Übersicht ohne Inhalte (rund 1 Minute)
@@ -196,7 +196,7 @@ Fehlt die Zeit, entfällt zuerst Schritt 10, dann Schritt 3. Auf beiden baut kei
 
 Sagen Sie diese Punkte vor Schritt 1 und noch einmal am Schluss (`docs/backlog/release-d1-demo.md` Abschnitt 7). Die zitierten Sätze der Punkte 1, 2 und 4 bis 6 stehen so in der Oberfläche, den Satz aus Punkt 3 zeigt sie in D1 noch nicht.
 
-1. Kopfzeile jeder Ansicht: «Demo» und «Dies ist eine Demo, kein Produktivsystem. Verwenden Sie nur erfundene Testdaten. Die Erkennung ist nicht lückenlos.»
+1. Infoleiste oben in jeder Ansicht: «Demo» und «Dies ist eine Demo, kein Produktivsystem. Verwenden Sie nur erfundene Testdaten. Die Erkennung ist nicht lückenlos.»
 2. Ausprobieren, Vorschau: «Platzhalter wie [PERSON_1] werden in der Antwort nicht zurückübersetzt.» (unter «Platzhalter erklären»).
 3. Ausprobieren, Erkennung: «Namen: einfache Heuristik. Lokales Modell nicht aktiv. Angaben zu Gesundheit und anderen besonders schützenswerten Themen werden nicht erkannt.» Die Heuristik findet einen Namen nur nach einer Anrede oder einem Titel («Frau», «Herr», «Dr.») oder nach einem Vornamen aus einer kurzen Liste. Diesen Satz zeigt die Oberfläche in D1 noch nicht (Offene Punkte), deshalb mündlich ansagen.
 4. Anbieter: Demo-Anbieter «Simulation im Gateway. Es wird nichts versendet.» Echte Anbieter: «Nur mit synthetischen Daten verwenden.»

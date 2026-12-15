@@ -100,11 +100,8 @@ export default function AuditPage() {
   const events = page?.events ?? [];
   return (
     <div className="page audit">
-      <header className="page-header">
-        <h1>{de.audit.title}</h1>
-        <p className="lead">{de.audit.intro}</p>
-        <p className="muted">{de.audit.metadataOnly}</p>
-      </header>
+      <p className="page-intro page-intro--tight">{de.audit.intro}</p>
+      <p className="section-hint section-hint--intro">{de.audit.metadataOnly}</p>
 
       <div className="field audit__filter">
         <label htmlFor="audit-decision">{de.audit.filter.decision}</label>

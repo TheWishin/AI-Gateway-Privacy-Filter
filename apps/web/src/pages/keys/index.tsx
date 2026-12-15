@@ -67,12 +67,11 @@ export default function KeysPage() {
 
   return (
     <div className="page keys">
-      <header className="page-header">
-        <h1>{de.keys.title}</h1>
-        <p className="lead">{de.keys.intro}</p>
+      <p className="page-intro">{de.keys.intro}</p>
+      <div className="banner banner--info" role="note" aria-label={de.keys.noteLabel}>
+        <p>{de.keys.warning}</p>
         <p className="muted">{de.keys.storageNote}</p>
-        <p className="muted">{de.keys.warning}</p>
-      </header>
+      </div>
 
       {notice !== null && (
         <p className="banner banner--success" role="status">

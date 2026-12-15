@@ -49,6 +49,17 @@ export const de = {
     signOutLoading: "Wird abgemeldet",
     signedInAs: "Angemeldet als {name}",
     demoAdmin: "Demo-Administrator",
+    tenant: "Mandant: {tenant}",
+    roles: { one: "Rolle: {roles}", other: "Rollen: {roles}" },
+    roleLabels: {
+      tenant_owner: "Mandanteninhaber",
+      policy_admin: "Richtlinienverwaltung",
+      policy_approver: "Richtlinienfreigabe",
+      auditor: "Revision",
+      member: "Mitglied",
+    },
+    access: "Lokaler Demo-Zugang",
+    statusLabel: "Sitzung",
     currentPage: "Aktuelle Seite",
     menuOpen: "Menü öffnen",
     menuClose: "Menü schliessen",
@@ -395,7 +406,7 @@ export const de = {
   playground: {
     title: "Ausprobieren",
     intro:
-      "Prüfen Sie hier, was mit einem erfundenen Text geschieht. Die Vorschau zeigt, was an den Anbieter ginge, und sendet nichts. Erst mit «Senden» geht der geprüfte Text an das gewählte Modell.",
+      "Prüfen Sie, was mit einem erfundenen Text geschieht. Die Vorschau sendet nichts. Erst mit «Senden» geht der geprüfte Text an das gewählte Modell.",
     input: {
       label: "Ihre Nachricht",
       hint: "Verwenden Sie nur erfundene Testdaten.",
@@ -470,8 +481,8 @@ export const de = {
         "Entfernen oder verallgemeinern Sie die betroffenen Angaben und starten Sie die Vorschau erneut.",
       blockedHint: "Ein Text, der gesperrt würde, wird nicht in veränderter Form angezeigt.",
       legendTitle: "Legende",
-      legendReplaced: "Ersetzt durch einen nummerierten Platzhalter (durchgezogener Rahmen): {count}",
-      legendRedacted: "Geschwärzt mit [REDACTED] (gestrichelter Rahmen): {count}",
+      legendReplaced: "Ersetzt durch einen nummerierten Platzhalter: {count}",
+      legendRedacted: "Geschwärzt mit [REDACTED]: {count}",
       categoriesTitle: "Erkannt nach Kategorie",
       recheck: "Beim Senden wird der Text erneut geprüft. Das Ergebnis kann von dieser Vorschau abweichen.",
       detectionLimit:
@@ -837,6 +848,7 @@ export const de = {
     title: "API-Schlüssel",
     intro:
       "Mit einem API-Schlüssel nutzen Anwendungen das Gateway über die API. Der Schlüssel wird nur einmal angezeigt, direkt nach dem Erstellen.",
+    noteLabel: "Hinweis zu API-Schlüsseln",
     storageNote:
       "Das Gateway speichert von jedem Schlüssel nur die Kurzkennung und einen Prüfwert. Den vollständigen Schlüssel kann danach niemand mehr anzeigen.",
     warning:

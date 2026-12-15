@@ -2,11 +2,12 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError } from "../../api/client";
 import { DemoBanner } from "../../components/DemoBanner";
+import { AppMark } from "../../components/Icon";
 import { useSession } from "../../session";
 import { de } from "../../texts/de";
 import { plural } from "../../texts/format";
 
-/** Login (foundation version; ticket D1-12 may refine). Local demo access, no SSO. */
+/** Login: small native sign-in panel (D1-15). Local demo access, no SSO. */
 export default function LoginPage() {
   const { signIn, signedOutReason } = useSession();
   const [password, setPassword] = useState("");
@@ -44,43 +45,59 @@ export default function LoginPage() {
     }
   }
 
+  const describedBy = error !== null ? "password-hint password-error" : "password-hint";
   return (
-    <div className="app">
+    <div className="login-window">
       <DemoBanner />
-      <main className="app-main login" id="main">
-        <h1>{de.login.heading}</h1>
-        <p className="lead">{de.login.demoAccess}</p>
-        {signedOutReason === "signed-out" && <p role="status">{de.login.signedOut}</p>}
-        {signedOutReason === "expired" && <p role="status">{de.login.sessionExpired}</p>}
-        <p>{de.login.intro}</p>
-        <form onSubmit={(event) => void onSubmit(event)} noValidate>
-          <div className="field">
-            <label htmlFor="password">{de.login.passwordLabel}</label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              aria-invalid={error !== null}
-              aria-describedby={error !== null ? "password-error" : undefined}
-            />
-            {error !== null && (
-              <p className="field__error" id="password-error" role="alert">
-                {error}
+      <main className="login" id="main">
+        <div className="login__panel">
+          <AppMark className="app-mark login__mark" />
+          <h1>{de.login.heading}</h1>
+          <p className="login__sub">{de.login.demoAccess}</p>
+          {signedOutReason === "signed-out" && (
+            <p className="banner banner--success" role="status">
+              {de.login.signedOut}
+            </p>
+          )}
+          {signedOutReason === "expired" && (
+            <p className="banner banner--warning" role="status">
+              {de.login.sessionExpired}
+            </p>
+          )}
+          <form onSubmit={(event) => void onSubmit(event)} noValidate>
+            <div className="field">
+              <label htmlFor="password">{de.login.passwordLabel}</label>
+              <input
+                id="password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                aria-invalid={error !== null}
+                aria-describedby={describedBy}
+              />
+              <p className="field__hint" id="password-hint">
+                {de.login.intro}
               </p>
-            )}
-          </div>
-          <button type="submit" className="btn btn--primary" aria-busy={busy}>
-            {busy ? de.login.submitLoading : de.login.submit}
-          </button>
-        </form>
-        <section className="section">
-          <h2>{de.login.aboutTitle}</h2>
+              {error !== null && (
+                <p className="field__error" id="password-error" role="alert">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="actions actions--end">
+              <button type="submit" className="btn btn--primary" aria-busy={busy}>
+                {busy ? de.login.submitLoading : de.login.submit}
+              </button>
+            </div>
+          </form>
+        </div>
+        <details className="login__about">
+          <summary>{de.login.aboutTitle}</summary>
           <p>{de.login.aboutBody}</p>
           <p>{de.login.aboutCoverage}</p>
-        </section>
+        </details>
       </main>
     </div>
   );

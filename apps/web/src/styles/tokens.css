@@ -1,124 +1,42 @@
 /*
- * Gateway AI design tokens for the web interface (Demo D1).
+ * Gateway AI design tokens for the admin console (Demo D1, desktop look D1-15).
  *
- * Source: docs/ux/designsystem/tokens.css, taken over with unchanged values
- * (docs/ux/designsystem/tokens-und-kontrastnachweis.md, section 9). Load this
- * file first, before base.css. Contrast evidence for every approved pairing:
- * tokens-und-kontrastnachweis.md, section 5. A new color token needs a contrast
- * proof and an entry there first; color literals outside this file are a lint
- * finding.
+ * The console follows desktop conventions instead of the website rules of the
+ * house style (48px controls, 10px/20px radii, beige page, green surfaces):
+ * macOS (Sonoma/Sequoia) on Apple devices, Windows 11 Fluent everywhere else.
+ * src/look.ts sets data-look="mac" | "windows" on :root before the first render.
+ * Without the attribute (tests, very old browsers) the Windows values apply.
  *
- * Naming: --gw-<group>-<role>[-<variant>]
- *   groups: color, font, text, leading, weight, space, radius, size, border, focus, motion
- *   Colors are named by role (page, surface, brand), never by hue.
+ * Layers:
+ *   1. Shared: font stacks, spacing grid, motion, weights.
+ *   2. Look metrics: type scale, radii, control heights, focus geometry.
+ *   3. Look colours, each light and dark. Dark follows prefers-color-scheme
+ *      unless data-theme="light" is set on :root; data-theme="light" | "dark"
+ *      forces a scheme. The dark values appear twice (media query and
+ *      attribute) and must stay identical.
  *
- * Themes:
- *   1. Light is the default.
- *   2. Dark follows prefers-color-scheme unless data-theme="light" is set on :root.
- *   3. data-theme="light" | "dark" on :root (or on any container) forces a theme.
- *   The dark values appear twice (media query and attribute). contrast_check.py
- *   fails if the two copies differ.
+ * Naming: --gw-<group>-<role>[-<variant>]; colours are named by role, never by
+ * hue. Contrast evidence for every text, boundary and focus pair:
+ * docs/ux/designsystem/tokens-und-kontrastnachweis.md, section 10. Colour
+ * literals outside this file are a lint finding. The LeLu brand green appears
+ * only in the app mark (--gw-color-brand).
  *
- * Usage rules from the contrast evidence (short form):
- *   - On header only on-header text and focus-on-header rings (U1, U3).
- *   - line is decoration only; boundaries use field-border or brand (U2).
- *   - on-brand only on brand, on-danger only on danger (U4).
- *   - The focus ring always sits 3px outside the element (U5).
- *   - accent-soft is never the only signal of a state (U8).
- *
- * No @import, no @font-face, no external resources. System font stack only.
+ * No @import, no @font-face, no web fonts. Icons below are data: SVG masks
+ * (allowed by the CSP rule img-src 'self' data:), drawn with a 1.5px stroke.
  */
 
-:root,
-[data-theme="light"] {
-  color-scheme: light;
-
-  /* Colors: 12 charter roles */
-  --gw-color-page: #F6F5F0;
-  --gw-color-surface: #FFFFFF;
-  --gw-color-text: #101915;
-  --gw-color-text-muted: #4A554F;
-  --gw-color-brand: #1F4633;
-  --gw-color-on-brand: #FFFFFF;
-  --gw-color-header: #12271D;
-  --gw-color-accent-soft: #DCE9DF;
-  --gw-color-line: #D8DFD9;
-  --gw-color-field-border: #767F7A;
-  --gw-color-danger: #B3271E;
-  --gw-color-focus: #B3271E;
-
-  /* Colors: 3 companion roles from the LeLu design principles */
-  --gw-color-on-header: #E8F1EC;
-  --gw-color-on-danger: #FFFFFF;
-  --gw-color-focus-on-header: #B4F5DC;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-
-    --gw-color-page: #0D1411;
-    --gw-color-surface: #151F1A;
-    --gw-color-text: #E8F1EC;
-    --gw-color-text-muted: #A5B5AD;
-    --gw-color-brand: #7ECBA8;
-    --gw-color-on-brand: #0D1411;
-    --gw-color-header: #0A120F;
-    --gw-color-accent-soft: #223B2D;
-    --gw-color-line: #34473B;
-    --gw-color-field-border: #8D9E94;
-    --gw-color-danger: #F08A7C;
-    --gw-color-focus: #B4F5DC;
-
-    --gw-color-on-header: #E8F1EC;
-    --gw-color-on-danger: #0D1411;
-    --gw-color-focus-on-header: #B4F5DC;
-  }
-}
-
-[data-theme="dark"] {
-  color-scheme: dark;
-
-  --gw-color-page: #0D1411;
-  --gw-color-surface: #151F1A;
-  --gw-color-text: #E8F1EC;
-  --gw-color-text-muted: #A5B5AD;
-  --gw-color-brand: #7ECBA8;
-  --gw-color-on-brand: #0D1411;
-  --gw-color-header: #0A120F;
-  --gw-color-accent-soft: #223B2D;
-  --gw-color-line: #34473B;
-  --gw-color-field-border: #8D9E94;
-  --gw-color-danger: #F08A7C;
-  --gw-color-focus: #B4F5DC;
-
-  --gw-color-on-header: #E8F1EC;
-  --gw-color-on-danger: #0D1411;
-  --gw-color-focus-on-header: #B4F5DC;
-}
+/* ---------------------------------------------------------------------------
+ * 1. Shared
+ * ------------------------------------------------------------------------- */
 
 :root {
-  /* Typography: system font only */
-  --gw-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --gw-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-
-  --gw-text-sm: 0.875rem;    /* 14px: labels, hints, table meta */
-  --gw-text-base: 1rem;      /* 16px: controls, UI text */
-  --gw-text-read: 1.0625rem; /* 17px: long reading text */
-  --gw-text-lead: 1.25rem;   /* 20px: intro */
-  --gw-text-h3: 1.5rem;      /* 24px */
-  --gw-text-h2: 2rem;        /* 32px */
-  --gw-text-h1: 3rem;        /* 48px */
-
-  --gw-leading-tight: 1.2;   /* headings */
-  --gw-leading-ui: 1.5;      /* controls, labels */
-  --gw-leading-read: 1.7;    /* reading text */
+  --gw-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --gw-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
 
   --gw-weight-regular: 400;
-  --gw-weight-medium: 600;   /* subheadings, labels */
-  --gw-weight-bold: 700;     /* headings */
+  --gw-weight-semibold: 600;
 
-  /* Spacing: 4px grid */
+  /* 4px grid */
   --gw-space-1: 4px;
   --gw-space-2: 8px;
   --gw-space-3: 12px;
@@ -127,38 +45,561 @@
   --gw-space-6: 24px;
   --gw-space-8: 32px;
   --gw-space-12: 48px;
-  --gw-space-16: 64px;
-  --gw-space-24: 96px;
 
-  /* Radii */
-  --gw-radius-control: 10px;
-  --gw-radius-card: 20px;
+  /* WCAG 2.5.8: every pointer target at least 24px */
+  --gw-size-target-min: 24px;
+  --gw-size-statusbar: 24px;
+  --gw-size-content-max: 64rem;
+  --gw-size-measure: 72ch;
 
-  /* Sizes */
-  --gw-size-control-min: 48px;         /* buttons, fields */
-  --gw-size-control-compact-min: 44px; /* small admin actions, footer targets */
-  --gw-size-container-max: 1200px;
-  --gw-size-measure: 70ch;             /* max line length for reading text */
+  --gw-border-hairline: 1px;
 
-  /* Borders */
-  --gw-border-hairline: 1px; /* decorative lines (line) */
-  --gw-border-control: 2px;  /* field and outline-button borders (field-border, brand) */
-
-  /* Focus ring: solid, 3px wide, 3px offset */
-  --gw-focus-width: 3px;
-  --gw-focus-offset: 3px;
-
-  /* Motion: 120 to 200 ms */
-  --gw-motion-fast: 120ms;  /* color and border changes */
-  --gw-motion-base: 160ms;  /* state changes */
-  --gw-motion-slow: 200ms;  /* panels sliding in, upper limit */
+  --gw-motion-fast: 120ms;
+  --gw-motion-base: 160ms;
   --gw-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Icons (masks): info, success, warning, error */
+  --gw-icon-info: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M8 7.25v4M8 4.75v.01'/%3E%3C/svg%3E");
+  --gw-icon-success: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M5.25 8.25l1.75 1.75 3.75-4'/%3E%3C/svg%3E");
+  --gw-icon-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 1.9l6.4 11.35H1.6z'/%3E%3Cpath d='M8 6.25v3.25M8 11.5v.01'/%3E%3C/svg%3E");
+  --gw-icon-error: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2'/%3E%3C/svg%3E");
+  --gw-icon-disclosure: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4l4 4-4 4'/%3E%3C/svg%3E");
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --gw-motion-fast: 0.01ms;
     --gw-motion-base: 0.01ms;
-    --gw-motion-slow: 0.01ms;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * 2. Look metrics
+ * ------------------------------------------------------------------------- */
+
+/* Windows 11 Fluent: Body 14px, Caption 12px, page title 20px, BodyStrong 14px. */
+:root,
+[data-look="windows"] {
+  --gw-text-body: 0.875rem;     /* 14px */
+  --gw-text-small: 0.75rem;     /* 12px */
+  --gw-text-title: 1.25rem;     /* 20px, page title */
+  --gw-text-section: 0.875rem;  /* 14px semibold, section titles */
+  --gw-text-dialog: 1.25rem;    /* 20px, ContentDialog title */
+  --gw-leading: 1.43;           /* 20px on 14px */
+  --gw-leading-small: 1.34;     /* 16px on 12px */
+
+  --gw-radius-control: 4px;
+  --gw-radius-group: 8px;
+  --gw-radius-dialog: 8px;
+  --gw-radius-token: 3px;
+
+  --gw-size-control: 32px;
+  --gw-size-row: 36px;
+  --gw-size-header-row: 28px;
+  --gw-size-sidebar: 240px;
+  --gw-size-nav-item: 36px;
+  --gw-size-toolbar: 48px;
+  --gw-size-icon: 16px;
+  --gw-size-check: 18px;
+
+  --gw-pad-control: 11px;
+  --gw-pad-row: 12px;
+  --gw-pad-group: 16px;
+
+  /* Fluent focus: 2px outer ring plus 1px inner ring in the inverse colour */
+  --gw-focus-width: 2px;
+  --gw-focus-offset: 1px;
+  --gw-focus-inner-width: 1px;
+  --gw-field-focus-width: 2px;  /* accent bottom edge of a focused text field */
+}
+
+/* macOS: body 13px, small 11px, window title 15px semibold, sections 13px semibold. */
+[data-look="mac"] {
+  --gw-text-body: 0.8125rem;    /* 13px */
+  --gw-text-small: 0.6875rem;   /* 11px */
+  --gw-text-title: 0.9375rem;   /* 15px semibold, toolbar title */
+  --gw-text-section: 0.8125rem; /* 13px semibold */
+  --gw-text-dialog: 0.8125rem;  /* 13px semibold, sheet title */
+  --gw-leading: 1.385;          /* 18px on 13px */
+  --gw-leading-small: 1.27;     /* 14px on 11px */
+
+  --gw-radius-control: 6px;
+  --gw-radius-group: 10px;
+  --gw-radius-dialog: 12px;
+  --gw-radius-token: 4px;
+
+  --gw-size-control: 28px;
+  --gw-size-row: 32px;
+  --gw-size-header-row: 26px;
+  --gw-size-sidebar: 220px;
+  --gw-size-nav-item: 28px;
+  --gw-size-toolbar: 44px;
+  --gw-size-icon: 16px;
+  --gw-size-check: 14px;
+
+  --gw-pad-control: 10px;
+  --gw-pad-row: 10px;
+  --gw-pad-group: 12px;
+
+  /* macOS focus: 3px accent ring around the control */
+  --gw-focus-width: 3px;
+  --gw-focus-offset: 1px;
+  --gw-focus-inner-width: 0px;
+  --gw-field-focus-width: 1px;
+}
+
+/* ---------------------------------------------------------------------------
+ * 3. Colours: Windows light (default)
+ * ------------------------------------------------------------------------- */
+
+:root,
+[data-look="windows"],
+[data-look="windows"] [data-theme="light"] {
+  color-scheme: light;
+
+  --gw-color-window: #F3F3F3;          /* Mica base: navigation pane, toolbar, status bar */
+  --gw-color-sidebar: #F3F3F3;
+  --gw-color-toolbar: #F9F9F9;
+  --gw-color-content: #F9F9F9;         /* content layer */
+  --gw-color-content-border: #E5E5E5;
+  --gw-color-group: #FFFFFF;           /* card */
+  --gw-color-group-border: #E5E5E5;    /* card stroke */
+  --gw-color-separator: #EBEBEB;
+
+  --gw-color-text: #1B1B1B;
+  --gw-color-text-secondary: #5D5D5D;
+  --gw-color-text-disabled: #A0A0A0;
+
+  --gw-color-accent: #005FB8;
+  --gw-color-accent-text: #005FB8;
+  --gw-color-accent-fill: #005FB8;
+  --gw-color-accent-fill-hover: #196EBF;
+  --gw-color-on-accent: #FFFFFF;
+
+  --gw-color-control: #FBFBFB;
+  --gw-color-control-hover: #F6F6F6;
+  --gw-color-control-pressed: #F5F5F5;
+  --gw-color-control-border: #E5E5E5;
+  --gw-color-control-border-bottom: #CCCCCC;
+  --gw-color-quiet-hover: #EAEAEA;
+
+  --gw-color-field: #FFFFFF;
+  --gw-color-field-focus: #FFFFFF;
+  --gw-color-field-border: #E0E0E0;
+  --gw-color-field-border-bottom: #868686; /* boundary that identifies the field, 3:1 */
+
+  --gw-color-row-hover: #F5F5F5;
+  --gw-color-nav-hover: #EAEAEA;
+  --gw-color-nav-selected: #EAEAEA;
+  --gw-color-on-nav-selected: #1B1B1B;
+  --gw-color-nav-indicator: #005FB8;
+
+  --gw-color-token: #EBEBEB;
+  --gw-color-token-border: #D4D4D4;
+  --gw-color-token-redacted: #D6D6D6;
+
+  --gw-color-success: #0F7B0F;
+  --gw-color-warning: #9D5D00;
+  --gw-color-danger: #C42B1C;
+  --gw-color-neutral: #767676;
+  --gw-color-danger-fill: #C42B1C;
+  --gw-color-on-danger-fill: #FFFFFF;
+
+  --gw-color-info-fill: #F6F6F6;
+  --gw-color-info-border: #E5E5E5;
+  --gw-color-success-fill: #DFF6DD;
+  --gw-color-success-border: #C7E8C3;
+  --gw-color-warning-fill: #FFF4CE;
+  --gw-color-warning-border: #F0E0A8;
+  --gw-color-danger-surface: #FDE7E9;
+  --gw-color-danger-border: #F4C5CA;
+
+  --gw-color-focus: #000000;
+  --gw-color-focus-inner: #FFFFFF;
+  --gw-color-backdrop: rgba(0, 0, 0, 0.3);
+
+  --gw-color-brand: #1F4633;           /* app mark only */
+  --gw-color-on-brand: #FFFFFF;
+
+  --gw-shadow-control: none;
+  --gw-shadow-dialog: 0 8px 32px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.08);
+  --gw-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235D5D5D' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+}
+
+/* ---------------------------------------------------------------------------
+ * 4. Colours: macOS light
+ * ------------------------------------------------------------------------- */
+
+[data-look="mac"],
+[data-look="mac"] [data-theme="light"] {
+  color-scheme: light;
+
+  --gw-color-window: #ECECEC;
+  --gw-color-sidebar: #E8E8E8;         /* source list */
+  --gw-color-toolbar: #FFFFFF;         /* unified toolbar on the content */
+  --gw-color-content: #FFFFFF;
+  --gw-color-content-border: #DADADA;
+  --gw-color-group: #F5F5F7;           /* inset grouped box */
+  --gw-color-group-border: #E3E3E6;
+  --gw-color-separator: #E5E5E5;       /* rgba(0,0,0,0.1) on white */
+
+  --gw-color-text: #1D1D1F;
+  --gw-color-text-secondary: #636366;
+  --gw-color-text-disabled: #A1A1A6;
+
+  --gw-color-accent: #0066CC;
+  --gw-color-accent-text: #0066CC;
+  --gw-color-accent-fill: #0066CC;
+  --gw-color-accent-fill-hover: #005BB5;
+  --gw-color-on-accent: #FFFFFF;
+
+  --gw-color-control: #FFFFFF;
+  --gw-color-control-hover: #FAFAFA;
+  --gw-color-control-pressed: #EDEDED;
+  --gw-color-control-border: #D1D1D6;
+  --gw-color-control-border-bottom: #C4C4C9;
+  --gw-color-quiet-hover: #EDEDED;
+
+  --gw-color-field: #FFFFFF;
+  --gw-color-field-focus: #FFFFFF;
+  --gw-color-field-border: #8A8A8E;
+  --gw-color-field-border-bottom: #8A8A8E;
+
+  --gw-color-row-hover: #F2F2F7;
+  --gw-color-nav-hover: #DCDCDC;
+  --gw-color-nav-selected: #0066CC;
+  --gw-color-on-nav-selected: #FFFFFF;
+  --gw-color-nav-indicator: transparent;
+
+  --gw-color-token: #E8E8ED;
+  --gw-color-token-border: #D1D1D6;
+  --gw-color-token-redacted: #D8D8DD;
+
+  --gw-color-success: #1E7B34;
+  --gw-color-warning: #B25000;
+  --gw-color-danger: #D70015;
+  --gw-color-neutral: #8A8A8E;
+  --gw-color-danger-fill: #D70015;
+  --gw-color-on-danger-fill: #FFFFFF;
+
+  --gw-color-info-fill: #EEF4FB;
+  --gw-color-info-border: #C3D8EF;
+  --gw-color-success-fill: #EAF6EC;
+  --gw-color-success-border: #BFE0C6;
+  --gw-color-warning-fill: #FFF4E6;
+  --gw-color-warning-border: #F2D3A9;
+  --gw-color-danger-surface: #FDEDED;
+  --gw-color-danger-border: #F2C1C1;
+
+  --gw-color-focus: #0066CC;
+  --gw-color-focus-inner: transparent;
+  --gw-color-backdrop: rgba(0, 0, 0, 0.25);
+
+  --gw-color-brand: #1F4633;
+  --gw-color-on-brand: #FFFFFF;
+
+  --gw-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.08);
+  --gw-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  --gw-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231D1D1F' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 6.25L8 3.75l2.5 2.5M5.5 9.75L8 12.25l2.5-2.5'/%3E%3C/svg%3E");
+}
+
+/* ---------------------------------------------------------------------------
+ * 5. Colours: dark, following the system (identical copies in section 6)
+ * ------------------------------------------------------------------------- */
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --gw-color-window: #202020;
+    --gw-color-sidebar: #202020;
+    --gw-color-toolbar: #272727;
+    --gw-color-content: #272727;
+    --gw-color-content-border: #1C1C1C;
+    --gw-color-group: #2B2B2B;
+    --gw-color-group-border: #1C1C1C;
+    --gw-color-separator: #1F1F1F;
+
+    --gw-color-text: #FFFFFF;
+    --gw-color-text-secondary: #CFCFCF;
+    --gw-color-text-disabled: #787878;
+
+    --gw-color-accent: #60CDFF;
+    --gw-color-accent-text: #60CDFF;
+    --gw-color-accent-fill: #60CDFF;
+    --gw-color-accent-fill-hover: #5AB9E8;
+    --gw-color-on-accent: #000000;
+
+    --gw-color-control: #2D2D2D;
+    --gw-color-control-hover: #323232;
+    --gw-color-control-pressed: #272727;
+    --gw-color-control-border: #353535;
+    --gw-color-control-border-bottom: #303030;
+    --gw-color-quiet-hover: #323232;
+
+    --gw-color-field: #2D2D2D;
+    --gw-color-field-focus: #1F1F1F;
+    --gw-color-field-border: #353535;
+    --gw-color-field-border-bottom: #9A9A9A;
+
+    --gw-color-row-hover: #323232;
+    --gw-color-nav-hover: #2D2D2D;
+    --gw-color-nav-selected: #2D2D2D;
+    --gw-color-on-nav-selected: #FFFFFF;
+    --gw-color-nav-indicator: #60CDFF;
+
+    --gw-color-token: #3A3A3A;
+    --gw-color-token-border: #4A4A4A;
+    --gw-color-token-redacted: #484848;
+
+    --gw-color-success: #6CCB5F;
+    --gw-color-warning: #FCE100;
+    --gw-color-danger: #FF99A4;
+    --gw-color-neutral: #9A9A9A;
+    --gw-color-danger-fill: #C42B1C;
+    --gw-color-on-danger-fill: #FFFFFF;
+
+    --gw-color-info-fill: #2B2B2B;
+    --gw-color-info-border: #1C1C1C;
+    --gw-color-success-fill: #393D1B;
+    --gw-color-success-border: #4A5124;
+    --gw-color-warning-fill: #433519;
+    --gw-color-warning-border: #5A4721;
+    --gw-color-danger-surface: #442726;
+    --gw-color-danger-border: #5E3533;
+
+    --gw-color-focus: #FFFFFF;
+    --gw-color-focus-inner: #000000;
+    --gw-color-backdrop: rgba(0, 0, 0, 0.5);
+
+    --gw-color-brand: #1F4633;
+    --gw-color-on-brand: #FFFFFF;
+
+    --gw-shadow-control: none;
+    --gw-shadow-dialog: 0 8px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+    --gw-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23CFCFCF' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  }
+
+  :root[data-look="mac"]:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --gw-color-window: #1E1E1E;
+    --gw-color-sidebar: #1E1E1E;
+    --gw-color-toolbar: #282828;
+    --gw-color-content: #282828;
+    --gw-color-content-border: #111111;
+    --gw-color-group: #303030;
+    --gw-color-group-border: #3A3A3A;
+    --gw-color-separator: #3D3D3D;
+
+    --gw-color-text: #F5F5F7;
+    --gw-color-text-secondary: #98989D;
+    --gw-color-text-disabled: #6E6E73;
+
+    --gw-color-accent: #0A84FF;
+    --gw-color-accent-text: #409CFF;
+    --gw-color-accent-fill: #0071E3;
+    --gw-color-accent-fill-hover: #0068D6;
+    --gw-color-on-accent: #FFFFFF;
+
+    --gw-color-control: #505050;
+    --gw-color-control-hover: #575757;
+    --gw-color-control-pressed: #5E5E5E;
+    --gw-color-control-border: #5A5A5A;
+    --gw-color-control-border-bottom: #4A4A4A;
+    --gw-color-quiet-hover: #3A3A3A;
+
+    --gw-color-field: #1F1F1F;
+    --gw-color-field-focus: #1F1F1F;
+    --gw-color-field-border: #8E8E93;
+    --gw-color-field-border-bottom: #8E8E93;
+
+    --gw-color-row-hover: #333333;
+    --gw-color-nav-hover: #2E2E2E;
+    --gw-color-nav-selected: #0071E3;
+    --gw-color-on-nav-selected: #FFFFFF;
+    --gw-color-nav-indicator: transparent;
+
+    --gw-color-token: #3A3A3C;
+    --gw-color-token-border: #545458;
+    --gw-color-token-redacted: #48484A;
+
+    --gw-color-success: #30D158;
+    --gw-color-warning: #FF9F0A;
+    --gw-color-danger: #FF6961;
+    --gw-color-danger-on-control: #FFC2BD;
+    --gw-color-neutral: #8E8E93;
+    --gw-color-danger-fill: #D70015;
+    --gw-color-on-danger-fill: #FFFFFF;
+
+    --gw-color-info-fill: #1C2A3A;
+    --gw-color-info-border: #2F4A66;
+    --gw-color-success-fill: #1E3324;
+    --gw-color-success-border: #2E5236;
+    --gw-color-warning-fill: #3A2C17;
+    --gw-color-warning-border: #5C4422;
+    --gw-color-danger-surface: #3D2222;
+    --gw-color-danger-border: #5E3333;
+
+    --gw-color-focus: #0A84FF;
+    --gw-color-focus-inner: transparent;
+    --gw-color-backdrop: rgba(0, 0, 0, 0.45);
+
+    --gw-color-brand: #1F4633;
+    --gw-color-on-brand: #FFFFFF;
+
+    --gw-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.3);
+    --gw-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.1);
+    --gw-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23F5F5F7' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 6.25L8 3.75l2.5 2.5M5.5 9.75L8 12.25l2.5-2.5'/%3E%3C/svg%3E");
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 6. Colours: dark, forced by data-theme="dark" (copies of section 5)
+ * ------------------------------------------------------------------------- */
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --gw-color-window: #202020;
+  --gw-color-sidebar: #202020;
+  --gw-color-toolbar: #272727;
+  --gw-color-content: #272727;
+  --gw-color-content-border: #1C1C1C;
+  --gw-color-group: #2B2B2B;
+  --gw-color-group-border: #1C1C1C;
+  --gw-color-separator: #1F1F1F;
+
+  --gw-color-text: #FFFFFF;
+  --gw-color-text-secondary: #CFCFCF;
+  --gw-color-text-disabled: #787878;
+
+  --gw-color-accent: #60CDFF;
+  --gw-color-accent-text: #60CDFF;
+  --gw-color-accent-fill: #60CDFF;
+  --gw-color-accent-fill-hover: #5AB9E8;
+  --gw-color-on-accent: #000000;
+
+  --gw-color-control: #2D2D2D;
+  --gw-color-control-hover: #323232;
+  --gw-color-control-pressed: #272727;
+  --gw-color-control-border: #353535;
+  --gw-color-control-border-bottom: #303030;
+  --gw-color-quiet-hover: #323232;
+
+  --gw-color-field: #2D2D2D;
+  --gw-color-field-focus: #1F1F1F;
+  --gw-color-field-border: #353535;
+  --gw-color-field-border-bottom: #9A9A9A;
+
+  --gw-color-row-hover: #323232;
+  --gw-color-nav-hover: #2D2D2D;
+  --gw-color-nav-selected: #2D2D2D;
+  --gw-color-on-nav-selected: #FFFFFF;
+  --gw-color-nav-indicator: #60CDFF;
+
+  --gw-color-token: #3A3A3A;
+  --gw-color-token-border: #4A4A4A;
+  --gw-color-token-redacted: #484848;
+
+  --gw-color-success: #6CCB5F;
+  --gw-color-warning: #FCE100;
+  --gw-color-danger: #FF99A4;
+  --gw-color-neutral: #9A9A9A;
+  --gw-color-danger-fill: #C42B1C;
+  --gw-color-on-danger-fill: #FFFFFF;
+
+  --gw-color-info-fill: #2B2B2B;
+  --gw-color-info-border: #1C1C1C;
+  --gw-color-success-fill: #393D1B;
+  --gw-color-success-border: #4A5124;
+  --gw-color-warning-fill: #433519;
+  --gw-color-warning-border: #5A4721;
+  --gw-color-danger-surface: #442726;
+  --gw-color-danger-border: #5E3533;
+
+  --gw-color-focus: #FFFFFF;
+  --gw-color-focus-inner: #000000;
+  --gw-color-backdrop: rgba(0, 0, 0, 0.5);
+
+  --gw-color-brand: #1F4633;
+  --gw-color-on-brand: #FFFFFF;
+
+  --gw-shadow-control: none;
+  --gw-shadow-dialog: 0 8px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --gw-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23CFCFCF' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+}
+
+[data-look="mac"][data-theme="dark"],
+[data-look="mac"] [data-theme="dark"] {
+  color-scheme: dark;
+
+  --gw-color-window: #1E1E1E;
+  --gw-color-sidebar: #1E1E1E;
+  --gw-color-toolbar: #282828;
+  --gw-color-content: #282828;
+  --gw-color-content-border: #111111;
+  --gw-color-group: #303030;
+  --gw-color-group-border: #3A3A3A;
+  --gw-color-separator: #3D3D3D;
+
+  --gw-color-text: #F5F5F7;
+  --gw-color-text-secondary: #98989D;
+  --gw-color-text-disabled: #6E6E73;
+
+  --gw-color-accent: #0A84FF;
+  --gw-color-accent-text: #409CFF;
+  --gw-color-accent-fill: #0071E3;
+  --gw-color-accent-fill-hover: #0068D6;
+  --gw-color-on-accent: #FFFFFF;
+
+  --gw-color-control: #505050;
+  --gw-color-control-hover: #575757;
+  --gw-color-control-pressed: #5E5E5E;
+  --gw-color-control-border: #5A5A5A;
+  --gw-color-control-border-bottom: #4A4A4A;
+  --gw-color-quiet-hover: #3A3A3A;
+
+  --gw-color-field: #1F1F1F;
+  --gw-color-field-focus: #1F1F1F;
+  --gw-color-field-border: #8E8E93;
+  --gw-color-field-border-bottom: #8E8E93;
+
+  --gw-color-row-hover: #333333;
+  --gw-color-nav-hover: #2E2E2E;
+  --gw-color-nav-selected: #0071E3;
+  --gw-color-on-nav-selected: #FFFFFF;
+  --gw-color-nav-indicator: transparent;
+
+  --gw-color-token: #3A3A3C;
+  --gw-color-token-border: #545458;
+  --gw-color-token-redacted: #48484A;
+
+  --gw-color-success: #30D158;
+  --gw-color-warning: #FF9F0A;
+  --gw-color-danger: #FF6961;
+  --gw-color-danger-on-control: #FFC2BD;
+  --gw-color-neutral: #8E8E93;
+  --gw-color-danger-fill: #D70015;
+  --gw-color-on-danger-fill: #FFFFFF;
+
+  --gw-color-info-fill: #1C2A3A;
+  --gw-color-info-border: #2F4A66;
+  --gw-color-success-fill: #1E3324;
+  --gw-color-success-border: #2E5236;
+  --gw-color-warning-fill: #3A2C17;
+  --gw-color-warning-border: #5C4422;
+  --gw-color-danger-surface: #3D2222;
+  --gw-color-danger-border: #5E3333;
+
+  --gw-color-focus: #0A84FF;
+  --gw-color-focus-inner: transparent;
+  --gw-color-backdrop: rgba(0, 0, 0, 0.45);
+
+  --gw-color-brand: #1F4633;
+  --gw-color-on-brand: #FFFFFF;
+
+  --gw-shadow-control: 0 1px 1px rgba(0, 0, 0, 0.3);
+  --gw-shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --gw-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23F5F5F7' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 6.25L8 3.75l2.5 2.5M5.5 9.75L8 12.25l2.5-2.5'/%3E%3C/svg%3E");
 }

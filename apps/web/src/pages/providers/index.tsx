@@ -28,11 +28,7 @@ export default function ProvidersPage() {
 
   return (
     <div className="page providers">
-      <header className="page-header">
-        <h1>{de.providers.title}</h1>
-        <p className="lead">{de.providers.intro}</p>
-        <p className="muted">{de.providers.coverage}</p>
-      </header>
+      <p className="page-intro">{de.providers.intro}</p>
 
       {state.status === "loading" && <LoadingState text={de.providers.loading} />}
       {state.status === "error" && (
@@ -57,8 +53,12 @@ export default function ProvidersPage() {
             <h2 id="prov-real">{de.providers.realTitle}</h2>
             <div className="banner banner--info">
               <p>{de.providers.enablement.byConfig}</p>
-              <p>{fmt(de.providers.enablement.setting, { setting: REAL_PROVIDERS_SETTING })}</p>
-              <p>{de.providers.external.syntheticExplain}</p>
+              <details>
+                <summary>{de.common.button.showDetails}</summary>
+                <p>{fmt(de.providers.enablement.setting, { setting: REAL_PROVIDERS_SETTING })}</p>
+                <p>{de.providers.external.syntheticExplain}</p>
+                <p>{de.providers.coverage}</p>
+              </details>
             </div>
             <div className="grid providers__grid">
               {realProviders(state.data).map((name) => (

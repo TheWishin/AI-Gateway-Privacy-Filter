@@ -40,9 +40,18 @@ export function RevealDialog({
   }
 
   return (
-    <Dialog title={r.title} onCancel={tryClose} describedBy={`${ids}-once`}>
+    <Dialog
+      title={r.title}
+      onCancel={tryClose}
+      describedBy={`${ids}-once`}
+      footer={
+        <button type="button" className="btn btn--primary" onClick={tryClose}>
+          {r.close}
+        </button>
+      }
+    >
       <div className="stack">
-        <p className="banner banner--danger" id={`${ids}-once`}>
+        <p className="banner banner--warning" id={`${ids}-once`}>
           <strong>{r.lead}</strong> {r.body}
         </p>
         <p>{r.lost}</p>
@@ -63,7 +72,7 @@ export function RevealDialog({
           {r.prefixLabel}: <span className="mono">{created.prefix}</span>. {fmt(r.validUntil, { date: formatDate(created.expires_at) })}
         </p>
         <div className="actions">
-          <button type="button" className="btn btn--secondary" onClick={() => void copySecret()}>
+          <button type="button" className="btn" onClick={() => void copySecret()}>
             {r.copy}
           </button>
         </div>
@@ -89,11 +98,6 @@ export function RevealDialog({
             {r.confirmRequired}
           </p>
         )}
-        <div className="actions">
-          <button type="button" className="btn btn--primary" onClick={tryClose}>
-            {r.close}
-          </button>
-        </div>
       </div>
     </Dialog>
   );

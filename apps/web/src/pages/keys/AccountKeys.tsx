@@ -154,7 +154,7 @@ export function AccountKeys({
                       ) : (
                         <button
                           type="button"
-                          className="btn btn--secondary"
+                          className="btn btn--destructive"
                           aria-label={fmt(de.keys.revoke.buttonLabel, { prefix: key.prefix })}
                           onClick={() => onRevoke(key)}
                         >
