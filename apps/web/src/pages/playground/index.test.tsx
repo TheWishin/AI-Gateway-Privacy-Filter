@@ -1,0 +1,353 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SessionProvider, useSession } from "../../session";
+import { de } from "../../texts/de";
+import PlaygroundPage from "./index";
+
+const t = de.playground;
+
+type Handler = (body: unknown) => Response;
+
+function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", "X-Request-Id": "req_hdr00001", ...headers },
+  });
+}
+
+function errorBody(code: string, extra: Record<string, unknown> = {}) {
+  return { error: { code, message: "x", request_id: "req_err00001", ...extra } };
+}
+
+const ME = {
+  actor_type: "user",
+  memberships: [],
+  active_tenant_id: null,
+  permissions: [],
+  csrf_token: "csrf-test-token-0000000000000000000000",
+};
+const MODELS = {
+  object: "list",
+  data: [{ id: "demo-model", object: "model", created: 1, owned_by: "gateway", route_kind: "local" }],
+};
+
+let handlers: Record<string, Handler>;
+let calls: Array<{ path: string; body: unknown; method: string }>;
+
+function Probe() {
+  const { status } = useSession();
+  return <p data-testid="session">{status}</p>;
+}
+
+function installFetch() {
+  calls = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const path = String(input);
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+    calls.push({ path, body, method: init?.method ?? "GET" });
+    const handler = handlers[path];
+    return Promise.resolve(handler !== undefined ? handler(body) : json(404, errorBody("NOT_FOUND")));
+  });
+}
+
+async function renderPage() {
+  render(
+    <SessionProvider>
+      <Probe />
+      <PlaygroundPage />
+    </SessionProvider>,
+  );
+  await screen.findByRole("option", { name: "demo-model" });
+}
+
+const previewOk = {
+  decision: "pseudonymize",
+  category_counts: { PERSON: 1, CONTACT: 1 },
+  transformed_text: "Hallo [PERSON_1], schreibe an [EMAIL_1] und [REDACTED].",
+  detector: "heuristic",
+};
+const chatOk = {
+  id: "req_chat0001",
+  object: "chat.completion",
+  created: 1,
+  model: "demo-model",
+  choices: [
+    {
+      index: 0,
+      finish_reason: "stop",
+      message: { role: "assistant", content: "Antwort an [PERSON_1] <script>alert(1)</script> [UNBEKANNT]" },
+    },
+  ],
+  privacy: {
+    decision: "pseudonymize",
+    input: { decision: "pseudonymize", category_counts: { PERSON: 1 } },
+    output: { decision: "allow", category_counts: {} },
+  },
+};
+
+beforeEach(() => {
+  handlers = {
+    "/api/v1/me": () => json(200, ME),
+    "/v1/models": () => json(200, MODELS),
+    "/api/v1/privacy/preview": () => json(200, previewOk),
+    "/v1/chat/completions": () => json(200, chatOk),
+  };
+  installFetch();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+async function typeText(value: string) {
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(t.input.label), value);
+  return user;
+}
+
+describe("Playground preview", () => {
+  it("shows badge, labelled category chips and highlighted placeholders", async () => {
+    await renderPage();
+    const user = await typeText("Anna Muster");
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    const sent = await screen.findByTestId("sent-text");
+    expect(within(sent).getByText("[PERSON_1]").className).toContain("ph");
+    expect(within(sent).getByText("[REDACTED]").className).toContain("ph--redacted");
+    expect(screen.getByText(de.decisions.PSEUDONYMIZE.status).className).toContain(
+      "badge--pseudonymize",
+    );
+    expect(screen.getByText(`${de.categories.PERSON.label}: 1`)).toBeTruthy();
+    expect(screen.getByText(`${de.categories.CONTACT.label}: 1`)).toBeTruthy();
+    expect(screen.getByText(de.placeholders.explainButton)).toBeTruthy();
+    expect(screen.getByText(t.preview.recheck)).toBeTruthy();
+    const call = calls.find((c) => c.path === "/api/v1/privacy/preview");
+    expect(call?.body).toEqual({ model: "demo-model", text: "Anna Muster" });
+    expect(calls.some((c) => c.path === "/v1/chat/completions")).toBe(false);
+  });
+
+  it("shows a block decision without transformed text and keeps send unavailable", async () => {
+    handlers["/api/v1/privacy/preview"] = () =>
+      json(200, { decision: "block", category_counts: { CH_ID: 1 } });
+    await renderPage();
+    const user = await typeText("erfundene Nummer");
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    expect(await screen.findByText(de.decisions.BLOCK.status)).toBeTruthy();
+    expect(screen.queryByTestId("sent-text")).toBeNull();
+    const send = screen.getByRole("button", { name: t.actions.send });
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    await user.click(send);
+    expect(calls.some((c) => c.path === "/v1/chat/completions")).toBe(false);
+  });
+
+  it("invalidates the preview when the text is edited", async () => {
+    await renderPage();
+    const user = await typeText("Anna");
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    await screen.findByTestId("sent-text");
+    await user.type(screen.getByLabelText(t.input.label), "x");
+    expect(screen.queryByTestId("sent-text")).toBeNull();
+    expect(screen.getByText(t.preview.staleText)).toBeTruthy();
+  });
+
+  it("requires text before checking", async () => {
+    await renderPage();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    expect((await screen.findByRole("alert")).textContent).toBe(t.input.empty);
+    expect(calls.some((c) => c.path === "/api/v1/privacy/preview")).toBe(false);
+  });
+});
+
+describe("Playground send", () => {
+  it("sends the original text with history and renders the answer as text", async () => {
+    await renderPage();
+    const user = await typeText("Anna Muster");
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    await screen.findByTestId("sent-text");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    expect(await screen.findByText(/<script>alert\(1\)<\/script>/)).toBeTruthy();
+    expect(document.querySelector("script")).toBeNull();
+    expect(document.querySelector("main a, .page a")).toBeNull();
+    const chat = calls.filter((c) => c.path === "/v1/chat/completions");
+    expect(chat[0]?.body).toEqual({
+      model: "demo-model",
+      messages: [{ role: "user", content: "Anna Muster" }],
+      stream: false,
+    });
+    // Privacy summary of both stages and the unknown placeholder explanation.
+    expect(screen.getByText(t.summary.title)).toBeTruthy();
+    expect(screen.getByText(de.decisions.ALLOW.status).className).toContain("badge--allow");
+    expect(screen.getAllByText(de.placeholders.explainButton).length).toBeGreaterThan(0);
+
+    // Second turn carries the in-memory history.
+    await user.type(screen.getByLabelText(t.input.label), "Weiter");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/v1/chat/completions")).toHaveLength(2));
+    const second = calls.filter((c) => c.path === "/v1/chat/completions")[1]?.body as {
+      messages: Array<{ role: string }>;
+    };
+    expect(second.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+  });
+
+  it("clears the history on request", async () => {
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    await screen.findByText(t.summary.title);
+    await user.click(screen.getByRole("button", { name: t.history.clear }));
+    await user.click(screen.getByRole("button", { name: t.history.clearAction }));
+    expect(screen.getByText(t.history.emptyTitle)).toBeTruthy();
+    expect(screen.queryByText(t.summary.title)).toBeNull();
+  });
+
+  it("drops a late answer after the history was cleared during a send", async () => {
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    await screen.findByText(t.summary.title);
+    let release: (r: Response) => void = () => {};
+    handlers["/v1/chat/completions"] = () =>
+      new Promise<Response>((resolve) => {
+        release = resolve;
+      }) as unknown as Response;
+    await user.type(screen.getByLabelText(t.input.label), "Weiter");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/v1/chat/completions")).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: t.history.clear }));
+    await user.click(screen.getByRole("button", { name: t.history.clearAction }));
+    release(json(200, chatOk));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText(t.history.emptyTitle)).toBeTruthy();
+    expect(screen.queryByText(t.summary.title)).toBeNull();
+  });
+
+  it("shows the blocked state with categories and no bypass", async () => {
+    handlers["/v1/chat/completions"] = () =>
+      json(403, errorBody("POLICY_BLOCKED", { details: { stage: "input", category_counts: { CH_ID: 1 } } }));
+    await renderPage();
+    const user = await typeText("erfundene AHV");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    expect(await screen.findByText(t.blocked.title)).toBeTruthy();
+    expect(screen.getAllByText(new RegExp(de.categories.CH_ID.label)).length).toBeGreaterThan(0);
+    expect(screen.getByText(t.blocked.action)).toBeTruthy();
+    expect(screen.getByText(/req_err00001/)).toBeTruthy();
+    const names = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(names.some((n) => /trotzdem|umgehen|freigeben|ignorieren/i.test(n ?? ""))).toBe(false);
+    expect((screen.getByLabelText(t.input.label) as HTMLTextAreaElement).value).toBe("erfundene AHV");
+  });
+
+  it.each([
+    [503, "PRIVACY_UNAVAILABLE"],
+    [502, "PROVIDER_ERROR"],
+    [504, "PROVIDER_TIMEOUT"],
+    [429, "RATE_LIMITED"],
+    [400, "INVALID_REQUEST"],
+  ] as const)("shows the catalogue text and request id for %s %s", async (status, code) => {
+    handlers["/v1/chat/completions"] = () => json(status, errorBody(code), { "Retry-After": "7" });
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const alert = await screen.findByRole("alert", { name: de.errors.codes[code].title });
+    expect(alert.textContent).toContain(de.errors.codes[code].body);
+    expect(alert.textContent).toContain("req_err00001");
+    if (code === "RATE_LIMITED") {
+      expect(alert.textContent).toContain("7 Sekunden");
+    }
+  });
+
+  it("shows a network error without a reference", async () => {
+    handlers["/v1/chat/completions"] = () => {
+      throw new TypeError("offline");
+    };
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const alert = await screen.findByRole("alert", { name: de.errors.client.network.title });
+    expect(alert.textContent).toContain(de.errors.noReference);
+  });
+
+  it("falls back to the unknown text for prototype keys as error code", async () => {
+    handlers["/v1/chat/completions"] = () => json(500, errorBody("constructor"));
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const alert = await screen.findByRole("alert", { name: de.errors.client.unknown.title });
+    expect(alert.textContent).toContain(de.errors.client.unknown.body);
+  });
+
+  it("expires the session on 401", async () => {
+    handlers["/v1/chat/completions"] = () => json(401, errorBody("UNAUTHENTICATED"));
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    await waitFor(() => expect(screen.getByTestId("session").textContent).toBe("signed-out"));
+  });
+});
+
+describe("Playground storage", () => {
+  it("never uses web storage or cookies", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const getItem = vi.spyOn(Storage.prototype, "getItem");
+    const cookie = vi.spyOn(document, "cookie", "set");
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    await screen.findByTestId("sent-text");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    await screen.findByText(t.summary.title);
+    expect(setItem).not.toHaveBeenCalled();
+    expect(getItem).not.toHaveBeenCalled();
+    expect(cookie).not.toHaveBeenCalled();
+  });
+
+  it("supports ctrl+enter to send", async () => {
+    await renderPage();
+    await typeText("Hallo");
+    fireEvent.keyDown(screen.getByLabelText(t.input.label), { key: "Enter", ctrlKey: true });
+    await screen.findByText(t.summary.title);
+  });
+});
+
+describe("Playground states", () => {
+  it("withholds an output-stage block and shows the categories", async () => {
+    handlers["/v1/chat/completions"] = () =>
+      json(403, errorBody("POLICY_BLOCKED", { details: { stage: "output", category_counts: { SECRET: 2 } } }));
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    expect(await screen.findByText(t.withheld.title)).toBeTruthy();
+    expect(screen.queryByText(t.blocked.title)).toBeNull();
+  });
+
+  it("asks before a model switch removes the history", async () => {
+    handlers["/v1/models"] = () =>
+      json(200, {
+        object: "list",
+        data: [
+          ...MODELS.data,
+          { id: "other-model", object: "model", created: 1, owned_by: "gateway", route_kind: "external" },
+        ],
+      });
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    await screen.findByText(t.summary.title);
+    await user.selectOptions(screen.getByLabelText(t.model.label), "other-model");
+    expect(screen.getByText(t.model.switchTitle)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: t.model.switchAction }));
+    expect(screen.getByText(t.history.emptyTitle)).toBeTruthy();
+    expect(screen.getByText(t.model.routeExternal)).toBeTruthy();
+  });
+
+  it("shows a reload action when the model list fails", async () => {
+    handlers["/v1/models"] = () => json(503, errorBody("PRIVACY_UNAVAILABLE"));
+    render(
+      <SessionProvider>
+        <PlaygroundPage />
+      </SessionProvider>,
+    );
+    expect(await screen.findByText(t.model.loadFailed)).toBeTruthy();
+    expect(screen.getByRole("button", { name: t.model.reload })).toBeTruthy();
+  });
+});

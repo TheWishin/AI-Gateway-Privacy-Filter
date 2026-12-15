@@ -1,0 +1,13 @@
+/* Providers page. Only tokens from tokens.css. */
+.providers .providers__grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+}
+
+.providers .provider-card h3 {
+  margin: 0;
+}
+
+.providers .provider-card .field {
+  max-width: none;
+}
