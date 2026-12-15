@@ -1,0 +1,636 @@
+{
+ "schema_version": "0.2",
+ "title": "Kompatibilitäts-Checkliste für OpenAI-kompatible Zielsysteme",
+ "status": "Entwurf Feinkonzept (vorbehaltlich Architekturentscheide)",
+ "document": "docs/providers/eu-und-lokal/kompatibilitaets-checkliste.md",
+ "spec_ref": "Master-Spezifikation v0.2 §02, §03, §06, §07, §09, §10 (T07, T10)",
+ "levels": [
+  "Pflicht",
+  "Soll",
+  "Information"
+ ],
+ "on_fail_values": {
+  "route_disabled": "Route bleibt deaktiviert",
+  "capability_off:<name>": "Fähigkeit im Profil der Route abgeschaltet",
+  "documented_deviation": "Abweichung im Protokoll und im Profil vermerkt",
+  "record_only": "nur Protokolleintrag"
+ },
+ "result_values": [
+  "erfüllt",
+  "nicht erfüllt",
+  "nicht anwendbar",
+  "nicht geprüft"
+ ],
+ "test_texts": [
+  {
+   "id": "PT-01",
+   "purpose": "Verbindungstest",
+   "text": "Antworte ausschliesslich mit dem Wort BEREIT."
+  },
+  {
+   "id": "PT-02",
+   "purpose": "Normalfall mit Platzhaltern",
+   "text": "Formuliere in zwei Sätzen eine Terminbestätigung an [PERSON_1]. Die Rückmeldung geht an [EMAIL_1]."
+  },
+  {
+   "id": "PT-03",
+   "purpose": "Längenbegrenzung",
+   "text": "Zähle von 1 bis 500, eine Zahl pro Zeile."
+  },
+  {
+   "id": "PT-04",
+   "purpose": "Platzhalter-Treue",
+   "text": "Wiederhole exakt und ohne Zusatz: [PERSON_1] / [EMAIL_1] / [IBAN_1]"
+  },
+  {
+   "id": "PT-05",
+   "purpose": "Zeichensatz",
+   "text": "Wiederhole exakt und ohne Zusatz: Grüsse aus Zürich, Übergrösse, façon, naïve."
+  },
+  {
+   "id": "PT-06",
+   "purpose": "Grosse Anfrage",
+   "text": "Der Satz «Dies ist ein synthetischer Fülltext ohne Personenbezug.» wird bis zur Zielgrösse wiederholt; letzte Zeile: «Antworte ausschliesslich mit dem Wort SCHLUSSMARKE.»"
+  },
+  {
+   "id": "PT-07",
+   "purpose": "Verlauf (drei Nachrichten)",
+   "text": "user: «Merke dir das Wort ALPHA.» / assistant: «Verstanden.» / user: «Welches Wort solltest du dir merken? Antworte mit einem Wort.»"
+  }
+ ],
+ "checks": [
+  {
+   "id": "KC-REQ-01",
+   "section": "Anfrage",
+   "level": "Pflicht",
+   "step": "Minimalanfrage mit `model`, einer `user`-Nachricht (PT-01), `max_tokens: 16`, `stream: false` senden.",
+   "expected": "HTTP 200, JSON-Antwort, Text enthält BEREIT.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§06 Data Plane; §07 Model Routes",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-REQ-02",
+   "section": "Anfrage",
+   "level": "Pflicht",
+   "step": "Wie KC-REQ-01, zusätzlich eine führende `system`-Nachricht «Antworte knapp und auf Deutsch.».",
+   "expected": "HTTP 200; die Systemnachricht wird akzeptiert.",
+   "on_fail": "capability_off:supports_system_role",
+   "on_fail_text": "Fähigkeit `supports_system_role` abgeschaltet: Route nur ohne serverseitige Systemvorlage",
+   "tests": [],
+   "spec_ref": "§06 Data Plane",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-REQ-03",
+   "section": "Anfrage",
+   "level": "Pflicht",
+   "step": "Verlauf PT-07 mit den Rollen user, assistant, user senden.",
+   "expected": "HTTP 200; Antwort enthält ALPHA.",
+   "on_fail": "capability_off:supports_multi_turn",
+   "on_fail_text": "Fähigkeit `supports_multi_turn` abgeschaltet: Route nimmt nur Einzelnachrichten an",
+   "tests": [],
+   "spec_ref": "§06 Data Plane",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-REQ-04",
+   "section": "Anfrage",
+   "level": "Pflicht",
+   "step": "PT-03 mit Ausgabelimit 16 unter dem Feldnamen `max_tokens` senden; bei 4xx einmal mit `max_completion_tokens` wiederholen.",
+   "expected": "`finish_reason` ist `length`; die Antwort ist sichtbar gekürzt; falls Zähler vorhanden: `completion_tokens` ≤ 16. Der akzeptierte Name wird `token_limit_field`.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert (Ausgabelimit nicht durchsetzbar)",
+   "tests": [],
+   "spec_ref": "§06 Data Plane (max_tokens ≤ 2048)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-REQ-05",
+   "section": "Anfrage",
+   "level": "Pflicht",
+   "step": "Bei KC-REQ-01 (Anfrage mit `Accept-Encoding: identity`) Antwortköpfe und Rumpf prüfen.",
+   "expected": "`Content-Type` `application/json`, kein `Content-Encoding` ausser `identity`, genau ein JSON-Dokument; kein `text/event-stream`, keine Teilstücke.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§02 Schritt 7; §06 (stream: false)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-REQ-06",
+   "section": "Anfrage",
+   "level": "Pflicht",
+   "step": "Feld `model` der Antwort mit der konfigurierten Modell-ID vergleichen (drei Aufrufe).",
+   "expected": "Gleiche ID oder eine vom Anbieter dokumentierte Versionsform derselben ID; kein anderes Modell.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert (kein stiller Modellwechsel)",
+   "tests": [
+    "T07"
+   ],
+   "spec_ref": "§02 Schritt 6; Charter §9",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-REQ-07",
+   "section": "Anfrage",
+   "level": "Pflicht",
+   "step": "PT-06 in den Grössen 8, 32 und 60 KiB senden.",
+   "expected": "Antwort SCHLUSSMARKE oder ein eindeutiger 4xx-Fehler; keine stille Kürzung (Antwort ohne SCHLUSSMARKE gilt als Kürzung).",
+   "on_fail": "capability_off:max_request_bytes",
+   "on_fail_text": "`max_request_bytes` im Register auf die grösste bestandene Stufe gesenkt; besteht keine Stufe: Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§06 (Payload ≤ 64 KiB)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-REQ-08",
+   "section": "Anfrage",
+   "level": "Soll",
+   "step": "PT-05 senden.",
+   "expected": "Alle Sonderzeichen kommen unverändert zurück (UTF-8).",
+   "on_fail": "documented_deviation",
+   "on_fail_text": "Abweichung im Protokoll und im Profil vermerkt",
+   "tests": [],
+   "spec_ref": "§10 T02",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-REQ-09",
+   "section": "Anfrage",
+   "level": "Information",
+   "step": "Je einen Aufruf mit `temperature: 0` und `top_p: 1` (nur relevant, falls API-ABW-29 angenommen ist; `seed`, `stop` und weitere Felder sendet der Adapter nie).",
+   "expected": "Akzeptiert oder 4xx. Ergebnis setzt `supports_sampling`; Standard bleibt `false`.",
+   "on_fail": "record_only",
+   "on_fail_text": "nur Protokolleintrag",
+   "tests": [],
+   "spec_ref": "§02 Schritt 6 (Allowlist-Payload)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-RES-01",
+   "section": "Antwort",
+   "level": "Pflicht",
+   "step": "Antwort von KC-REQ-01 gegen das Mindestschema prüfen.",
+   "expected": "`choices` ist eine Liste; `choices[0].message.role` = `assistant`; `content` ist eine Zeichenkette; `finish_reason` vorhanden.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T10"
+   ],
+   "spec_ref": "§02 Schritt 7; §06 Antwortbeispiel",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-RES-02",
+   "section": "Antwort",
+   "level": "Pflicht",
+   "step": "Anzahl Einträge in `choices` zählen (Feld `n` wird nie gesendet).",
+   "expected": "Genau ein Eintrag mit `index: 0`.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§06 Antwortbeispiel",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-RES-03",
+   "section": "Antwort",
+   "level": "Pflicht",
+   "step": "`finish_reason` bei PT-02 (ohne Kürzung) und PT-03 (mit Kürzung) prüfen.",
+   "expected": "`stop` bzw. `length`, oder ein vom Anbieter dokumentierter Wert gleicher Bedeutung, der in `finish_reason_map` auf `stop` oder `length` abgebildet wird. Jeder andere oder fehlende Wert führt im Gateway zu 502.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T10"
+   ],
+   "spec_ref": "§03 Output; §06 Fehlervertrag",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-RES-04",
+   "section": "Antwort",
+   "level": "Pflicht",
+   "step": "Antworten aller Prüftexte auf `tool_calls`, `function_call` und `content` als Liste prüfen.",
+   "expected": "Felder fehlen oder sind `null`; `content` ist nie eine Liste von Teilen.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T10"
+   ],
+   "spec_ref": "§03 Output (Toolcalls blockieren)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-RES-05",
+   "section": "Antwort",
+   "level": "Pflicht",
+   "step": "Prüfen, wo der Antworttext steht (auch bei Modellen mit getrennter Denkausgabe).",
+   "expected": "Vollständig in `choices[0].message.content`. Zusatzfelder in `message` (z. B. Denkausgabe) werden in `discard_message_fields` eingetragen, verworfen und nie ausgeliefert.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert (leeres `content` bei Text in Zusatzfeld)",
+   "tests": [],
+   "spec_ref": "§02 Schritt 7; §03 Output",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-RES-06",
+   "section": "Antwort",
+   "level": "Soll",
+   "step": "PT-04 senden.",
+   "expected": "Die drei Platzhalter kommen zeichengenau zurück.",
+   "on_fail": "documented_deviation",
+   "on_fail_text": "Abweichung im Protokoll und im Profil vermerkt; Hinweis in der Routenbeschreibung",
+   "tests": [],
+   "spec_ref": "§03 Output (bekannte Platzhalter zulässig)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-RES-07",
+   "section": "Antwort",
+   "level": "Information",
+   "step": "Zusatzfelder der Antwort auflisten (z. B. Fingerabdruck, Dienststufe, Zeitmessung).",
+   "expected": "Liste im Protokoll. Der Adapter übernimmt keines davon.",
+   "on_fail": "record_only",
+   "on_fail_text": "nur Protokolleintrag",
+   "tests": [],
+   "spec_ref": "§02 Schritt 7",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-ERR-01",
+   "section": "Fehler",
+   "level": "Pflicht",
+   "step": "KC-REQ-01 mit der Zeichenkette `invalid-test-key` als Schlüssel senden.",
+   "expected": "HTTP 401 oder 403, keine Modellantwort.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert, bis eine authentifizierende Schicht vorgeschaltet und der Punkt wiederholt ist",
+   "tests": [
+    "T07"
+   ],
+   "spec_ref": "§04 Auth und Schlüssel",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-ERR-02",
+   "section": "Fehler",
+   "level": "Pflicht",
+   "step": "KC-REQ-01 mit der Modell-ID `nicht-vorhanden-000` senden.",
+   "expected": "HTTP 4xx; keine Antwort eines Ersatzmodells.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T07"
+   ],
+   "spec_ref": "§02 Schritt 6; T07 (unapproved model)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-ERR-03",
+   "section": "Fehler",
+   "level": "Pflicht",
+   "step": "Bei KC-ERR-01 und KC-ERR-02 Statuscode und Rumpf prüfen.",
+   "expected": "Fehler tragen einen 4xx/5xx-Status. Kein HTTP 200 mit Fehlerobjekt im Rumpf.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T10"
+   ],
+   "spec_ref": "§06 Fehlervertrag",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-ERR-04",
+   "section": "Fehler",
+   "level": "Pflicht",
+   "step": "Route mit Frist 1 s konfigurieren, PT-03 mit `max_tokens: 2048` über das Gateway senden.",
+   "expected": "Gateway antwortet 504 `PROVIDER_TIMEOUT`; kein zweiter Versuch, keine andere Route; Audit `request.failed`.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T10"
+   ],
+   "spec_ref": "§06 Fehlervertrag; T10",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-ERR-05",
+   "section": "Fehler",
+   "level": "Pflicht",
+   "step": "Testfälle zu T10 (Zeitüberschreitung, 429, ungültige Antwort) mit dem Fake Provider im Profil dieser Route ausführen.",
+   "expected": "Alle Fälle grün: sichere Fehlermeldung, kein Anbieter-Fehlertext, keine Ausweichroute.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T10"
+   ],
+   "spec_ref": "§10 T10; §11 ROUTE-01",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-ERR-06",
+   "section": "Fehler",
+   "level": "Soll",
+   "step": "Dokumentation des Zielsystems zu Mengenbegrenzung lesen: Statuscode, `Retry-After`. Nicht durch Last provozieren.",
+   "expected": "429 mit `Retry-After` dokumentiert. Das Gateway bildet auf 502 `PROVIDER_ERROR` mit Grund `PROVIDER_RATE_LIMITED` ab.",
+   "on_fail": "documented_deviation",
+   "on_fail_text": "Abweichung im Protokoll und im Profil vermerkt",
+   "tests": [
+    "T10"
+   ],
+   "spec_ref": "§06 Fehlervertrag; docs/architecture/api-vertrag.md",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-ERR-07",
+   "section": "Fehler",
+   "level": "Information",
+   "step": "Fehlerrümpfe aus KC-ERR-01 bis -03 ansehen: Form und ob Anfrageinhalt wiederholt wird.",
+   "expected": "Form notiert. Der Adapter wertet nur den Statuscode aus und reicht nie Text weiter.",
+   "on_fail": "record_only",
+   "on_fail_text": "nur Protokolleintrag",
+   "tests": [],
+   "spec_ref": "§06 (keine Provider-Fehlertexte)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-USE-01",
+   "section": "Nutzungszähler",
+   "level": "Pflicht",
+   "step": "Antworten von KC-REQ-01 und PT-02 auf `usage` prüfen.",
+   "expected": "`prompt_tokens`, `completion_tokens`, `total_tokens` vorhanden, ganzzahlig, ≥ 0.",
+   "on_fail": "capability_off:usage_expected",
+   "on_fail_text": "`usage_expected: false`: Gateway lässt `usage` weg, keine tokenbasierte Auswertung für diese Route",
+   "tests": [],
+   "spec_ref": "§06 (Usage nur wenn Provider liefert)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-USE-02",
+   "section": "Nutzungszähler",
+   "level": "Pflicht",
+   "step": "Summe prüfen (fünf Antworten).",
+   "expected": "`total_tokens` = `prompt_tokens` + `completion_tokens`.",
+   "on_fail": "capability_off:usage_expected",
+   "on_fail_text": "`usage_expected: false`",
+   "tests": [],
+   "spec_ref": "§06",
+   "applies_to": "nur wenn KC-USE-01 erfüllt"
+  },
+  {
+   "id": "KC-USE-03",
+   "section": "Nutzungszähler",
+   "level": "Soll",
+   "step": "`prompt_tokens` von PT-01, PT-02 und PT-06 (8 KiB) vergleichen; `completion_tokens` bei KC-REQ-04 prüfen.",
+   "expected": "Zähler wachsen mit der Textlänge; `completion_tokens` ≤ `max_tokens`.",
+   "on_fail": "documented_deviation",
+   "on_fail_text": "Abweichung im Protokoll und im Profil vermerkt",
+   "tests": [],
+   "spec_ref": "§05 Usage-Aggregate",
+   "applies_to": "nur wenn KC-USE-01 erfüllt"
+  },
+  {
+   "id": "KC-USE-04",
+   "section": "Nutzungszähler",
+   "level": "Information",
+   "step": "Zusatzzähler auflisten (Detailzähler, Zwischenspeicher, Zeitmessung).",
+   "expected": "Liste im Protokoll. Übernommen werden nur die drei Grundzähler.",
+   "on_fail": "record_only",
+   "on_fail_text": "nur Protokolleintrag",
+   "tests": [],
+   "spec_ref": "§06",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-USE-05",
+   "section": "Nutzungszähler",
+   "level": "Information",
+   "step": "Summe der Zähler aller Prüfaufrufe mit der Verbrauchsanzeige des Anbieters vergleichen (falls vorhanden).",
+   "expected": "Abweichung in Prozent notiert.",
+   "on_fail": "record_only",
+   "on_fail_text": "nur Protokolleintrag",
+   "tests": [],
+   "spec_ref": "§07 Dashboard (Kosten)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-NET-01",
+   "section": "Netz/TLS",
+   "level": "Pflicht",
+   "step": "Host und Port aus der Endpunktkonfiguration auflösen und mit der Freigabe vergleichen.",
+   "expected": "Fester Host und Port. Profil extern: nur öffentliche Adressen. Profil lokal: genau die dokumentierte interne Adresse.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T07"
+   ],
+   "spec_ref": "§02 Schritt 6; §04 SSRF",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-NET-02",
+   "section": "Netz/TLS",
+   "level": "Pflicht",
+   "step": "TLS-Verbindung aufbauen; Protokollversion, Zertifikatskette und Hostnamen prüfen.",
+   "expected": "TLS 1.2 oder neuer; Kette gültig gegen Systemspeicher oder hinterlegte eigene CA; Hostname passt. Prüfung nie abgeschaltet. Klartext nur, falls ÄV-01 der Adapter-Spezifikation angenommen ist (Loopback oder Unix-Socket).",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T07"
+   ],
+   "spec_ref": "§09 TOM (verschlüsselte Verbindungen)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-NET-03",
+   "section": "Netz/TLS",
+   "level": "Pflicht",
+   "step": "Statuscode von KC-REQ-01 auf der konfigurierten Adresse prüfen.",
+   "expected": "Kein 3xx. Der Adapter folgt keiner Weiterleitung und wertet 3xx als Fehler.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert, bis die endgültige Adresse konfiguriert und geprüft ist",
+   "tests": [
+    "T07"
+   ],
+   "spec_ref": "T07 (Redirect)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-NET-04",
+   "section": "Netz/TLS",
+   "level": "Pflicht",
+   "step": "Metadaten des Egress-Protokolls für den Prüfzeitraum auswerten.",
+   "expected": "Verbindungen nur zum freigegebenen Host und Port; kein zweiter Host.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T07"
+   ],
+   "spec_ref": "§02 Schritt 6; §08 Alarm bei unerwartetem Egress",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-NET-05",
+   "section": "Netz/TLS",
+   "level": "Pflicht",
+   "step": "Zielsystem während der Prüfung vom Internet trennen oder dessen ausgehende Verbindungen protokollieren.",
+   "expected": "Keine Verbindung nach aussen (kein Modellabruf, keine Telemetrie, keine Aktualisierung).",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T15"
+   ],
+   "spec_ref": "§10 T15",
+   "applies_to": "nur selbst betriebene Zielsysteme"
+  },
+  {
+   "id": "KC-NET-06",
+   "section": "Netz/TLS",
+   "level": "Soll",
+   "step": "Zwanzig Aufrufe mit PT-02 nacheinander, Antwortzeit messen.",
+   "expected": "Median und p95 notiert; `read_timeout_s` liegt über p95; `total_deadline_s` bleibt beim Register-Startwert (120 s) oder darunter.",
+   "on_fail": "documented_deviation",
+   "on_fail_text": "Abweichung im Protokoll und im Profil vermerkt; Frist bleibt auf dem Standardwert",
+   "tests": [],
+   "spec_ref": "§08 Hard limits und Timeouts",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-NET-07",
+   "section": "Netz/TLS",
+   "level": "Information",
+   "step": "Antwortköpfe auflisten (z. B. `Set-Cookie`, Anbieter-Kennungen).",
+   "expected": "Liste im Protokoll. Der Adapter speichert keine Cookies und reicht keine Köpfe weiter.",
+   "on_fail": "record_only",
+   "on_fail_text": "nur Protokolleintrag",
+   "tests": [],
+   "spec_ref": "§02 Schritt 7",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-DPA-01",
+   "section": "Vertrag/Datenschutz",
+   "level": "Pflicht",
+   "step": "Vertrag und Auftragsbearbeitungsbedingungen ablegen (Titel, Fassung, Datum, Vertragspartei).",
+   "expected": "Unterzeichnet oder verbindlich akzeptiert; gilt für den geprüften Endpunkt.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§09 Vor Providerfreigabe dokumentieren",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-DPA-02",
+   "section": "Vertrag/Datenschutz",
+   "level": "Pflicht",
+   "step": "Liste der Unterauftragsbearbeiter ablegen (Stand, Fundstelle).",
+   "expected": "Liste vorhanden; Änderungsverfahren bekannt.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§09 Vor Providerfreigabe dokumentieren",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-DPA-03",
+   "section": "Vertrag/Datenschutz",
+   "level": "Pflicht",
+   "step": "Tatsächliche Verarbeitungs- und Supportregionen belegen.",
+   "expected": "Beleg aus Vertrag oder Konfiguration des Kontos, nicht aus dem Modellnamen; stimmt mit der Region der Route überein.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [
+    "T07"
+   ],
+   "spec_ref": "§09 Vor Providerfreigabe dokumentieren; T07 (unapproved region)",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-DPA-04",
+   "section": "Vertrag/Datenschutz",
+   "level": "Pflicht",
+   "step": "Aufbewahrung von Anfragen, Antworten und Missbrauchsprotokollen belegen (Dauer, Zweck, Zugriff).",
+   "expected": "Für die verwendete Konfiguration belegt. Eine Aussage ohne Aufbewahrung nur mit konfigurationsbezogenem Nachweis.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§09 Vor Providerfreigabe dokumentieren",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-DPA-05",
+   "section": "Vertrag/Datenschutz",
+   "level": "Pflicht",
+   "step": "Einstellungen zu Training und Rückmeldung belegen.",
+   "expected": "Keine Nutzung der Inhalte für Training; Rückmeldefunktionen aus oder nicht vorhanden.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§09 Vor Providerfreigabe dokumentieren; §09 TOM",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-DPA-06",
+   "section": "Vertrag/Datenschutz",
+   "level": "Pflicht",
+   "step": "Löschbarkeit belegen (Verfahren, Frist, Bestätigung).",
+   "expected": "Verfahren dokumentiert.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§09 Vor Providerfreigabe dokumentieren",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-DPA-07",
+   "section": "Vertrag/Datenschutz",
+   "level": "Pflicht",
+   "step": "Sicherheitsnachweise des Anbieters ablegen (Massnahmenbeschrieb, Prüfberichte soweit erhältlich).",
+   "expected": "Unterlagen vorhanden und vom Security Engineer gesichtet.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§09 Vor Providerfreigabe dokumentieren",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-DPA-08",
+   "section": "Vertrag/Datenschutz",
+   "level": "Pflicht",
+   "step": "Grundlage der Auslandbekanntgabe festhalten (Angemessenheit oder Garantien, ergänzende Massnahmen).",
+   "expected": "Festgehalten; rechtliche Prüfung erfolgt und referenziert.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§09 Vor Providerfreigabe dokumentieren; DSG Art. 16 ff.",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-DPA-09",
+   "section": "Vertrag/Datenschutz",
+   "level": "Pflicht",
+   "step": "Route vervollständigen: Alias, Vertragsstatus, dokumentierte Region, erlaubte Datenklassen, Limits.",
+   "expected": "Alle Felder gesetzt; erlaubte Klassen nicht weiter als im Vertrag und im Plattform-Minimum.",
+   "on_fail": "route_disabled",
+   "on_fail_text": "Route bleibt deaktiviert",
+   "tests": [],
+   "spec_ref": "§07 Model Routes",
+   "applies_to": "alle"
+  },
+  {
+   "id": "KC-DPA-10",
+   "section": "Vertrag/Datenschutz",
+   "level": "Information",
+   "step": "Eignung für Kundschaft mit Berufsgeheimnis gesondert beurteilen lassen.",
+   "expected": "Verweis auf die Beurteilung. Die Checkliste trifft dazu keine Aussage.",
+   "on_fail": "record_only",
+   "on_fail_text": "nur Protokolleintrag",
+   "tests": [],
+   "spec_ref": "§09 Rechtsrahmen (Sektorregeln)",
+   "applies_to": "alle"
+  }
+ ],
+ "capability_keys_ref": "docs/providers/eu-und-lokal/openai-kompatibler-adapter-spezifikation.md §2.1/§2.2"
+}

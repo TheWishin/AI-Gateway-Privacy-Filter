@@ -1,0 +1,315 @@
+{
+  "meta": {
+    "endpoint": "POST /v1/chat/completions",
+    "status": "Entwurf Feinkonzept",
+    "note": "Ausschliesslich synthetische Daten. Keine Antwort und kein Fehler enthält Rohwerte aus der Anfrage. Das Objekt privacy, das Objekt error.details und der Header X-Should-Retry sind Vorschläge des OpenAPI-Entwurfs (API-ABW-08, API-ABW-02, API-ABW-09) und noch nicht freigegeben. Der Wert von X-Policy-Version ist eine opake Kennung."
+  },
+  "examples": [
+    {
+      "id": "CC-RES-01",
+      "title": "Ohne Treffer",
+      "request_id": "CC-REQ-01",
+      "status": 200,
+      "headers": {
+        "X-Request-Id": "req_cc01example",
+        "X-Privacy-Decision": "allow",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "id": "req_cc01example",
+        "object": "chat.completion",
+        "created": 1797249600,
+        "model": "approved-general",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "1. Teilnehmende und Datum\n2. Beschlüsse\n3. Offene Aufgaben mit Zuständigkeit"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 17,
+          "completion_tokens": 21,
+          "total_tokens": 38
+        },
+        "privacy": {
+          "decision": "allow",
+          "input": {
+            "decision": "allow",
+            "category_counts": {}
+          },
+          "output": {
+            "decision": "allow",
+            "category_counts": {}
+          }
+        }
+      }
+    },
+    {
+      "id": "CC-RES-02",
+      "title": "Pseudonymisiert, Platzhalter bleiben in der Antwort",
+      "request_id": "CC-REQ-02",
+      "status": 200,
+      "headers": {
+        "X-Request-Id": "req_cc02example",
+        "X-Privacy-Decision": "pseudonymize",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "id": "req_cc02example",
+        "object": "chat.completion",
+        "created": 1797249660,
+        "model": "approved-general",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Guten Tag [PERSON_1]\n\nWir bestätigen Ihren Termin. Die Unterlagen senden wir an [EMAIL_1].\n\nFreundliche Grüsse"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 24,
+          "completion_tokens": 31,
+          "total_tokens": 55
+        },
+        "privacy": {
+          "decision": "pseudonymize",
+          "input": {
+            "decision": "pseudonymize",
+            "category_counts": {
+              "PERSON": 1,
+              "CONTACT": 1
+            }
+          },
+          "output": {
+            "decision": "allow",
+            "category_counts": {}
+          }
+        }
+      }
+    },
+    {
+      "id": "CC-RES-03",
+      "title": "Redigiert, stärkste Aktion im Header",
+      "request_id": "CC-REQ-03",
+      "status": 200,
+      "headers": {
+        "X-Request-Id": "req_cc03example",
+        "X-Privacy-Decision": "redact",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "id": "req_cc03example",
+        "object": "chat.completion",
+        "created": 1797249720,
+        "model": "approved-general",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Guten Tag [PERSON_1]\n\nUnsere Rechnung ist noch offen. Bitte überweisen Sie den Betrag auf das Konto [REDACTED].\n\nFreundliche Grüsse"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 33,
+          "completion_tokens": 34,
+          "total_tokens": 67
+        },
+        "privacy": {
+          "decision": "redact",
+          "input": {
+            "decision": "redact",
+            "category_counts": {
+              "PERSON": 1,
+              "FINANCIAL": 1
+            }
+          },
+          "output": {
+            "decision": "allow",
+            "category_counts": {}
+          }
+        }
+      }
+    },
+    {
+      "id": "CC-RES-04",
+      "title": "Mehrteiliger Verlauf, Anbieter liefert keine usage",
+      "request_id": "CC-REQ-04",
+      "status": 200,
+      "note": "usage fehlt, weil der Anbieter keine Zählung geliefert hat. Das Feld wird weggelassen, nicht mit null oder 0 gefüllt. Nummerierung und Zählung folgen der Empfehlung B aus OP-CC-01 (Annahme): Der mitgesendete Platzhalter [PERSON_1] bleibt unverändert und zählt nicht als Treffer; neue Treffer erhalten Nummern dahinter (der Name in der ersten Nachricht wird [PERSON_2], der Name in der dritten Nachricht [PERSON_3]). Daraus ergibt sich PERSON 2.",
+      "headers": {
+        "X-Request-Id": "req_cc04example",
+        "X-Privacy-Decision": "pseudonymize",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "id": "req_cc04example",
+        "object": "chat.completion",
+        "created": 1797249780,
+        "model": "approved-general",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Guten Tag [PERSON_2]\n\nWir laden Sie zum Jahresgespräch ein. [PERSON_3] führt das Gespräch. Bitte nennen Sie zwei Termine."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "privacy": {
+          "decision": "pseudonymize",
+          "input": {
+            "decision": "pseudonymize",
+            "category_counts": {
+              "PERSON": 2,
+              "CONTACT": 1
+            }
+          },
+          "output": {
+            "decision": "allow",
+            "category_counts": {}
+          }
+        }
+      }
+    },
+    {
+      "id": "CC-RES-05",
+      "title": "Eingabe gesperrt, kein Versand an den Anbieter",
+      "request_id": "CC-REQ-05",
+      "status": 403,
+      "headers": {
+        "X-Request-Id": "req_cc05example",
+        "X-Privacy-Decision": "block",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "error": {
+          "code": "POLICY_BLOCKED",
+          "message": "Anfrage gemäss Organisationsrichtlinie gesperrt.",
+          "request_id": "req_cc05example",
+          "details": {
+            "stage": "input",
+            "reason": "POLICY_RULE",
+            "category_counts": {
+              "CH_ID": 1
+            },
+            "provider_dispatched": false
+          }
+        }
+      }
+    },
+    {
+      "id": "CC-RES-06",
+      "title": "Modellantwort gesperrt nach Versand",
+      "request_id": "CC-REQ-06",
+      "status": 403,
+      "note": "Die Anfrage wurde bereits übermittelt. Eine Wiederholung kann eine zweite Übermittlung und eine doppelte Abrechnung auslösen.",
+      "headers": {
+        "X-Request-Id": "req_cc06example",
+        "X-Privacy-Decision": "block",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store",
+        "X-Should-Retry": "false"
+      },
+      "body": {
+        "error": {
+          "code": "POLICY_BLOCKED",
+          "message": "Antwort gemäss Organisationsrichtlinie gesperrt.",
+          "request_id": "req_cc06example",
+          "details": {
+            "stage": "output",
+            "reason": "POLICY_RULE",
+            "category_counts": {
+              "CH_ID": 1,
+              "FINANCIAL": 1
+            },
+            "provider_dispatched": true
+          }
+        }
+      }
+    },
+    {
+      "id": "CC-RES-07",
+      "title": "Schemafehler: Rolle nicht zulässig",
+      "request_id": "CC-REQ-07",
+      "status": 400,
+      "note": "Kein Entscheid, deshalb fehlen X-Privacy-Decision und X-Policy-Version. Der Wert der Rolle wird nicht zurückgegeben. Der Wert von reason ist eine Annahme (siehe Änderungsvorschlag ÄV-CC-02).",
+      "headers": {
+        "X-Request-Id": "req_cc07example",
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "error": {
+          "code": "INVALID_REQUEST",
+          "message": "Ungültige Anfrage.",
+          "request_id": "req_cc07example",
+          "details": {
+            "reason": "UNSUPPORTED_FEATURE",
+            "param": "/messages/0/role",
+            "provider_dispatched": false
+          }
+        }
+      }
+    },
+    {
+      "id": "CC-RES-08",
+      "title": "Ausgabe am Tokenlimit abgeschnitten",
+      "request_id": "CC-REQ-08",
+      "status": 200,
+      "note": "finish_reason length: Die Ausgabe hat max_tokens erreicht. Der Antworttext ist hier gekürzt dargestellt.",
+      "headers": {
+        "X-Request-Id": "req_cc08example",
+        "X-Privacy-Decision": "allow",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store"
+      },
+      "body": {
+        "id": "req_cc08example",
+        "object": "chat.completion",
+        "created": 1797249840,
+        "model": "approved-general",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Eine Offerte ist ein Angebot des Anbieters. Die Auftragsbestätigung hält fest, was vereinbart wurde ..."
+            },
+            "finish_reason": "length"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 19,
+          "completion_tokens": 2048,
+          "total_tokens": 2067
+        },
+        "privacy": {
+          "decision": "allow",
+          "input": {
+            "decision": "allow",
+            "category_counts": {}
+          },
+          "output": {
+            "decision": "allow",
+            "category_counts": {}
+          }
+        }
+      }
+    }
+  ]
+}
