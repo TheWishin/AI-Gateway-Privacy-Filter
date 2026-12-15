@@ -1,0 +1,215 @@
+"""Generate packages/contracts/openapi/gateway-d1.yaml from gateway-v1.yaml (ticket D1-02).
+
+Run: uv run --with pyyaml python scripts/gen_openapi_d1.py
+The excerpt is a subset of gateway-v1.yaml except the parts marked ``x-d1-proposal``.
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+from typing import Any
+
+import yaml  # type: ignore[import-untyped]
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "packages/contracts/openapi/gateway-v1.yaml"
+TARGET = ROOT / "packages/contracts/openapi/gateway-d1.yaml"
+
+D1_OPERATIONS: dict[str, list[str]] = {
+    "/v1/chat/completions": ["post"],
+    "/v1/models": ["get"],
+    "/api/v1/privacy/preview": ["post"],
+    "/api/v1/me": ["get"],
+    "/api/v1/policies": ["get", "post"],
+    "/api/v1/policies/{policy_id}": ["get"],
+    "/api/v1/policies/{policy_id}/activate": ["post"],
+    "/api/v1/audit/events": ["get"],
+    "/api/v1/usage": ["get"],
+    "/api/v1/service-accounts": ["get"],
+    "/api/v1/service-accounts/{service_account_id}/keys": ["get", "post"],
+    "/api/v1/keys/{key_id}": ["delete"],
+    "/api/v1/provider-configs": ["get", "post"],
+    "/health/live": ["get"],
+    "/health/ready": ["get"],
+}
+TEN_CODES = [
+    "INVALID_REQUEST",
+    "UNAUTHENTICATED",
+    "FORBIDDEN",
+    "POLICY_BLOCKED",
+    "NOT_FOUND",
+    "PAYLOAD_TOO_LARGE",
+    "RATE_LIMITED",
+    "PROVIDER_ERROR",
+    "PRIVACY_UNAVAILABLE",
+    "PROVIDER_TIMEOUT",
+]
+MODEL_ID = "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+
+
+def _auth_paths() -> dict[str, Any]:
+    login = {
+        "operationId": "login",
+        "summary": "Demo administrator login (D1 proposal, ADR-010)",
+        "x-d1-proposal": "ADR-010",
+        "security": [],
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {"schema": {"$ref": "#/components/schemas/LoginRequest"}}
+            },
+        },
+        "responses": {
+            "200": {
+                "description": "Session created. Sets the HttpOnly session cookie.",
+                "content": {
+                    "application/json": {"schema": {"$ref": "#/components/schemas/LoginResponse"}}
+                },
+            },
+            "400": {"$ref": "#/components/responses/InvalidRequest"},
+            "401": {"$ref": "#/components/responses/Unauthenticated"},
+            "429": {"$ref": "#/components/responses/RateLimited"},
+        },
+    }
+    logout = {
+        "operationId": "logout",
+        "summary": "End the demo session (D1 proposal, ADR-010)",
+        "x-d1-proposal": "ADR-010",
+        "security": [{"sessionCookie": [], "csrfToken": []}],
+        "responses": {
+            "204": {"description": "Session ended, cookie cleared."},
+            "401": {"$ref": "#/components/responses/Unauthenticated"},
+            "403": {"$ref": "#/components/responses/Forbidden"},
+        },
+    }
+    return {"/api/v1/auth/login": {"post": login}, "/api/v1/auth/logout": {"post": logout}}
+
+
+def _collect(node: Any, components: dict[str, Any], needed: set[tuple[str, str]]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "$ref" and isinstance(value, str) and value.startswith("#/components/"):
+                _, _, kind, name = value.split("/", 3)
+                if (kind, name) not in needed and name in components.get(kind, {}):
+                    needed.add((kind, name))
+                    _collect(components[kind][name], components, needed)
+            else:
+                _collect(value, components, needed)
+    elif isinstance(node, list):
+        for item in node:
+            _collect(item, components, needed)
+
+
+def _patch_schemas(schemas: dict[str, Any]) -> None:
+    schemas["ErrorCode"]["enum"] = TEN_CODES
+    schemas["LoginRequest"] = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["password"],
+        "x-d1-proposal": "ADR-010",
+        "properties": {
+            "password": {"type": "string", "minLength": 1, "maxLength": 256, "writeOnly": True}
+        },
+    }
+    schemas["LoginResponse"] = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["csrf_token"],
+        "x-d1-proposal": "ADR-010",
+        "properties": {"csrf_token": {"type": "string", "minLength": 32, "maxLength": 128}},
+    }
+    schemas["Me"]["properties"]["csrf_token"] = {
+        "type": "string",
+        "x-d1-proposal": "ADR-010",
+        "description": "CSRF token of the current session; absent for API keys.",
+    }
+    entities = schemas["PolicyEntity"]["enum"]
+    if "IP_ADDRESS" not in entities:
+        entities.insert(entities.index("PERSON"), "IP_ADDRESS")
+    definition = schemas["PolicyDefinition"]
+    definition["properties"]["schema_version"] = {
+        "type": "integer",
+        "const": 2,
+        "x-d1-proposal": "AEV-02",
+    }
+    definition["properties"]["custom_terms"] = {
+        "type": "array",
+        "maxItems": 50,
+        "x-d1-proposal": "AEV-02",
+        "description": "Confidential tenant terms (class CONFIDENTIAL). Never in audit or errors.",
+        "items": {"type": "string", "minLength": 2, "maxLength": 64},
+    }
+    definition["properties"]["unknown_content"] = {"type": "string", "const": "block"}
+    if "custom_terms" not in definition["required"]:
+        definition["required"].insert(definition["required"].index("uncertain"), "custom_terms")
+    config = schemas["ProviderConfig"]["properties"]
+    config["model"] = {"type": ["string", "null"], "x-d1-proposal": "D1", "pattern": MODEL_ID}
+    config["model_alias"] = {
+        "type": ["string", "null"],
+        "x-d1-proposal": "D1",
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+    }
+    create = schemas["ProviderConfigCreateRequest"]["properties"]
+    create["model"] = {"type": "string", "x-d1-proposal": "D1", "pattern": MODEL_ID}
+    create["enabled"] = {"type": "boolean", "default": True, "x-d1-proposal": "D1"}
+    create["name"] = {"type": "string", "enum": ["demo", "openai", "anthropic", "gemini"]}
+    schemas["PrivacyPreviewResponse"]["properties"]["detector"] = {
+        "type": "string",
+        "x-d1-proposal": "D1",
+        "description": "Detector that ran, e.g. heuristic or ollama:<model>.",
+    }
+    schemas["AdapterType"]["enum"] = [
+        "openai_compatible_external",
+        "anthropic",
+        "google_gemini",
+        "demo_offline",
+    ]
+
+
+def main() -> None:
+    source = yaml.safe_load(SOURCE.read_text(encoding="utf-8"))
+    info = copy.deepcopy(source["info"])
+    info["title"] = "Gateway AI API (Demo D1 excerpt)"
+    info["version"] = "0.1.0-d1"
+    info["description"] = (
+        "Excerpt of gateway-v1.yaml for demo release D1 (docs/backlog/release-d1-demo.md, "
+        "ticket D1-02). Subset of gateway-v1.yaml except the parts marked x-d1-proposal: "
+        "login and logout routes and csrf_token on Me (ADR-010), policy definition "
+        "schema_version 2 with IP_ADDRESS and custom_terms (AEV-02), model and model_alias on "
+        "provider configs, detector on the preview response. Error codes are reduced to the "
+        "ten codes of Master v0.2 section 06."
+    )
+    out: dict[str, Any] = {
+        "openapi": source["openapi"],
+        "info": info,
+        "servers": source.get("servers", []),
+        "tags": source.get("tags", []),
+        "security": source.get("security", []),
+        "paths": {},
+        "components": {},
+    }
+    for path, methods in D1_OPERATIONS.items():
+        item = source["paths"][path]
+        out["paths"][path] = {
+            k: copy.deepcopy(v) for k, v in item.items() if k in methods or k == "parameters"
+        }
+    out["paths"].update(_auth_paths())
+    needed: set[tuple[str, str]] = set()
+    _collect(out["paths"], source["components"], needed)
+    for kind, name in sorted(needed):
+        out["components"].setdefault(kind, {})[name] = copy.deepcopy(
+            source["components"][kind][name]
+        )
+    out["components"]["securitySchemes"] = copy.deepcopy(source["components"]["securitySchemes"])
+    _patch_schemas(out["components"]["schemas"])
+    header = (
+        "# Generated from gateway-v1.yaml by scripts/gen_openapi_d1.py (ticket D1-02).\n"
+        "# Edit the generator, not this file.\n"
+    )
+    body = yaml.safe_dump(out, sort_keys=False, allow_unicode=True, width=110)
+    TARGET.write_text(header + body, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

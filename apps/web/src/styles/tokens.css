@@ -1,0 +1,164 @@
+/*
+ * Gateway AI design tokens for the web interface (Demo D1).
+ *
+ * Source: docs/ux/designsystem/tokens.css, taken over with unchanged values
+ * (docs/ux/designsystem/tokens-und-kontrastnachweis.md, section 9). Load this
+ * file first, before base.css. Contrast evidence for every approved pairing:
+ * tokens-und-kontrastnachweis.md, section 5. A new color token needs a contrast
+ * proof and an entry there first; color literals outside this file are a lint
+ * finding.
+ *
+ * Naming: --gw-<group>-<role>[-<variant>]
+ *   groups: color, font, text, leading, weight, space, radius, size, border, focus, motion
+ *   Colors are named by role (page, surface, brand), never by hue.
+ *
+ * Themes:
+ *   1. Light is the default.
+ *   2. Dark follows prefers-color-scheme unless data-theme="light" is set on :root.
+ *   3. data-theme="light" | "dark" on :root (or on any container) forces a theme.
+ *   The dark values appear twice (media query and attribute). contrast_check.py
+ *   fails if the two copies differ.
+ *
+ * Usage rules from the contrast evidence (short form):
+ *   - On header only on-header text and focus-on-header rings (U1, U3).
+ *   - line is decoration only; boundaries use field-border or brand (U2).
+ *   - on-brand only on brand, on-danger only on danger (U4).
+ *   - The focus ring always sits 3px outside the element (U5).
+ *   - accent-soft is never the only signal of a state (U8).
+ *
+ * No @import, no @font-face, no external resources. System font stack only.
+ */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Colors: 12 charter roles */
+  --gw-color-page: #F6F5F0;
+  --gw-color-surface: #FFFFFF;
+  --gw-color-text: #101915;
+  --gw-color-text-muted: #4A554F;
+  --gw-color-brand: #1F4633;
+  --gw-color-on-brand: #FFFFFF;
+  --gw-color-header: #12271D;
+  --gw-color-accent-soft: #DCE9DF;
+  --gw-color-line: #D8DFD9;
+  --gw-color-field-border: #767F7A;
+  --gw-color-danger: #B3271E;
+  --gw-color-focus: #B3271E;
+
+  /* Colors: 3 companion roles from the LeLu design principles */
+  --gw-color-on-header: #E8F1EC;
+  --gw-color-on-danger: #FFFFFF;
+  --gw-color-focus-on-header: #B4F5DC;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --gw-color-page: #0D1411;
+    --gw-color-surface: #151F1A;
+    --gw-color-text: #E8F1EC;
+    --gw-color-text-muted: #A5B5AD;
+    --gw-color-brand: #7ECBA8;
+    --gw-color-on-brand: #0D1411;
+    --gw-color-header: #0A120F;
+    --gw-color-accent-soft: #223B2D;
+    --gw-color-line: #34473B;
+    --gw-color-field-border: #8D9E94;
+    --gw-color-danger: #F08A7C;
+    --gw-color-focus: #B4F5DC;
+
+    --gw-color-on-header: #E8F1EC;
+    --gw-color-on-danger: #0D1411;
+    --gw-color-focus-on-header: #B4F5DC;
+  }
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --gw-color-page: #0D1411;
+  --gw-color-surface: #151F1A;
+  --gw-color-text: #E8F1EC;
+  --gw-color-text-muted: #A5B5AD;
+  --gw-color-brand: #7ECBA8;
+  --gw-color-on-brand: #0D1411;
+  --gw-color-header: #0A120F;
+  --gw-color-accent-soft: #223B2D;
+  --gw-color-line: #34473B;
+  --gw-color-field-border: #8D9E94;
+  --gw-color-danger: #F08A7C;
+  --gw-color-focus: #B4F5DC;
+
+  --gw-color-on-header: #E8F1EC;
+  --gw-color-on-danger: #0D1411;
+  --gw-color-focus-on-header: #B4F5DC;
+}
+
+:root {
+  /* Typography: system font only */
+  --gw-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --gw-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  --gw-text-sm: 0.875rem;    /* 14px: labels, hints, table meta */
+  --gw-text-base: 1rem;      /* 16px: controls, UI text */
+  --gw-text-read: 1.0625rem; /* 17px: long reading text */
+  --gw-text-lead: 1.25rem;   /* 20px: intro */
+  --gw-text-h3: 1.5rem;      /* 24px */
+  --gw-text-h2: 2rem;        /* 32px */
+  --gw-text-h1: 3rem;        /* 48px */
+
+  --gw-leading-tight: 1.2;   /* headings */
+  --gw-leading-ui: 1.5;      /* controls, labels */
+  --gw-leading-read: 1.7;    /* reading text */
+
+  --gw-weight-regular: 400;
+  --gw-weight-medium: 600;   /* subheadings, labels */
+  --gw-weight-bold: 700;     /* headings */
+
+  /* Spacing: 4px grid */
+  --gw-space-1: 4px;
+  --gw-space-2: 8px;
+  --gw-space-3: 12px;
+  --gw-space-4: 16px;
+  --gw-space-5: 20px;
+  --gw-space-6: 24px;
+  --gw-space-8: 32px;
+  --gw-space-12: 48px;
+  --gw-space-16: 64px;
+  --gw-space-24: 96px;
+
+  /* Radii */
+  --gw-radius-control: 10px;
+  --gw-radius-card: 20px;
+
+  /* Sizes */
+  --gw-size-control-min: 48px;         /* buttons, fields */
+  --gw-size-control-compact-min: 44px; /* small admin actions, footer targets */
+  --gw-size-container-max: 1200px;
+  --gw-size-measure: 70ch;             /* max line length for reading text */
+
+  /* Borders */
+  --gw-border-hairline: 1px; /* decorative lines (line) */
+  --gw-border-control: 2px;  /* field and outline-button borders (field-border, brand) */
+
+  /* Focus ring: solid, 3px wide, 3px offset */
+  --gw-focus-width: 3px;
+  --gw-focus-offset: 3px;
+
+  /* Motion: 120 to 200 ms */
+  --gw-motion-fast: 120ms;  /* color and border changes */
+  --gw-motion-base: 160ms;  /* state changes */
+  --gw-motion-slow: 200ms;  /* panels sliding in, upper limit */
+  --gw-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --gw-motion-fast: 0.01ms;
+    --gw-motion-base: 0.01ms;
+    --gw-motion-slow: 0.01ms;
+  }
+}

@@ -1,0 +1,1257 @@
+/*
+ * Gateway AI web interface: base styles for Demo D1.
+ *
+ * Load after tokens.css. This file uses tokens only: no color literals,
+ * no @import, no @font-face, no external resources.
+ *
+ * Sources: charter section 12 (house style), docs/ux/designsystem/
+ * (tokens-und-kontrastnachweis.md, komponente-schaltflaechen-und-links.md,
+ * komponente-formularfelder-und-auswahl.md, komponente-text-vergleich.md).
+ *
+ * Layout: header on top. Below 1024px the navigation sits under the header,
+ * from 1024px it is a sidebar on the left. Review widths: 390, 768, 1280
+ * (reflow down to 320 without horizontal page scrolling; tables may scroll).
+ *
+ * Hover without new colors: the hover tokens proposed in the button component
+ * (brand-hover, danger-hover) are not decided yet. Filled buttons therefore
+ * show an underline on hover, outlined buttons the accent-soft fill.
+ *
+ * Markup expectations (summary):
+ *   .app > .skip-link, header.app-header, .demo-banner, nav.app-nav, main.app-main
+ *   Buttons: .btn plus .btn--primary | .btn--secondary | .btn--quiet | .btn--danger
+ *   Busy or unavailable buttons use aria-busy / aria-disabled, not the disabled attribute.
+ *   Fields: .field > label, .field__hint, input|select|textarea, .field__error
+ *   Decision badges: .badge--block | --redact | --pseudonymize | --allow, always with a word.
+ */
+
+/* ---------------------------------------------------------------------------
+ * 1. Document
+ * ------------------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--gw-color-page);
+  color: var(--gw-color-text);
+  font-family: var(--gw-font-sans);
+  font-size: var(--gw-text-base);
+  font-weight: var(--gw-weight-regular);
+  line-height: var(--gw-leading-ui);
+  overflow-wrap: break-word;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0 0 var(--gw-space-3);
+  font-weight: var(--gw-weight-bold);
+  line-height: var(--gw-leading-tight);
+}
+
+/* Page titles stay moderate in an admin interface; 48px (--gw-text-h1) is not used here. */
+h1 { font-size: var(--gw-text-h3); }
+h2 { font-size: var(--gw-text-lead); }
+h3 { font-size: var(--gw-text-base); }
+h4 { font-size: var(--gw-text-sm); }
+
+p,
+ul,
+ol,
+dl {
+  margin: 0 0 var(--gw-space-4);
+}
+
+p,
+li {
+  max-width: var(--gw-size-measure);
+}
+
+small {
+  font-size: var(--gw-text-sm);
+}
+
+strong,
+b {
+  font-weight: var(--gw-weight-bold);
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--gw-font-mono);
+  font-size: 0.95em;
+}
+
+pre {
+  margin: 0 0 var(--gw-space-4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+hr {
+  margin: var(--gw-space-6) 0;
+  border: 0;
+  border-top: var(--gw-border-hairline) solid var(--gw-color-line);
+}
+
+.lead {
+  font-size: var(--gw-text-read);
+  line-height: var(--gw-leading-read);
+}
+
+.muted {
+  color: var(--gw-color-text-muted);
+}
+
+.mono {
+  font-family: var(--gw-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visually hidden, still read by screen readers. */
+.vh {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Inline SVG icons: functional only, currentColor, aria-hidden in markup. */
+.icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* ---------------------------------------------------------------------------
+ * 2. Links and focus
+ * ------------------------------------------------------------------------- */
+
+/* Links are always underlined: brand against text reaches only 1.69:1. */
+a {
+  color: var(--gw-color-brand);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* Focus ring: solid 3px, 3px outside the element (rule U5, offset never 0). */
+:focus-visible {
+  outline: var(--gw-focus-width) solid var(--gw-color-focus);
+  outline-offset: var(--gw-focus-offset);
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.skip-link {
+  position: absolute;
+  top: calc(-1 * var(--gw-space-24));
+  left: var(--gw-space-4);
+  z-index: 100;
+  padding: var(--gw-space-3) var(--gw-space-4);
+  background: var(--gw-color-surface);
+  color: var(--gw-color-brand);
+  border: var(--gw-border-control) solid var(--gw-color-brand);
+  border-radius: var(--gw-radius-control);
+  font-weight: var(--gw-weight-medium);
+}
+
+.skip-link:focus {
+  top: var(--gw-space-3);
+}
+
+/* The skip link sits over the header, so the ring borders the header surface. */
+.skip-link:focus-visible {
+  outline-color: var(--gw-color-focus-on-header);
+}
+
+/* ---------------------------------------------------------------------------
+ * 3. Application layout
+ * ------------------------------------------------------------------------- */
+
+.app {
+  display: grid;
+  min-height: 100vh;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto 1fr auto;
+  grid-template-areas:
+    "header"
+    "demo"
+    "nav"
+    "main"
+    "footer";
+}
+
+.app-header { grid-area: header; }
+.demo-banner { grid-area: demo; }
+.app-nav { grid-area: nav; }
+.app-main { grid-area: main; min-width: 0; }
+.app-footer { grid-area: footer; }
+
+/* Header: only on-header text and the focus-on-header ring (U1, U3). */
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gw-space-2) var(--gw-space-4);
+  padding: var(--gw-space-2) var(--gw-space-4);
+  background: var(--gw-color-header);
+  color: var(--gw-color-on-header);
+}
+
+.app-header :focus-visible {
+  outline-color: var(--gw-color-focus-on-header);
+}
+
+.app-header a {
+  color: var(--gw-color-on-header);
+}
+
+.app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gw-space-3);
+  min-height: var(--gw-size-control-min);
+  margin: 0;
+  color: var(--gw-color-on-header);
+  font-size: var(--gw-text-lead);
+  font-weight: var(--gw-weight-bold);
+  line-height: var(--gw-leading-tight);
+  text-decoration: none;
+}
+
+.app-header__end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gw-space-2) var(--gw-space-3);
+  margin-inline-start: auto;
+}
+
+.app-header__user {
+  font-size: var(--gw-text-sm);
+}
+
+/* Word mark "Demo": a framed word in the current text color (header or banner). */
+.demo-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 var(--gw-space-2);
+  border: var(--gw-border-control) solid currentColor;
+  border-radius: var(--gw-radius-control);
+  font-size: var(--gw-text-sm);
+  font-weight: var(--gw-weight-bold);
+  line-height: var(--gw-leading-ui);
+  white-space: nowrap;
+}
+
+/* Demo notice under the header on every view (backlog D1, section 7). */
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gw-space-2) var(--gw-space-3);
+  padding: var(--gw-space-3) var(--gw-space-4);
+  background: var(--gw-color-accent-soft);
+  color: var(--gw-color-text);
+  border-bottom: var(--gw-border-hairline) solid var(--gw-color-line);
+}
+
+.demo-banner p {
+  margin: 0;
+}
+
+.demo-banner .demo-label {
+  border-color: var(--gw-color-brand);
+}
+
+/* Navigation: horizontal and wrapping below 1024px, sidebar from 1024px. */
+.app-nav {
+  padding: var(--gw-space-2) var(--gw-space-4);
+  background: var(--gw-color-surface);
+  border-bottom: var(--gw-border-hairline) solid var(--gw-color-line);
+}
+
+.app-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gw-space-1) var(--gw-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-nav li {
+  max-width: none;
+}
+
+.app-nav a {
+  display: flex;
+  align-items: center;
+  gap: var(--gw-space-2);
+  min-height: var(--gw-size-control-min);
+  padding: var(--gw-space-2) var(--gw-space-3);
+  color: var(--gw-color-text);
+  border: var(--gw-border-control) solid transparent;
+  border-radius: var(--gw-radius-control);
+  font-weight: var(--gw-weight-medium);
+  text-decoration: none;
+  transition:
+    background-color var(--gw-motion-fast) var(--gw-motion-ease),
+    border-color var(--gw-motion-fast) var(--gw-motion-ease);
+}
+
+.app-nav a:hover {
+  background: var(--gw-color-accent-soft);
+  text-decoration: underline;
+}
+
+/* Current page: fill plus brand border, never the fill alone (U8). */
+.app-nav a[aria-current="page"] {
+  background: var(--gw-color-accent-soft);
+  border-color: var(--gw-color-brand);
+}
+
+.app-main {
+  padding: var(--gw-space-6) var(--gw-space-4) var(--gw-space-12);
+}
+
+.app-footer {
+  padding: var(--gw-space-4);
+  color: var(--gw-color-text-muted);
+  font-size: var(--gw-text-sm);
+  border-top: var(--gw-border-hairline) solid var(--gw-color-line);
+}
+
+/* Page container and page head inside main. */
+.page {
+  width: 100%;
+  max-width: var(--gw-size-container-max);
+  margin-inline: auto;
+}
+
+.page-header {
+  margin-bottom: var(--gw-space-6);
+}
+
+.page-header > :last-child {
+  margin-bottom: 0;
+}
+
+.section {
+  margin-bottom: var(--gw-space-8);
+}
+
+/* Simple layout helpers. */
+.stack > * {
+  margin-block: 0;
+}
+
+.stack > * + * {
+  margin-block-start: var(--gw-space-4);
+}
+
+.cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gw-space-3);
+}
+
+.grid {
+  display: grid;
+  gap: var(--gw-space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}
+
+/* Two columns from 768px, for example "Ihr Text" next to "Das geht an den Anbieter". */
+.split {
+  display: grid;
+  gap: var(--gw-space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------------------------------------------------------------------------
+ * 4. Surfaces: cards, banners, dialogs, empty states
+ * ------------------------------------------------------------------------- */
+
+/* The fill alone does not mark a card (surface vs page 1.09:1, U7); title and spacing do. */
+.card {
+  min-width: 0;
+  padding: var(--gw-space-4);
+  background: var(--gw-color-surface);
+  border: var(--gw-border-hairline) solid var(--gw-color-line);
+  border-radius: var(--gw-radius-card);
+}
+
+.card > :last-child {
+  margin-bottom: 0;
+}
+
+/* Banner: notice inside the content area, never in the header (U3). */
+.banner {
+  display: grid;
+  gap: var(--gw-space-2);
+  margin: 0 0 var(--gw-space-6);
+  padding: var(--gw-space-4);
+  background: var(--gw-color-surface);
+  color: var(--gw-color-text);
+  border: var(--gw-border-control) solid var(--gw-color-field-border);
+  border-inline-start-width: 8px;
+  border-radius: var(--gw-radius-control);
+}
+
+.banner > * {
+  margin: 0;
+}
+
+.banner__title {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gw-space-2);
+  font-size: var(--gw-text-base);
+  font-weight: var(--gw-weight-bold);
+  line-height: var(--gw-leading-ui);
+}
+
+.banner--info,
+.banner--success {
+  border-color: var(--gw-color-brand);
+}
+
+.banner--danger {
+  border-color: var(--gw-color-danger);
+}
+
+.banner--danger .banner__title .icon {
+  color: var(--gw-color-danger);
+}
+
+.banner--demo {
+  background: var(--gw-color-accent-soft);
+  border-color: var(--gw-color-brand);
+}
+
+/* Error summary above a form (component rule F-23). */
+.error-summary {
+  max-width: var(--gw-size-measure);
+  margin: 0 0 var(--gw-space-6);
+  padding: var(--gw-space-4);
+  background: var(--gw-color-surface);
+  color: var(--gw-color-text);
+  border: var(--gw-border-control) solid var(--gw-color-danger);
+  border-inline-start-width: 8px;
+  border-radius: var(--gw-radius-control);
+}
+
+.error-summary ul {
+  margin: 0;
+  padding-inline-start: var(--gw-space-6);
+}
+
+.error-summary a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--gw-size-control-compact-min);
+  color: var(--gw-color-text);
+  font-weight: var(--gw-weight-medium);
+  text-decoration-thickness: 2px;
+}
+
+.empty-state {
+  display: grid;
+  gap: var(--gw-space-3);
+  justify-items: start;
+  padding: var(--gw-space-6) var(--gw-space-4);
+  background: var(--gw-color-surface);
+  border: var(--gw-border-hairline) solid var(--gw-color-line);
+  border-radius: var(--gw-radius-card);
+}
+
+.empty-state > * {
+  margin: 0;
+}
+
+/* Status line for role="status" regions (checking, processing, saved). */
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gw-space-2) var(--gw-space-3);
+  min-height: var(--gw-size-control-compact-min);
+  margin: 0 0 var(--gw-space-4);
+}
+
+/* Modal dialogs: border in field-border because the fill alone is not enough (U7). */
+dialog {
+  width: min(100% - 2 * var(--gw-space-4), 36rem);
+  max-height: calc(100vh - 2 * var(--gw-space-8));
+  padding: var(--gw-space-6);
+  background: var(--gw-color-surface);
+  color: var(--gw-color-text);
+  border: var(--gw-border-control) solid var(--gw-color-field-border);
+  border-radius: var(--gw-radius-card);
+  overflow: auto;
+}
+
+dialog::backdrop {
+  background: var(--gw-color-header);
+  opacity: 0.7;
+}
+
+/* Spinner: functional progress symbol, always next to a text (button rule 6). */
+.spinner {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  animation: gw-spin 1000ms linear infinite;
+}
+
+@keyframes gw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 5. Buttons
+ * ------------------------------------------------------------------------- */
+
+/* Base and secondary look: outlined in brand, accent-soft on hover. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gw-space-2);
+  min-width: var(--gw-size-control-min);
+  min-height: var(--gw-size-control-min);
+  margin: 0;
+  padding: var(--gw-space-2) var(--gw-space-5);
+  background: transparent;
+  color: var(--gw-color-brand);
+  border: var(--gw-border-control) solid var(--gw-color-brand);
+  border-radius: var(--gw-radius-control);
+  font: inherit;
+  font-size: var(--gw-text-base);
+  font-weight: var(--gw-weight-medium);
+  line-height: var(--gw-leading-ui);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--gw-motion-fast) var(--gw-motion-ease),
+    border-color var(--gw-motion-fast) var(--gw-motion-ease),
+    color var(--gw-motion-fast) var(--gw-motion-ease);
+}
+
+.btn:hover,
+.btn--secondary:hover {
+  background: var(--gw-color-accent-soft);
+}
+
+.btn:active,
+.btn--secondary:active {
+  background: var(--gw-color-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--gw-color-brand);
+}
+
+/* Primary: the one main action of a view. */
+.btn--primary {
+  background: var(--gw-color-brand);
+  color: var(--gw-color-on-brand);
+  border-color: var(--gw-color-brand);
+}
+
+.btn--primary:hover {
+  background: var(--gw-color-brand);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+.btn--primary:active {
+  background: var(--gw-color-brand);
+  box-shadow: inset 0 0 0 2px var(--gw-color-on-brand);
+}
+
+/* Quiet: cancel, close, rare actions. The transparent border shows in forced colors. */
+.btn--quiet {
+  border-color: transparent;
+}
+
+.btn--quiet:active {
+  box-shadow: inset 0 0 0 2px var(--gw-color-brand);
+}
+
+/* Danger: confirmation of an irreversible action, only inside a confirmation dialog. */
+.btn--danger {
+  background: var(--gw-color-danger);
+  color: var(--gw-color-on-danger);
+  border-color: var(--gw-color-danger);
+}
+
+.btn--danger:hover {
+  background: var(--gw-color-danger);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+.btn--danger:active {
+  background: var(--gw-color-danger);
+  box-shadow: inset 0 0 0 2px var(--gw-color-on-danger);
+}
+
+/* Unavailable: dashed border, no fill, muted text, plus a visible reason in markup. */
+.btn[aria-disabled="true"],
+.btn:disabled {
+  background: transparent;
+  color: var(--gw-color-text-muted);
+  border-color: var(--gw-color-field-border);
+  border-style: dashed;
+  box-shadow: none;
+  text-decoration: none;
+  cursor: not-allowed;
+}
+
+/* Busy: keeps its look and focus; the label changes to the loading text. */
+.btn[aria-busy="true"] {
+  cursor: progress;
+}
+
+.btn--icon {
+  width: var(--gw-size-control-min);
+  padding: 0;
+}
+
+.btn--block {
+  width: 100%;
+}
+
+/* Quiet button on the header surface, for example "Abmelden". */
+.btn--on-header,
+.btn--on-header:hover,
+.btn--on-header:active {
+  background: transparent;
+  color: var(--gw-color-on-header);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.btn--on-header:hover {
+  border-color: var(--gw-color-on-header);
+}
+
+/* Action bar: main action first, then the others; DOM order equals visual order. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gw-space-3);
+  margin: var(--gw-space-4) 0 0;
+}
+
+/* ---------------------------------------------------------------------------
+ * 6. Form fields
+ * ------------------------------------------------------------------------- */
+
+form {
+  margin: 0;
+}
+
+/* Order: label, hint, control, error (component rule section 3). */
+.field {
+  display: grid;
+  gap: var(--gw-space-1);
+  min-width: 0;
+  max-width: 40rem;
+  margin: 0 0 var(--gw-space-6);
+}
+
+.field:last-child {
+  margin-bottom: 0;
+}
+
+label,
+.label {
+  font-weight: var(--gw-weight-medium);
+}
+
+.req {
+  color: var(--gw-color-text-muted);
+  font-weight: var(--gw-weight-regular);
+}
+
+.field__hint {
+  max-width: var(--gw-size-measure);
+  margin: 0;
+  color: var(--gw-color-text-muted);
+  font-size: var(--gw-text-sm);
+  font-weight: var(--gw-weight-regular);
+}
+
+/* Error text: symbol plus words in danger, 14px, weight 600 (rule F-13). */
+.field__error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gw-space-2);
+  max-width: var(--gw-size-measure);
+  margin: 0;
+  color: var(--gw-color-danger);
+  font-size: var(--gw-text-sm);
+  font-weight: var(--gw-weight-medium);
+}
+
+input:not([type]),
+input[type="text"],
+input[type="password"],
+input[type="email"],
+input[type="search"],
+input[type="number"],
+input[type="url"],
+input[type="tel"],
+input[type="date"],
+select,
+textarea {
+  display: block;
+  width: 100%;
+  min-height: var(--gw-size-control-min);
+  margin: 0;
+  padding: var(--gw-space-2) var(--gw-space-3);
+  background: var(--gw-color-surface);
+  color: var(--gw-color-text);
+  border: var(--gw-border-control) solid var(--gw-color-field-border);
+  border-radius: var(--gw-radius-control);
+  font: inherit;
+  font-size: var(--gw-text-base);
+  line-height: var(--gw-leading-ui);
+  transition: border-color var(--gw-motion-fast) var(--gw-motion-ease);
+}
+
+input:not([type]):hover,
+input[type="text"]:hover,
+input[type="password"]:hover,
+input[type="email"]:hover,
+input[type="search"]:hover,
+input[type="number"]:hover,
+input[type="url"]:hover,
+input[type="tel"]:hover,
+input[type="date"]:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--gw-color-text);
+}
+
+/* Error and disabled states keep their border on hover (selectors match the hover specificity). */
+:is(input, select, textarea)[aria-invalid="true"],
+:is(input, select, textarea)[aria-invalid="true"]:hover {
+  border-color: var(--gw-color-danger);
+}
+
+:is(input, select, textarea):disabled,
+:is(input, select, textarea):disabled:hover {
+  background: var(--gw-color-page);
+  color: var(--gw-color-text-muted);
+  border-color: var(--gw-color-field-border);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+/* Read-only, for example the message field while a request runs. */
+:is(input, textarea)[readonly] {
+  background: var(--gw-color-accent-soft);
+  border-color: var(--gw-color-field-border);
+}
+
+textarea {
+  min-height: 9rem;
+  resize: vertical;
+}
+
+/* Long values such as a one-time API key: monospace, wraps, never scrolls sideways. */
+.input--mono {
+  font-family: var(--gw-font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* Select with own arrow drawn from borders (no image): wrap the select in .select. */
+.select {
+  position: relative;
+  max-width: 40rem;
+}
+
+.select > select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: var(--gw-space-12);
+  cursor: pointer;
+}
+
+.select::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: var(--gw-space-5);
+  width: 10px;
+  height: 10px;
+  margin-top: -7px;
+  border-right: var(--gw-border-control) solid var(--gw-color-text);
+  border-bottom: var(--gw-border-control) solid var(--gw-color-text);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0 0 var(--gw-space-6);
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  margin-bottom: var(--gw-space-1);
+  padding: 0;
+  font-weight: var(--gw-weight-medium);
+}
+
+/* Checkbox and radio: native controls, whole row is the label, at least 48px high. */
+input[type="checkbox"],
+input[type="radio"] {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--gw-color-brand);
+  cursor: pointer;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--gw-space-3);
+  min-height: var(--gw-size-control-min);
+  font-weight: var(--gw-weight-regular);
+  cursor: pointer;
+}
+
+.choice:has(input:disabled) {
+  color: var(--gw-color-text-muted);
+  cursor: not-allowed;
+}
+
+/* Read-only setting shown as text, for example a platform minimum rule. */
+.readonly-value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gw-space-2);
+  min-height: var(--gw-size-control-min);
+  font-weight: var(--gw-weight-medium);
+}
+
+/* ---------------------------------------------------------------------------
+ * 7. Tables
+ * ------------------------------------------------------------------------- */
+
+/* Tables may scroll sideways on narrow screens. Give the wrapper tabindex="0",
+ * role="region" and an aria-label in markup. The inner padding keeps focus
+ * rings visible inside the scroll area. */
+.table-wrap {
+  margin: 0 calc(-1 * var(--gw-space-2)) var(--gw-space-6);
+  padding: var(--gw-space-2);
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+caption {
+  padding-bottom: var(--gw-space-2);
+  font-weight: var(--gw-weight-bold);
+  text-align: left;
+}
+
+th,
+td {
+  padding: var(--gw-space-3);
+  text-align: left;
+  vertical-align: top;
+  border-bottom: var(--gw-border-hairline) solid var(--gw-color-line);
+}
+
+thead th {
+  font-size: var(--gw-text-sm);
+  font-weight: var(--gw-weight-medium);
+  white-space: nowrap;
+  border-bottom: var(--gw-border-control) solid var(--gw-color-field-border);
+}
+
+tbody th {
+  font-weight: var(--gw-weight-medium);
+}
+
+td.num,
+th.num {
+  text-align: right;
+}
+
+/* ---------------------------------------------------------------------------
+ * 8. Status badges and placeholder marks
+ * ------------------------------------------------------------------------- */
+
+/* Every badge carries a word. Line style is a second signal besides color:
+ *   BLOCK        "Gesperrt"     double line, danger
+ *   REDACT       "Geschwärzt"   dashed line, text
+ *   PSEUDONYMIZE "Ersetzt"      solid line, brand, accent-soft fill
+ *   ALLOW        "Unverändert"  dotted line, field-border
+ * The badge sets its own surface, so a badge on accent-soft (for example in a
+ * selected row) never pairs danger with accent-soft (U10). */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gw-space-1);
+  min-height: 2rem;
+  padding: 0 var(--gw-space-2);
+  background: var(--gw-color-surface);
+  color: var(--gw-color-text);
+  border: var(--gw-border-control) solid var(--gw-color-field-border);
+  border-radius: var(--gw-radius-control);
+  font-size: var(--gw-text-sm);
+  font-weight: var(--gw-weight-medium);
+  line-height: var(--gw-leading-ui);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.badge .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.badge--block {
+  color: var(--gw-color-danger);
+  border: 4px double var(--gw-color-danger);
+}
+
+.badge--redact {
+  border-style: dashed;
+  border-color: var(--gw-color-text);
+}
+
+.badge--pseudonymize {
+  background: var(--gw-color-accent-soft);
+  border-style: solid;
+  border-color: var(--gw-color-brand);
+}
+
+.badge--allow {
+  border-style: dotted;
+  border-color: var(--gw-color-field-border);
+}
+
+/* Error state, for example a log entry that ended with an error: solid danger line. */
+.badge--error {
+  color: var(--gw-color-danger);
+  border-color: var(--gw-color-danger);
+}
+
+/* Neutral states such as "Aktiv", "Entwurf", "Widerrufen" use the base badge;
+ * "Aktiv" may add the brand line. */
+.badge--active {
+  border-color: var(--gw-color-brand);
+}
+
+/* Placeholder marks in the text that goes to the provider (text comparison
+ * component, section 5): replaced = solid brand frame on accent-soft,
+ * redacted = dashed text frame, unknown placeholder = dotted text frame. */
+.ph {
+  display: inline-block;
+  padding: 0 var(--gw-space-1);
+  background: var(--gw-color-accent-soft);
+  color: var(--gw-color-text);
+  border: var(--gw-border-control) solid var(--gw-color-brand);
+  border-radius: var(--gw-space-1);
+  font-family: var(--gw-font-mono);
+  font-size: 0.95em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.ph--redacted {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--gw-color-text);
+}
+
+.ph--unknown {
+  background: transparent;
+  border-style: dotted;
+  border-color: var(--gw-color-text);
+}
+
+/* Text output (preview text, model response): plain text, wraps, room for marks. */
+.text-output {
+  max-width: 75ch;
+  margin: 0;
+  padding: var(--gw-space-4);
+  background: var(--gw-color-surface);
+  color: var(--gw-color-text);
+  border: var(--gw-border-control) solid var(--gw-color-field-border);
+  border-radius: var(--gw-radius-control);
+  font-family: var(--gw-font-sans);
+  line-height: 1.9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The field "Das geht an den Anbieter" carries the brand frame. */
+.text-output--sent {
+  border-color: var(--gw-color-brand);
+}
+
+/* ---------------------------------------------------------------------------
+ * 9. Overview figures (aggregated values only)
+ * ------------------------------------------------------------------------- */
+
+.metrics {
+  display: grid;
+  gap: var(--gw-space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+  margin: 0 0 var(--gw-space-6);
+  padding: 0;
+  list-style: none;
+}
+
+.metric {
+  min-width: 0;
+  padding: var(--gw-space-4);
+  background: var(--gw-color-surface);
+  border: var(--gw-border-hairline) solid var(--gw-color-line);
+  border-radius: var(--gw-radius-card);
+}
+
+.metric dt,
+.metric__label {
+  margin: 0;
+  color: var(--gw-color-text-muted);
+  font-size: var(--gw-text-sm);
+  font-weight: var(--gw-weight-medium);
+}
+
+.metric dd,
+.metric__value {
+  margin: 0;
+  font-size: var(--gw-text-h3);
+  font-weight: var(--gw-weight-bold);
+  line-height: var(--gw-leading-tight);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Login card, centered, readable on 390px. */
+.login {
+  width: 100%;
+  max-width: 32rem;
+  margin: var(--gw-space-8) auto;
+}
+
+/* ---------------------------------------------------------------------------
+ * 10. Responsive steps: 390 (base), 768, 1024 (sidebar), 1280
+ * ------------------------------------------------------------------------- */
+
+/* Below 768px: action bars with three or more buttons stack at full width. */
+@media (max-width: 767.98px) {
+  .actions:has(> :nth-child(3)) > .btn {
+    flex: 1 1 100%;
+  }
+
+  /* Optional card view for tables: add .table--stack and data-label on cells.
+   * Changing the display of table parts removes table semantics in some
+   * browsers; add role="table", "row", "cell" and "columnheader" in markup. */
+  .table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .table--stack,
+  .table--stack tbody,
+  .table--stack tr,
+  .table--stack td,
+  .table--stack tbody th {
+    display: block;
+    width: 100%;
+  }
+
+  .table--stack tr {
+    margin-bottom: var(--gw-space-3);
+    padding: var(--gw-space-2) var(--gw-space-3);
+    background: var(--gw-color-surface);
+    border: var(--gw-border-hairline) solid var(--gw-color-field-border);
+    border-radius: var(--gw-radius-control);
+  }
+
+  .table--stack td,
+  .table--stack tbody th {
+    display: grid;
+    grid-template-columns: minmax(7rem, 40%) minmax(0, 1fr);
+    gap: var(--gw-space-3);
+    padding: var(--gw-space-1) 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .table--stack td::before,
+  .table--stack tbody th::before {
+    content: attr(data-label);
+    color: var(--gw-color-text-muted);
+    font-weight: var(--gw-weight-medium);
+  }
+}
+
+@media (min-width: 768px) {
+  h1 { font-size: var(--gw-text-h2); }
+  h2 { font-size: var(--gw-text-h3); }
+  h3 { font-size: var(--gw-text-lead); }
+
+  .app-header,
+  .demo-banner,
+  .app-nav,
+  .app-footer {
+    padding-inline: var(--gw-space-8);
+  }
+
+  .app-main {
+    padding: var(--gw-space-8) var(--gw-space-8) var(--gw-space-16);
+  }
+
+  .split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .card {
+    padding: var(--gw-space-6);
+  }
+
+  .empty-state {
+    padding: var(--gw-space-8) var(--gw-space-6);
+  }
+}
+
+@media (min-width: 1024px) {
+  .app {
+    grid-template-columns: 15rem minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas:
+      "header header"
+      "demo demo"
+      "nav main"
+      "nav footer";
+  }
+
+  .app-nav {
+    padding: var(--gw-space-6) var(--gw-space-3);
+    border-bottom: 0;
+    border-inline-end: var(--gw-border-hairline) solid var(--gw-color-line);
+  }
+
+  .app-nav ul {
+    position: sticky;
+    top: var(--gw-space-6);
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: var(--gw-space-1);
+  }
+}
+
+@media (min-width: 1280px) {
+  .app-main {
+    padding-inline: var(--gw-space-12);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 11. User preferences
+ * ------------------------------------------------------------------------- */
+
+/* tokens.css shortens the durations; this rule also stops animations and smooth scrolling. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .spinner {
+    animation: none;
+  }
+}
+
+/* Forced colors (Windows high contrast): keep boundaries visible as system colors. */
+@media (forced-colors: active) {
+  .badge,
+  .ph,
+  .demo-label {
+    border-color: CanvasText;
+  }
+
+  .app-nav a[aria-current="page"] {
+    border-color: Highlight;
+  }
+
+  .btn[aria-disabled="true"],
+  .btn:disabled {
+    border-color: GrayText;
+    color: GrayText;
+  }
+}
