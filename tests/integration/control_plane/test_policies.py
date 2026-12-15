@@ -132,9 +132,12 @@ def test_policy_errors_map_to_reason_and_safe_pointer(
 
 
 def test_unavailable_policy_engine_fails_closed(
-    admin: AdminClient, fake_stores: FakeStores
+    admin: AdminClient, fake_stores: FakeStores, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # On this branch the D1-04 engine still raises NotImplementedError.
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise NotImplementedError
+
+    monkeypatch.setattr(gw_privacy.policy, "parse_policy", unavailable)
     response = _create(admin, _definition())
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "PRIVACY_UNAVAILABLE"
@@ -259,3 +262,12 @@ def test_list_pagination_and_cursor_binding(admin: AdminClient) -> None:
 def test_store_failure_is_503(admin: AdminClient, fake_stores: FakeStores) -> None:
     fake_stores.policies.fail = True
     assert admin.get("/api/v1/policies").status_code == 503
+
+
+def test_real_policy_engine_accepts_valid_and_rejects_invalid(admin: AdminClient) -> None:
+    # Runs against the merged D1-04 engine, without the fake.
+    assert _create(admin, _definition()).status_code == 201
+    response = _create(admin, _definition(unexpected=True))
+    assert response.status_code == 400
+    assert response.json()["error"]["details"]["reason"] == "UNKNOWN_FIELD"
+    assert "unexpected" not in response.text
