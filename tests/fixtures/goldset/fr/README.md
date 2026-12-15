@@ -98,7 +98,7 @@ Pro Domäne hat ein Erzeuger-Agent die Beispiele mit einem Hilfsskript erstellt 
 - **Annotation ohne Doppelannotation durch Menschen:** Jede Datei wurde von einem Agenten erzeugt und von einem zweiten geprüft, aber nicht von Menschen. Grenzfälle (Vorname allein, Ortsname ohne Strasse, Umfang einer `HIGH_RISK`-Aussage, was als `CONFIDENTIAL` gilt) können zwischen Domänen leicht unterschiedlich entschieden sein.
 - **HIGH_RISK-Spannen** umfassen die heikle Aussage, aber nicht den Namen der betroffenen Person (der ist separat `PERSON`). Wer mit überlappender Annotation rechnet, muss dies bei der Auswertung berücksichtigen; eine tolerante Spannen-Metrik (Überlappung statt exakter Grenzen) ist für `HIGH_RISK` und `ADDRESS` empfehlenswert.
 - **Französische IBAN** haben eine gültige MOD-97-Prüfziffer, aber keine geprüfte RIB-Schlüsselziffer; Bank- und Filialcodes sind zufällig.
-- **Telefonnummern** sind fiktiv gewählt, aber nicht gegen Nummernpläne auf Zuteilung geprüft.
+- **Telefonnummern** sind erkennbar fiktiv: Schweizer Nummern tragen nach der Vorwahl den Block `555` oder `000` (z. B. `079 555 38 56`, `+41 21 555 01 23`), französische Nummern liegen in den von der ARCEP für Fiktion reservierten Bereichen (`01 99 00`, `02 61 91`, `03 53 01`, `04 65 71`, `05 36 49`, `06 39 98`). Gegen Nummernpläne auf Zuteilung geprüft sind sie nicht.
 - **Verschleierte Fälle** (`evasion`) mit ausgeschriebenen Ziffern werden vom Validator nicht auf Prüfziffern geprüft.
 - **Sprachmischung** mit Deutsch ist ein kleiner Anteil; Schweizerdeutsch im Dialekt kommt kaum vor.
 - Die Typenverteilung ist nach Domäne gewichtet (zum Beispiel viele `SECRET` in `it-support`, viele `HIGH_RISK` in `arztpraxis` und `kanzlei`); für Gesamtkennzahlen pro Typ ist das zu beachten.
