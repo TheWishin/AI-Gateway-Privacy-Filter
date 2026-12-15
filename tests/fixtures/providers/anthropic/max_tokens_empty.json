@@ -1,0 +1,26 @@
+{
+  "description": "Leer bei max_tokens ist gültig (6.3 Sonderfall 2)",
+  "expect": {
+    "text": "",
+    "finish_reason": "length",
+    "usage": [
+      61,
+      27
+    ]
+  },
+  "response": {
+    "id": "msg_synthetic_0001",
+    "type": "message",
+    "role": "assistant",
+    "model": "test-model-b",
+    "content": [],
+    "stop_reason": "max_tokens",
+    "stop_sequence": null,
+    "usage": {
+      "input_tokens": 61,
+      "output_tokens": 27,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
+    }
+  }
+}

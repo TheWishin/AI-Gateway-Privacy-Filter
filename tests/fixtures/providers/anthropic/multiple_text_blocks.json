@@ -1,0 +1,35 @@
+{
+  "description": "Textblöcke ohne Trennzeichen verkettet",
+  "expect": {
+    "text": "Teil eins [PERSON_1]. Teil zwei.",
+    "finish_reason": "stop",
+    "usage": [
+      61,
+      27
+    ]
+  },
+  "response": {
+    "id": "msg_synthetic_0001",
+    "type": "message",
+    "role": "assistant",
+    "model": "test-model-b",
+    "content": [
+      {
+        "type": "text",
+        "text": "Teil eins [PERSON_1]."
+      },
+      {
+        "type": "text",
+        "text": " Teil zwei."
+      }
+    ],
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "usage": {
+      "input_tokens": 61,
+      "output_tokens": 27,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
+    }
+  }
+}

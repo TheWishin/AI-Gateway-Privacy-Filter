@@ -15,7 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 
 from gateway.platform.errors import ErrorCode, ErrorReason, GatewayError, error_body
-from gateway.platform.middleware import request_id_of
+from gateway.platform.middleware import log_unexpected_error, request_id_of, response_headers
 
 logger = logging.getLogger("gateway.errors")
 
@@ -57,25 +57,46 @@ _HTTP_STATUS_CODES: dict[int, ErrorCode] = {
     404: ErrorCode.NOT_FOUND,
     405: ErrorCode.INVALID_REQUEST,
     413: ErrorCode.PAYLOAD_TOO_LARGE,
+    415: ErrorCode.INVALID_REQUEST,
     429: ErrorCode.RATE_LIMITED,
 }
 
+#: Headers of an ``HTTPException`` that reach the client. They are set by server code (router,
+#: static files, auth), never from input; everything else is dropped.
+_FORWARDED_HEADERS = frozenset({"allow", "retry-after", "www-authenticate"})
+
 
 async def _http_error(request: Request, exc: Exception) -> JSONResponse:
-    status = exc.status_code if isinstance(exc, StarletteHTTPException) else 400
-    code = _HTTP_STATUS_CODES.get(status)
+    if not isinstance(exc, StarletteHTTPException):
+        return await _unexpected_error(request, exc)
+    headers = {
+        name: value
+        for name, value in (exc.headers or {}).items()
+        if name.lower() in _FORWARDED_HEADERS
+    }
+    if exc.status_code >= 500:
+        # A server-side failure is never reported as a client error: fail closed with 503.
+        logger.error(
+            "http_server_error",
+            extra={"request_id": request_id_of(request.scope), "status": exc.status_code},
+        )
+        return error_response(request, ErrorCode.PRIVACY_UNAVAILABLE, status=503, headers=headers)
+    code = _HTTP_STATUS_CODES.get(exc.status_code)
     if code is None:
-        return error_response(request, ErrorCode.INVALID_REQUEST, status=400)
-    return error_response(request, code, status=status)
+        return error_response(request, ErrorCode.INVALID_REQUEST, status=400, headers=headers)
+    return error_response(request, code, status=exc.status_code, headers=headers)
 
 
 async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     # Fail closed: nothing is passed through. Log the type only, never the message.
-    logger.error(
-        "unexpected_error",
-        extra={"request_id": request_id_of(request.scope), "error_type": type(exc).__name__},
+    # Normally ``GatewayMiddleware`` answers unexpected exceptions itself. This handler also
+    # runs in Starlette's outermost error middleware, outside ``GatewayMiddleware``, so it sets
+    # the request id and security headers on its own.
+    rid = request_id_of(request.scope)
+    log_unexpected_error(rid, exc)
+    return error_response(
+        request, ErrorCode.PRIVACY_UNAVAILABLE, status=503, headers=response_headers(rid)
     )
-    return error_response(request, ErrorCode.PRIVACY_UNAVAILABLE, status=503)
 
 
 def install_error_handlers(app: FastAPI) -> None:

@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 
+from gw_privacy.policy._codes import INVALID_POLICY, POLICY_ERROR_CODES
+from gw_privacy.policy._effective import as_snapshot, finding_action, flag_action
+from gw_privacy.policy._schema import SchemaViolation, build_snapshot
 from gw_privacy.policy.defaults import (
     DEFAULT_ENTITY_ACTIONS,
     PLATFORM_MINIMUM,
@@ -20,6 +23,7 @@ from gw_privacy.types import Action, DataClass, Finding, PolicySnapshot
 __all__ = [
     "DEFAULT_ENTITY_ACTIONS",
     "PLATFORM_MINIMUM",
+    "POLICY_ERROR_CODES",
     "POLICY_SCHEMA_VERSION",
     "PolicyError",
     "decide",
@@ -47,7 +51,12 @@ def parse_policy(document: Mapping[str, object], *, policy_id: str, version: int
     ``PLATFORM_MINIMUM`` (``PolicyError``). Never returns a snapshot that is weaker than the
     platform minimum.
     """
-    raise NotImplementedError("D1-04")
+    # Validation rules, check order and pointer format: gw_privacy/policy/_schema.py.
+    try:
+        return build_snapshot(document, policy_id=policy_id, version=version)
+    except SchemaViolation as violation:
+        # ``from None``: the internal signal carries no values, but keep tracebacks minimal.
+        raise PolicyError(violation.code, violation.pointer) from None
 
 
 def decide(
@@ -63,4 +72,15 @@ def decide(
     A flag uses ``policy.action_for_class``; ``UNKNOWN`` uses ``policy.unknown_content``.
     The platform minimum is applied again here (defence in depth).
     """
-    raise NotImplementedError("D1-04")
+    snapshot = as_snapshot(policy)
+    if snapshot is None:
+        # Missing policy: raise so that callers block with a platform reason, never ALLOW.
+        raise PolicyError(INVALID_POLICY)
+    if detection_complete is not True:
+        return Action.BLOCK
+    result = Action.ALLOW
+    for finding in findings:
+        result = Action.strongest((result, finding_action(finding, snapshot)))
+    for flag in flags:
+        result = Action.strongest((result, flag_action(flag, snapshot)))
+    return result
