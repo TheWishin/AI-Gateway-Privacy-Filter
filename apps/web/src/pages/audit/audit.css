@@ -1,0 +1,8 @@
+/* Audit page. Only tokens from tokens.css. */
+.audit .audit__filter {
+  max-width: 20rem;
+}
+
+.audit td .field__hint {
+  display: block;
+}

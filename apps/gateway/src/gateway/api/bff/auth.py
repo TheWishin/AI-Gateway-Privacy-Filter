@@ -1,10 +1,86 @@
 """Login and logout (ticket D1-10, proposal of ADR-010). Frozen: ``router`` name (D1-02).
 
 ``POST /api/v1/auth/login`` and ``POST /api/v1/auth/logout``.
+
+Cookie: ``__Host-gw_session`` with ``Secure`` (``gw_session`` only when ``cookie_secure`` is off
+on loopback), ``HttpOnly``, ``SameSite=Strict``, ``Path=/``, no ``Domain``, no ``Max-Age``
+(the lifetime is enforced on the server). The CSRF token is returned in the body only.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from typing import Annotated, Final
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from starlette.requests import Request
+from starlette.responses import Response
+
+from gateway.api.context import get_request_id, get_services
+from gateway.api.deps import admin_mutation_principal, current_session, session_cookie_name
+from gateway.api.schemas.control import LoginRequest, LoginResponse
+from gateway.application.control import login as login_use_case
+from gateway.application.services import Services
+from gateway.domain.auth import Principal
+from gateway.platform.strict_json import read_json_body
+from gateway.platform.validation import validate_model
 
 router = APIRouter()
+
+#: The login body holds one password of at most 256 characters.
+LOGIN_BODY_LIMIT: Final = 4 * 1024
+
+
+def _client_key(request: Request) -> str:
+    # Direct peer only: uvicorn runs without proxy headers, so this cannot be spoofed.
+    return request.client.host if request.client is not None else "unknown"
+
+
+def _set_session_cookie(response: Response, services: Services, session_id: str) -> None:
+    response.set_cookie(
+        session_cookie_name(services),
+        session_id,
+        path="/",
+        secure=services.settings.cookie_secure,
+        httponly=True,
+        samesite="strict",
+    )
+
+
+@router.post("/api/v1/auth/login")
+async def login(request: Request) -> JSONResponse:
+    services = get_services(request)
+    request_id = get_request_id(request)
+    # Every attempt counts, before the body is even read.
+    login_use_case.throttle_login(services, client=_client_key(request), request_id=request_id)
+    body = validate_model(LoginRequest, await read_json_body(request, LOGIN_BODY_LIMIT))
+    session = login_use_case.login(
+        services,
+        password=body.password,
+        replaced_session_id=request.cookies.get(session_cookie_name(services)),
+        request_id=request_id,
+    )
+    response = JSONResponse(LoginResponse(csrf_token=session.csrf_token).model_dump())
+    _set_session_cookie(response, services, session.session_id)
+    return response
+
+
+@router.post("/api/v1/auth/logout", status_code=204)
+def logout(
+    request: Request, principal: Annotated[Principal, Depends(admin_mutation_principal)]
+) -> Response:
+    services = get_services(request)
+    session = current_session(request)
+    if session is not None:
+        login_use_case.logout(
+            services, session_id=session.session_id, request_id=get_request_id(request)
+        )
+    response = Response(status_code=204)
+    response.delete_cookie(
+        session_cookie_name(services),
+        path="/",
+        secure=services.settings.cookie_secure,
+        httponly=True,
+        samesite="strict",
+    )
+    return response
