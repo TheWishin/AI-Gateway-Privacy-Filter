@@ -44,8 +44,6 @@ function timeLabel(): string {
   return new Date().toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
 }
 
-/** Playground: input, preview "Das geht an den Anbieter", decision and answer. */
-
 /** Route hint under the model select: provider-specific text where the alias is known. */
 function modelHint(entry: { id: string; route_kind?: "external" | "local" | null }): string {
   if (entry.id === "demo") {
@@ -58,6 +56,7 @@ function modelHint(entry: { id: string; route_kind?: "external" | "local" | null
   return entry.route_kind === "local" ? t.model.routeLocal : "";
 }
 
+/** Playground: input, preview "Das geht an den Anbieter", decision and answer. */
 export default function PlaygroundPage() {
   const { expire } = useSession();
   const [models, setModels] = useState<ModelsState>({ status: "loading" });

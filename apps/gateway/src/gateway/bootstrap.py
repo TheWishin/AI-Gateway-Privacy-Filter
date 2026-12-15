@@ -41,7 +41,9 @@ def seed_env_provider_configs(settings: Settings, stores: Stores) -> None:
     Only with GATEWAY_ALLOW_REAL_PROVIDERS=true and a key in the environment. The record is
     created disabled and without a model (the registry then uses GATEWAY_<P>_MODEL); the admin
     still enables the provider in the UI. Existing records are never changed. A failure leaves
-    the provider unconfigured, which keeps it unavailable (fail closed).
+    the provider unconfigured, which keeps it unavailable (fail closed). This is a startup action
+    of the operator's configuration, not an admin change, so it writes no admin event; enabling
+    the provider in the UI is audited as provider_config.updated.
     """
     if not settings.allow_real_providers:
         return
