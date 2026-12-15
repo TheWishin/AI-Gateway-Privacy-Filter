@@ -33,8 +33,9 @@ FORMAT_RANGES: Final[tuple[tuple[int, int], ...]] = (
 )
 
 #: Further invisible characters that are not Cf: C0/C1 controls that are not whitespace,
-#: combining grapheme joiner, Hangul fillers, Mongolian free variation selectors and
-#: variation selectors.
+#: combining grapheme joiner, Hangul fillers, Khmer inherent vowels, Mongolian free variation
+#: selectors and variation selectors. Together with ``FORMAT_RANGES`` and ``BLOCKED_RANGES``
+#: they cover every Default_Ignorable_Code_Point (unit test).
 OTHER_INVISIBLE_RANGES: Final[tuple[tuple[int, int], ...]] = (
     (0x0000, 0x0008),
     (0x000E, 0x001B),
@@ -42,6 +43,7 @@ OTHER_INVISIBLE_RANGES: Final[tuple[tuple[int, int], ...]] = (
     (0x0086, 0x009F),
     (0x034F, 0x034F),
     (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
     (0x180B, 0x180D),
     (0x180F, 0x180F),
     (0x3164, 0x3164),

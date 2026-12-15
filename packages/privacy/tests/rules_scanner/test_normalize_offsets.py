@@ -188,6 +188,47 @@ def test_every_format_character_is_removed() -> None:
     assert all(unicodedata.category(chr(low)) == "Cf" for low, _ in FORMAT_RANGES)
 
 
+#: Default_Ignorable_Code_Point of Unicode 15.0 (DerivedCoreProperties.txt); ``unicodedata``
+#: does not expose the property.
+DEFAULT_IGNORABLE = (
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+)
+
+
+def test_every_default_ignorable_character_is_removed_or_blocks() -> None:
+    """Invisible characters may not split a value: each one is removed or blocks the text
+    (review SEC-D103-07, Khmer inherent vowels)."""
+    missing = [
+        hex(code)
+        for low, high in DEFAULT_IGNORABLE
+        for code in range(low, high + 1)
+        if not is_removable(chr(code)) and not has_blocked_characters(chr(code))
+    ]
+    assert missing == []
+
+
+def test_khmer_inherent_vowel_does_not_split_a_value() -> None:
+    view = normalize("AHV 756.1234\N{KHMER VOWEL INHERENT AA}.5678.97")
+    assert view.analysis == "AHV 756.1234.5678.97"
+    assert view.removed_invisible == 1
+
+
 # --------------------------------------------------------------------------------------
 # Errors: stable codes, never text
 # --------------------------------------------------------------------------------------

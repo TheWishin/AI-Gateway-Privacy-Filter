@@ -320,6 +320,140 @@ def test_secret_negative(text: str) -> None:
     assert found(text) == []
 
 
+HEX_VALUE = "a8f5f167" + "f44f4964e6c998dee827110c"
+U_UML = "\N{LATIN SMALL LETTER U WITH DIAERESIS}"
+GUILLEMET_OPEN = "\N{LEFT-POINTING DOUBLE ANGLE QUOTATION MARK}"
+GUILLEMET_CLOSE = "\N{RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK}"
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        # A status word, mask or short word does not hide the credential after it (SEC-D103-01).
+        (PW.capitalize() + ": changed to Summer2026!", "Summer2026!"),
+        (P_DE + ": zur" + U_UML + "ckgesetzt auf Start2026!", "Start2026!"),
+        (P_DE + ": folgendes: Sommer2026!", "Sommer2026!"),
+        (
+            "Mot de " + "passe : modifi\N{LATIN SMALL LETTER E WITH ACUTE} en Soleil2026!",
+            "Soleil2026!",
+        ),
+        (P_DE + ": xxxxxxxx Sommer2026!", "Sommer2026!"),
+        (P_DE + ": neu Sommer2026!", "Sommer2026!"),
+        (PW.capitalize() + ": please use Summer2026!", "Summer2026!"),
+    ],
+)
+def test_credential_after_a_status_word_is_found(text: str, value: str) -> None:
+    only(text, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "certainty"),
+    [
+        # A quoted value with blanks is one value (SEC-D103-01, SEC-D103-06).
+        (
+            '{"' + PW + '": "Correct Horse Battery Staple"}',
+            "Correct Horse Battery Staple",
+            HEURISTIC,
+        ),
+        ('{"' + PW + '": "my pass 2026!"}', "my pass 2026!", CONFIRMED),
+        (P_DE + ': "Ich bin 42!"', "Ich bin 42!", CONFIRMED),
+        # Only mask characters make a mask (SEC-D103-02).
+        (P_DE + ": 111111", "111111", CONFIRMED),
+        (P_DE + ": aaaaaa", "aaaaaa", HEURISTIC),
+        (P_DE + ": " + "x" * 128 + "Sommer2026!", "x" * 128 + "Sommer2026!", CONFIRMED),
+        # A long digit string after "token" is no count (SEC-D103-03).
+        ("to" + "ken: 84726193847561938475", "84726193847561938475", CONFIRMED),
+        ("X-Auth-To" + "ken: 4815162342481516234248", "4815162342481516234248", CONFIRMED),
+        # Without a colon, with a marker, on the next line (SEC-D103-04).
+        ("Das " + P_DE + " lautet Sommer2026!", "Sommer2026!", CONFIRMED),
+        ("The " + PW + " is Summer2026!", "Summer2026!", CONFIRMED),
+        (
+            "Dein neues Kenn"
+            + "wort ist Start2026! Bitte sofort "
+            + "\N{LATIN SMALL LETTER A WITH DIAERESIS}ndern.",
+            "Start2026!",
+            CONFIRMED,
+        ),
+        (P_DE + " (neu): Sommer2026!", "Sommer2026!", CONFIRMED),
+        (P_DE + "*: Sommer2026!", "Sommer2026!", CONFIRMED),
+        ("Benutzer: anna\n" + P_DE + ":\nSommer2026!", "Sommer2026!", CONFIRMED),
+        ("Das " + P_DE + " lautet Sonnenblume", "Sonnenblume", HEURISTIC),
+        # Short keywords in connection strings end at the field delimiter (SEC-D103-05).
+        ("Server=db;To" + "ken=" + HEX_VALUE + ";Database=app", HEX_VALUE, CONFIRMED),
+        ("Server=db;Sec" + "ret=S3cr3t!Pass;Database=app", "S3cr3t!Pass", CONFIRMED),
+        ("to" + "ken=" + HEX_VALUE + ",user=anna", HEX_VALUE, CONFIRMED),
+    ],
+)
+def test_password_assignment_recheck_layouts(text: str, value: str, certainty: Certainty) -> None:
+    only(text, EntityType.SECRET, value, certainty)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Compound keys before prose or code (FP-1).
+        "1" + PW.capitalize() + ": Benutzerfreundlich, gute Teamverwaltung",
+        "Master" + P_DE.lower() + ": Zentrales " + P_DE + ", das den Tresor sch" + U_UML + "tzt.",
+        "Initial"
+        + P_DE.lower()
+        + ": \N{LATIN CAPITAL LETTER U WITH DIAERESIS}bergabe am ersten Arbeitstag",
+        "Einmal" + P_DE.lower() + ": SMS-TAN oder Authenticator-App",
+        "admin" + PW.capitalize() + ": generated-on-first-start",
+        "const isValid" + PW.capitalize() + " = " + PW + ".length >= 8;",
+        "this.user" + PW.capitalize() + " = form.value." + PW + ";",
+        "const openaiApi" + "Key = process.env.OPENAI_API_" + "KEY;",
+        "root" + PW.capitalize() + ": siehe Vault-Eintrag infra/db",
+        "refreshAccess" + "Token: () => Promise<void>;",
+        "1" + PW.capitalize() + ": $2.99/Monat",
+        # A plain word after "ist" or aligned blanks is prose (FP-2).
+        "Ein starkes " + P_DE + " ist: einzigartig und lang",
+        "Ein starkes "
+        + P_DE
+        + " ist: **lang**, **einzigartig** und **zuf\N{LATIN SMALL LETTER A WITH DIAERESIS}llig**.",
+        "Initial" + P_DE.lower() + "     :     Personalnummer",
+        # Code after "=>" and ":=" (FP-3).
+        "'" + PW + "' => 'required|string|min:12|confirmed',",
+        PW + " => " + PW + ".length",
+        PW + ' := os.Getenv("DB_' + 'PASS")',
+        "'" + PW + "' => Hash::make($request->" + PW + "),",
+        # Masks inside delimiters (FP-4).
+        P_DE + ": `********`",
+        P_DE + ": [********]",
+        P_DE + ": " + GUILLEMET_OPEN + "********" + GUILLEMET_CLOSE,
+        "API-" + "Key: ****-****-****",
+        "Kenn" + "wort: ======",
+        # Templates and references instead of a value (FP-6).
+        P_DE + ": [" + P_DE + "]",
+        P_DE + ": {{" + P_DE.lower() + "}}",
+        PW + ": ${DB_" + "PASSWORD}",
+        "OPENAI_API_" + "KEY=your-api-" + "key-here",
+        "api_" + 'key = "YOUR_API_' + 'KEY"',
+        "export ANTHROPIC_API_" + 'KEY="dein-schluessel"',
+        "SECRET_" + "KEY = os.environ.get('DJANGO_SECRET_" + "KEY')",
+        # Counts, prices and ranges after "token" (FP-7).
+        "Output-To" + "ken: $10.00/1M",
+        "To" + "ken: 128k/200k",
+        "Pro To" + "ken: ~0.002 Rappen",
+        # The look-ahead stops at dates, the end of the sentence and the end of the line.
+        P_DE + ": abgelaufen am 01.12.2026",
+        P_DE + ": zur" + U_UML + "ckgesetzt. Ticket INC0012345 ist erledigt.",
+        P_DE + ": ge\N{LATIN SMALL LETTER A WITH DIAERESIS}ndert\nINC0012345",
+        "PW: VW Golf 2019er",
+        # A connecting word without separator before prose.
+        "Das " + P_DE + " ist abgelaufen",
+        "The " + PW + " is case-sensitive",
+        "Das " + P_DE + " ist mindestens 12 Zeichen lang",
+        # An empty form field, a path after pwd.
+        "Benutzername:\n" + P_DE + ":\nE-Mail:",
+        "p" + "wd: /home/anna/projekte",
+        # A quoted phrase with a short first word stays prose.
+        '{"' + PW + '": "Bitte geben Sie es erneut ein"}',
+    ],
+)
+def test_password_assignment_recheck_negative(text: str) -> None:
+    assert found(text) == []
+
+
 # --------------------------------------------------------------------------------------
 # IP addresses
 # --------------------------------------------------------------------------------------
