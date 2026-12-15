@@ -74,6 +74,7 @@ Nummern ab ADR-009 vergibt der Integrator (Regel 3). Die Tabelle führt alle vor
 | ADR-018 | Mehranbieter-Routing mit Modell-Alias, Regionsangabe und ohne stillen Fallback | [ADR-018-mehranbieter-routing.md](ADR-018-mehranbieter-routing.md) | Chefarchitekt | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
 | ADR-019 | Beobachtbarkeit mit Metadaten-Erlaubnisliste und ohne Rohtext | [ADR-019-beobachtbarkeit-ohne-rohtext.md](ADR-019-beobachtbarkeit-ohne-rohtext.md) | Chefarchitekt; fachlich Security Engineer und DevOps/Platform Engineer | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
 | ADR-023 | Abweichungen des Demo-Schnitts D1 von der Spezifikation | [ADR-023-abweichungen-demo-d1.md](ADR-023-abweichungen-demo-d1.md) | Chefarchitekt | Angenommen für D1, vom Owner am 15.12.2026 bestätigt |
+| ADR-024 | Abdeckung der offiziellen Desktop- und Mobile-Apps (keine TLS-Interception im MVP) | [ADR-024-desktop-apps-durchsetzung.md](ADR-024-desktop-apps-durchsetzung.md) | Chefarchitekt | Vorgeschlagen, Entscheid des Owners offen |
 
 Nummern ohne Datei, auf die vorhandene ADRs verweisen (Status «geplant», Thema laut Verweis):
 
