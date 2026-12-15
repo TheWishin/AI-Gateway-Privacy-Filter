@@ -756,6 +756,7 @@ export const de = {
     model: {
       label: "Modell-ID",
       hint: "Tragen Sie die Modell-ID so ein, wie sie im Konto des Anbieters steht. Erlaubt sind Buchstaben, Ziffern und die Zeichen . _ : / -.",
+      envHint: "Leer lassen, wenn das Modell in der Konfiguration des Gateways steht ({setting}).",
       invalid:
         "Die Modell-ID ist nicht gültig. Erlaubt sind Buchstaben, Ziffern und die Zeichen . _ : / -, höchstens 128 Zeichen.",
     },
@@ -820,9 +821,8 @@ export const de = {
       memoryOnly:
         "Das Gateway hält den Schlüssel nur im Arbeitsspeicher, nicht in der Datenbank. Ein hier eingegebener Schlüssel gilt bis zum nächsten Neustart des Gateways.",
       notShown: "Der Schlüssel erscheint nicht in Antworten und nicht im Protokoll.",
-      save: "Schlüssel speichern",
+      save: "Speichern",
       saveLoading: "Wird gespeichert",
-      replace: "Schlüssel ersetzen",
       replaceHint: "Der bisherige Schlüssel wird überschrieben und lässt sich nicht zurückholen.",
       saved: "Der Schlüssel ist hinterlegt. Er wird nicht mehr angezeigt.",
       reenter: "Fügen Sie den Schlüssel erneut ein.",

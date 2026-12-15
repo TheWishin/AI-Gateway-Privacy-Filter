@@ -81,6 +81,24 @@ describe("Providers", () => {
     await waitFor(() => expect(screen.getAllByText(new RegExp(`^${de.providers.key.statusSet}`)).length).toBe(1));
   });
 
+  it("enables a provider whose key comes from the gateway configuration without asking for it", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      ...list([config("demo"), config("openai", { status: "disabled", secret_set: true, region_claim: "US" })]),
+      "POST /api/v1/provider-configs": () => json(201, config("openai", { status: "approved", secret_set: true })),
+    });
+    renderRoute("/providers");
+    expect(await screen.findByText(new RegExp(`^${de.providers.key.statusSet}`))).toBeTruthy();
+    expect(screen.getByText(/GATEWAY_OPENAI_MODEL/)).toBeTruthy();
+    await user.click(screen.getAllByRole("checkbox")[0] as HTMLElement);
+    await user.click(screen.getAllByRole("button", { name: de.providers.key.save })[0] as HTMLElement);
+    expect(await screen.findByText(de.common.notice.saved)).toBeTruthy();
+    const post = calls.find((call) => call.method === "POST");
+    expect(post?.body).toMatchObject({ name: "openai", enabled: true, region_claim: "US" });
+    expect(post?.body).not.toHaveProperty("secret");
+    expect(post?.body).not.toHaveProperty("model");
+  });
+
   it("rejects a too short secret and an invalid model id without a request", async () => {
     const user = userEvent.setup();
     const calls = mockApi(list([config("demo"), config("openai")]));

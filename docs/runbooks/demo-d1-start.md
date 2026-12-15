@@ -58,7 +58,7 @@ export GATEWAY_OPENAI_MODEL="<Modell-ID aus der Konsole des Herstellers>"
 
 Für Anthropic stattdessen `GATEWAY_ANTHROPIC_API_KEY` und `GATEWAY_ANTHROPIC_MODEL`. `read -s` fragt den Schlüssel verdeckt ab, er landet nicht in der Shell-Historie und nicht im Bildschirm.
 
-3. Dann im selben Terminal den Rauchtest ausführen, bevor Echtdaten oder die Oberfläche benutzt werden (**Stand: wird mit D1-07/D1-08 final**; das Skript entsteht in D1-07):
+3. Dann im selben Terminal den Rauchtest ausführen, bevor die Oberfläche benutzt wird:
 
 ```bash
 uv run --locked python scripts/provider_smoke.py --provider openai --confirm-real-call
@@ -74,7 +74,11 @@ Der Test sendet einen einzigen synthetischen Prompt und gibt nur Ergebnis, Absch
 
 Das Terminal bleibt nun belegt. Wer ein zweites Terminal braucht, muss dort die Variablen aus Schritt 2 erneut setzen, sie gelten nur für das Terminal, in dem sie gesetzt wurden.
 
-5. Danach in der Oberfläche unter «Anbieter» den echten Anbieter nur mit synthetischen Daten verwenden. Nach der Vorführung das Terminal schliessen.
+5. In der Oberfläche unter «Anbieter» erscheint der Anbieter mit «Schlüssel hinterlegt» und dem Status «Deaktiviert». Das Gateway hat den Schlüssel aus der Umgebung übernommen; er muss nicht eingetippt werden. «OpenAI aktivieren» (bzw. «Anthropic aktivieren») anhaken, das Feld «Modell-ID» leer lassen (dann gilt `GATEWAY_OPENAI_MODEL`) und «Speichern» wählen.
+
+6. Unter «Ausprobieren» das Modell «OpenAI» wählen und nur synthetische Daten verwenden. Nach der Vorführung das Terminal schliessen.
+
+Hinweis: Das Gateway nutzt bewusst keine Proxy-Einstellungen der Umgebung. Hinter einem Firmen-Proxy schlagen Rauchtest und Anbieteraufrufe deshalb fehl; die Demo dann mit dem Demo-Anbieter zeigen.
 
 ## 5. Variante mit Docker Compose (optional)
 
