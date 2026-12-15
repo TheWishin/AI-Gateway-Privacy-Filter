@@ -5,13 +5,15 @@ Rules: ADR-017 R-17-05 to R-17-13.
 
 from __future__ import annotations
 
-from gw_privacy import resolve, rules
+from gw_privacy import resolve
 from gw_privacy._findings import (
     PlaceholderSpans,
     check_bounds,
     count_by_class,
     detector_findings_valid,
     empty_counts,
+    known_tokens,
+    scan_rules,
     verify_resolution,
 )
 from gw_privacy.egress import recheck_egress
@@ -60,13 +62,13 @@ def _check(
     *,
     truncated: bool,
 ) -> OutputCheckResult:
-    known = frozenset(known_placeholders) | {REDACTED_TOKEN}
+    # Only issuable tokens are known; any other grammar match becomes [UNBEKANNT] (R-17-07).
+    known = known_tokens(known_placeholders)
     if truncated:
         text = drop_unfinished_word(text)
     text, unknown = _replace_invented_placeholders(text, known)
 
-    findings = list(rules.scan(text, custom_terms=policy.custom_terms))
-    check_bounds(findings, len(text))
+    findings = scan_rules(text, policy)
     flags: list[DataClass] = []
     detection_complete = True
     if detector is not None:

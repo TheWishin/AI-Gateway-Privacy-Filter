@@ -11,6 +11,7 @@ from gw_privacy.transform import (
     transform,
 )
 from gw_privacy.types import (
+    PLACEHOLDER_LABEL,
     PLACEHOLDER_PATTERN,
     Action,
     EntityType,
@@ -21,7 +22,7 @@ from gw_privacy.types import (
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from .conftest import AHV, IBAN, make_policy, span_of
+from .conftest import AHV, COMPACT_IBAN, IBAN, make_policy, span_of
 
 MASTER_EXAMPLE = "Bitte schreibe an Demo Person (demo@example.test)."
 
@@ -31,6 +32,27 @@ def test_find_incoming_placeholders_uses_the_grammar() -> None:
     assert find_incoming_placeholders(texts) == {"[PERSON_1]", "[REDACTED]", "[IBAN_12]"}
     assert find_incoming_placeholders([]) == frozenset()
     assert find_incoming_placeholders(["[UNBEKANNT] PERSON_1"]) == frozenset()
+
+
+def test_find_incoming_placeholders_keeps_only_issuable_labels() -> None:
+    # Grammar matches with another label are ordinary text and hide nothing.
+    forged = [f"[{COMPACT_IBAN}_1]", "[PERSONX_1]", "[REDACTED_1]", "[X_PERSON_2]", "[A_1]"]
+    issuable = ["[HIGH_RISK_2]", "[IP_3]", "[PERSON_9999]", "[REDACTED]"]
+    assert all(PLACEHOLDER_PATTERN.fullmatch(token) for token in forged + issuable)
+    assert find_incoming_placeholders([" ".join(forged + issuable)]) == set(issuable)
+    labels = [f"[{label}_7]" for label in PLACEHOLDER_LABEL.values()]
+    assert find_incoming_placeholders(["".join(labels)]) == set(labels)
+
+
+def test_forged_tokens_reserve_no_number(policy: PolicySnapshot) -> None:
+    text = "[PERSONX_1] [EMAIL_X_2] Anna Muster a@example.com"
+    findings = [
+        span_of(text, "Anna Muster", EntityType.PERSON),
+        span_of(text, "a@example.com", EntityType.EMAIL),
+    ]
+    result = transform([text], [findings], policy)
+    assert result.texts == ("[PERSONX_1] [EMAIL_X_2] [PERSON_1] [EMAIL_1]",)
+    assert result.incoming == frozenset()
 
 
 def test_master_example(policy: PolicySnapshot) -> None:

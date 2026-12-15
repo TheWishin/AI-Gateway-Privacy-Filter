@@ -8,7 +8,7 @@ tests in ``test_integration.py`` use the real modules and skip while they are st
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, field
 
 import pytest
@@ -17,6 +17,7 @@ from gw_privacy import resolve, rules
 from gw_privacy.policy.defaults import DEFAULT_ENTITY_ACTIONS
 from gw_privacy.testing import ScriptedDetector
 from gw_privacy.types import (
+    PLACEHOLDER_PATTERN,
     Action,
     ClassificationContext,
     DataClass,
@@ -31,14 +32,24 @@ from gw_privacy.types import (
 # Synthetic values. IBAN and AHV have valid check digits (see docs/quality/testfaelle/t04-*).
 IBAN = "CH45 0000 0000 0987 6543 2"
 AHV = "756.0000.0000.71"
+#: Forms that fit into the placeholder grammar (upper case letters, digits, underscores).
+COMPACT_IBAN = IBAN.replace(" ", "")
+COMPACT_AHV = AHV.replace(".", "")
+#: Synthetic access key in a known prefix format, assembled at runtime for secret scanners.
+ACCESS_KEY = "AKIA" + "Z" * 16
 
+# Boundaries are letters and digits only, so values are also found next to "_" or "[". The
+# look-behind and the possessive quantifier keep the e-mail pattern linear on long input.
 _PATTERNS: tuple[tuple[EntityType, re.Pattern[str]], ...] = (
     (
         EntityType.EMAIL,
-        re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}"),
+        re.compile(
+            r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]++@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}"
+        ),
     ),
-    (EntityType.IBAN, re.compile(r"\bCH\d{2}(?: ?\d{4}){4} ?\d\b")),
-    (EntityType.CH_AHV, re.compile(r"\b756\.\d{4}\.\d{4}\.\d{2}\b")),
+    (EntityType.IBAN, re.compile(r"(?<![A-Za-z0-9])CH\d{2}(?: ?\d{4}){4} ?\d(?!\d)")),
+    (EntityType.CH_AHV, re.compile(r"(?<!\d)756(?:\.?\d{4}){2}\.?\d{2}(?!\d)")),
+    (EntityType.SECRET, re.compile(r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![0-9A-Z])")),
 )
 
 
@@ -52,7 +63,7 @@ def make_policy(**overrides: Action) -> PolicySnapshot:
 
 @dataclass
 class FakeScanner:
-    """Regex stand-in for ``rules.scan``: e-mail, Swiss IBAN, AHV and custom terms."""
+    """Regex stand-in for ``rules.scan``: e-mail, Swiss IBAN, AHV, access key, custom terms."""
 
     calls: list[int] = field(default_factory=list)
     error: Exception | None = None
@@ -67,11 +78,27 @@ class FakeScanner:
             for match in pattern.finditer(text)
         ]
         for term in custom_terms:
-            for match in re.finditer(rf"\b{re.escape(term)}\b", text, flags=re.IGNORECASE):
+            bounded = rf"(?<![^\W_]){re.escape(term)}(?![^\W_])"
+            for match in re.finditer(bounded, text, flags=re.IGNORECASE):
                 findings.append(
                     Finding(EntityType.CONFIDENTIAL, match.start(), match.end(), Source.RULE)
                 )
         return sorted(findings, key=lambda item: (item.start, item.end))
+
+
+def shape_skipping(scanner: FakeScanner) -> Callable[..., list[Finding]]:
+    """``scanner`` that reports nothing inside a ``PLACEHOLDER_PATTERN`` match (strict reading of
+    the scan contract), to prove that forged tokens cannot hide a value from the pipeline."""
+
+    def scan(text: str, *, custom_terms: Sequence[str] = ()) -> list[Finding]:
+        shapes = [match.span() for match in PLACEHOLDER_PATTERN.finditer(text)]
+        return [
+            finding
+            for finding in scanner(text, custom_terms=custom_terms)
+            if not any(start <= finding.start and finding.end <= end for start, end in shapes)
+        ]
+
+    return scan
 
 
 def fake_resolve(findings: Sequence[Finding], policy: PolicySnapshot) -> list[Finding]:

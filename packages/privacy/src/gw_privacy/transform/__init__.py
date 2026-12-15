@@ -10,9 +10,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
+from gw_privacy._findings import ISSUABLE_PLACEHOLDER
 from gw_privacy.types import (
     PLACEHOLDER_LABEL,
-    PLACEHOLDER_PATTERN,
     REDACTED_TOKEN,
     Action,
     EntityType,
@@ -34,9 +34,14 @@ class TransformResult:
 
 
 def find_incoming_placeholders(texts: Sequence[str]) -> frozenset[str]:
-    """All strings in ``texts`` matching ``PLACEHOLDER_PATTERN`` (E)."""
+    """All strings in ``texts`` matching ``PLACEHOLDER_PATTERN`` (E) that the gateway can issue.
+
+    Only ``[REDACTED]`` and ``[LABEL_N]`` with a label from ``PLACEHOLDER_LABEL`` count. Other
+    grammar matches, such as a value between brackets with ``_1`` appended, are ordinary text:
+    they reserve no number and findings inside them count, so brackets cannot hide a value.
+    """
     return frozenset(
-        match.group(0) for text in texts for match in PLACEHOLDER_PATTERN.finditer(text)
+        match.group(0) for text in texts for match in ISSUABLE_PLACEHOLDER.finditer(text)
     )
 
 

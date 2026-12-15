@@ -19,7 +19,16 @@ from gw_privacy.types import (
     Source,
 )
 
-from .conftest import AHV, IBAN, FakeScanner, make_policy, names_detector
+from .conftest import (
+    ACCESS_KEY,
+    AHV,
+    COMPACT_IBAN,
+    IBAN,
+    FakeScanner,
+    make_policy,
+    names_detector,
+    shape_skipping,
+)
 
 KNOWN = frozenset({"[PERSON_1]", "[EMAIL_1]", "[REDACTED]"})
 
@@ -131,3 +140,17 @@ def test_single_string_instead_of_texts_blocks(
 ) -> None:
     assert recheck_egress("a@example.com", KNOWN, policy) is Action.BLOCK
     assert scanner.calls == []
+
+
+def test_forged_token_never_counts_as_known(scanner: FakeScanner, policy: PolicySnapshot) -> None:
+    # A caller cannot widen K with a token the gateway never issues.
+    for forged in (f"[{COMPACT_IBAN}_1]", f"[SECRET_{ACCESS_KEY}_1]"):
+        assert recheck_egress([f"Wert {forged}"], KNOWN | {forged}, policy) is Action.BLOCK
+
+
+def test_forged_token_is_rechecked_with_a_scanner_that_skips_shapes(
+    monkeypatch: pytest.MonkeyPatch, scanner: FakeScanner, policy: PolicySnapshot
+) -> None:
+    monkeypatch.setattr(rules, "scan", shape_skipping(scanner))
+    assert recheck_egress([f"Konto [{COMPACT_IBAN}_1]"], KNOWN, policy) is Action.BLOCK
+    assert recheck_egress(["Konto [REDACTED] und [PERSON_1]"], KNOWN, policy) is Action.ALLOW

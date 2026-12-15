@@ -28,13 +28,17 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from .conftest import (
+    ACCESS_KEY,
     AHV,
+    COMPACT_AHV,
+    COMPACT_IBAN,
     IBAN,
     FakeScanner,
     fake_decide,
     fake_resolve,
     make_policy,
     names_detector,
+    shape_skipping,
 )
 
 MASTER_EXAMPLE = "Bitte schreibe an Demo Person (demo@example.test)."
@@ -329,6 +333,69 @@ def test_policy_block_wins_over_incomplete_detection(
     result = inspect([f"AHV {AHV}"], policy, detector)
     assert result.block_reason is BlockReason.POLICY
     assert result.detection_complete is False
+
+
+#: Placeholder-shaped tokens with a label the gateway never issues, around a sensitive value.
+_FORGED = [
+    (f"[{COMPACT_IBAN}_1]", COMPACT_IBAN, Action.REDACT),
+    (f"[IBAN_{COMPACT_IBAN}_1]", COMPACT_IBAN, Action.REDACT),
+    (f"[AHV{COMPACT_AHV}_1]", COMPACT_AHV, Action.BLOCK),
+    (f"[{ACCESS_KEY}_1]", ACCESS_KEY, Action.BLOCK),
+    (f"[SECRET_{ACCESS_KEY}_2]", ACCESS_KEY, Action.BLOCK),
+]
+
+
+@pytest.mark.parametrize(
+    ("token", "value", "action"), _FORGED, ids=["iban", "iban-label", "ahv", "key", "key-label"]
+)
+def test_forged_placeholder_does_not_hide_a_value(
+    scanner: FakeScanner, policy: PolicySnapshot, token: str, value: str, action: Action
+) -> None:
+    # Brackets hide nothing: only issuable placeholders are incoming placeholders (R-17-02).
+    assert PLACEHOLDER_PATTERN.fullmatch(token) is not None
+    plain = inspect([f"Wert {value} bitte"], policy, StaticDetector())
+    result = inspect([f"Wert {token} bitte"], policy, StaticDetector())
+    assert plain.decision is action
+    assert result.decision is action
+    assert token not in result.known_placeholders
+    if action is Action.BLOCK:
+        assert result.block_reason is BlockReason.POLICY
+        assert result.transformed_texts is None
+    else:
+        (sent,) = _released(result)
+        assert value not in sent
+        assert sent == f"Wert {token.replace(value, '[REDACTED]')} bitte"
+        assert result.known_placeholders == {"[REDACTED]"}
+
+
+def test_forged_placeholder_with_custom_term_blocks(scanner: FakeScanner) -> None:
+    policy = PolicySnapshot(
+        policy_id="pol-test",
+        version=5,
+        entity_actions=make_policy().entity_actions,
+        custom_terms=("Falke",),
+    )
+    result = inspect(["Stand [PROJEKT_FALKE_2]"], policy, StaticDetector())
+    assert result.block_reason is BlockReason.POLICY
+
+
+def test_scanner_that_skips_placeholder_shapes_still_sees_forged_content(
+    monkeypatch: pytest.MonkeyPatch, scanner: FakeScanner, policy: PolicySnapshot
+) -> None:
+    monkeypatch.setattr(rules, "scan", shape_skipping(scanner))
+    result = inspect([f"Konto [{COMPACT_IBAN}_1] bitte"], policy, StaticDetector())
+    assert _released(result) == ("Konto [[REDACTED]_1] bitte",)
+    blocked = inspect([f"AHV [AHV{COMPACT_AHV}_1]"], policy, StaticDetector())
+    assert blocked.block_reason is BlockReason.POLICY
+
+
+def test_unknown_label_is_ordinary_text(scanner: FakeScanner, policy: PolicySnapshot) -> None:
+    texts = ["Siehe [ANHANG_1] und [PERSONX_1] von Anna Muster", "[HIGH_RISK_1] [IP_2]"]
+    result = inspect(texts, policy, names_detector("Anna Muster"))
+    # Unknown labels reserve no number and are not known; issuable labels are (R-17-02).
+    assert _released(result) == ("Siehe [ANHANG_1] und [PERSONX_1] von [PERSON_1]", texts[1])
+    assert result.known_placeholders == {"[PERSON_1]", "[HIGH_RISK_1]", "[IP_2]", "[REDACTED]"}
+    assert _nonzero(result) == {DataClass.PERSON: 1}
 
 
 _WORDS = ["Termin", "morgen", "Bericht", "bitte", "senden", "an", "und", "Gruss"]

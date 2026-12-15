@@ -9,13 +9,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from gw_privacy import policy as policy_engine
-from gw_privacy import resolve, rules
+from gw_privacy import resolve
 from gw_privacy._findings import (
     PlaceholderSpans,
     check_bounds,
     count_by_class,
     detector_findings_valid,
     empty_counts,
+    known_tokens,
+    scan_rules,
     strongest_action,
     verify_resolution,
 )
@@ -24,7 +26,6 @@ from gw_privacy.output import check_output
 from gw_privacy.ports import LocalClassifier
 from gw_privacy.transform import find_incoming_placeholders, transform
 from gw_privacy.types import (
-    REDACTED_TOKEN,
     Action,
     BlockReason,
     ClassificationContext,
@@ -111,7 +112,10 @@ def _inspect(
         return blocked(BlockReason.POLICY)
 
     result = transform(texts, [analysis.resolved for analysis in analyses], policy)
-    known = result.issued | result.incoming | {REDACTED_TOKEN}
+    known = known_tokens(result.issued | result.incoming)
+    # Independent recheck of the exact payload (INV-06), detector included. With a model
+    # classifier this doubles the latency, and a non-deterministic extra finding blocks with
+    # EGRESS_RECHECK (fail closed, never a leak). Accepted for D1.
     if recheck_egress(result.texts, known, policy, detector) is not Action.ALLOW:
         return blocked(BlockReason.EGRESS_RECHECK)
     return InspectionResult(
@@ -127,13 +131,13 @@ def _inspect(
 def _analyse(
     text: str, incoming: frozenset[str], policy: PolicySnapshot, detector: LocalClassifier
 ) -> _TextAnalysis:
-    findings = list(rules.scan(text, custom_terms=policy.custom_terms))
-    check_bounds(findings, len(text))
+    # Rule scan of the text and of its neutral view: forged placeholder-shaped tokens hide nothing.
+    findings = scan_rules(text, policy)
     result = detector.classify(text, ClassificationContext(direction=Direction.INPUT))
     valid = detector_findings_valid(result.findings, len(text))
     if valid:
         findings.extend(result.findings)
-    # R-17-02: incoming placeholders are no findings and stay unchanged.
+    # R-17-02: incoming placeholders (issuable tokens only) are no findings and stay unchanged.
     raw = tuple(PlaceholderSpans(text, incoming).without_contained(findings))
     resolved = tuple(resolve.resolve_overlaps(raw, policy))
     check_bounds(resolved, len(text))

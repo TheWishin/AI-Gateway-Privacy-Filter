@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from gw_privacy import rules
-from gw_privacy._findings import PlaceholderSpans, check_bounds, detector_findings_valid
+from gw_privacy._findings import (
+    PlaceholderSpans,
+    check_bounds,
+    detector_findings_valid,
+    known_tokens,
+    scan_rules,
+)
 from gw_privacy.ports import LocalClassifier
 from gw_privacy.types import (
-    REDACTED_TOKEN,
     Action,
     ClassificationContext,
     Direction,
@@ -27,12 +31,13 @@ def recheck_egress(
     Returns ALLOW only if no finding remains outside known placeholders; otherwise BLOCK.
     Any exception inside counts as BLOCK. Must be called on the exact texts that are sent.
     Findings of an entity type the policy allows (ALLOW) are not transformed by design and do
-    not count; document flags count unless their class is allowed.
+    not count; document flags count unless their class is allowed. Only placeholders the gateway
+    can issue (labels from ``PLACEHOLDER_LABEL``) count as known, whatever the caller passes.
     """
     try:
         if isinstance(texts, str):
             raise TypeError("texts must be a sequence of texts")
-        known = frozenset(known_placeholders) | {REDACTED_TOKEN}
+        known = known_tokens(known_placeholders)
         for text in texts:
             if not _text_is_clean(text, known, policy, detector):
                 return Action.BLOCK
@@ -47,7 +52,7 @@ def _text_is_clean(
     policy: PolicySnapshot,
     detector: LocalClassifier | None,
 ) -> bool:
-    findings = list(rules.scan(text, custom_terms=policy.custom_terms))
+    findings = scan_rules(text, policy)
     if detector is not None:
         result = detector.classify(text, ClassificationContext(direction=Direction.INPUT))
         if not result.complete or not detector_findings_valid(result.findings, len(text)):

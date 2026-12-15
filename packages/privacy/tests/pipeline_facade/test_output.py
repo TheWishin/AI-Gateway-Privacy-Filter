@@ -23,7 +23,7 @@ from gw_privacy.types import (
     Source,
 )
 
-from .conftest import AHV, IBAN, FakeScanner, make_policy, names_detector
+from .conftest import AHV, COMPACT_IBAN, IBAN, FakeScanner, make_policy, names_detector
 
 #: Request R1 of T04: issued [PERSON_1] and [EMAIL_1].
 KNOWN = frozenset({"[PERSON_1]", "[EMAIL_1]", "[REDACTED]"})
@@ -273,3 +273,15 @@ def test_detector_gets_output_direction(scanner: FakeScanner, policy: PolicySnap
 
     _released(check_output("Hallo", KNOWN, policy, ScriptedDetector(script)))
     assert seen == [Direction.OUTPUT]
+
+
+def test_forged_token_in_answer_becomes_unknown(
+    scanner: FakeScanner, policy: PolicySnapshot
+) -> None:
+    # Only issuable placeholders are known, whatever the caller passes (R-17-07).
+    forged = f"[{COMPACT_IBAN}_1]"
+    for known in (KNOWN, KNOWN | {forged, "[ANHANG_1]"}):
+        result = check_output(f"Konto {forged}, siehe [ANHANG_1] und [PERSON_1]", known, policy)
+        assert _released(result) == "Konto [UNBEKANNT], siehe [UNBEKANNT] und [PERSON_1]"
+        assert result.placeholders_unknown == 2
+        assert result.decision is Action.ALLOW
