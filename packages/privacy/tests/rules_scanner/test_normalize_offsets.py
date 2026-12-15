@@ -8,7 +8,12 @@ import unicodedata
 
 import pytest
 from gw_privacy.normalize import NormalizationError, NormalizedText, normalize
-from gw_privacy.normalize._chars import FORMAT_RANGES, REMOVABLE_PATTERN, is_removable
+from gw_privacy.normalize._chars import (
+    FORMAT_RANGES,
+    REMOVABLE_PATTERN,
+    has_blocked_characters,
+    is_removable,
+)
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
@@ -82,8 +87,10 @@ def _view_or_skip(text: str) -> NormalizedText:
     try:
         return normalize(text)
     except NormalizationError as error:
-        # Only the documented limits may refuse a short text.
-        assert error.code in {"EXPANSION_LIMIT", "SEGMENT_TOO_LONG"}
+        # Only the documented limits and blocking characters may refuse a short text.
+        assert error.code in {"EXPANSION_LIMIT", "SEGMENT_TOO_LONG"} or (
+            error.code == "FORBIDDEN_CHARACTER" and has_blocked_characters(text)
+        )
         assume(False)
         raise
 
@@ -202,6 +209,63 @@ def test_normalize_refuses_with_code_only(text: str, code: str) -> None:
     assert info.value.code == code
     assert str(info.value) == code
     assert "Anna" not in repr(info.value)
+
+
+def _tags(payload: str) -> str:
+    """Tag characters (invisible ASCII) for ``payload``."""
+    return "".join(chr(0xE0000 + ord(char)) for char in payload)
+
+
+BLACK_FLAG = "\N{WAVING BLACK FLAG}"
+CANCEL_TAG = "\N{CANCEL TAG}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "AHV " + _tags("756.1234.5678.97"),  # invisible copy of a value (ASCII smuggling)
+        "Hallo" + _tags(" STRENG VERTRAULICH"),
+        "a\N{LANGUAGE TAG}b",
+        BLACK_FLAG + _tags("usca") + CANCEL_TAG,  # not an RGI subdivision flag
+        BLACK_FLAG + _tags("gbsct"),  # cancel tag missing
+        "Gruss" + CANCEL_TAG,
+        "a\N{INHIBIT SYMMETRIC SWAPPING}b",  # deprecated format characters U+206A-206F
+        "a\N{NOMINAL DIGIT SHAPES}b",
+        "a\N{INTERLINEAR ANNOTATION ANCHOR}b\N{INTERLINEAR ANNOTATION TERMINATOR}",
+        "a" + chr(0x2065) + "b",
+        "a" + chr(0xFFF0) + "b",
+        "a" + chr(0xE0080) + "b",
+    ],
+    ids=[
+        "tag-value",
+        "tag-marker",
+        "language-tag",
+        "flag-not-rgi",
+        "flag-without-cancel",
+        "cancel-tag",
+        "deprecated-206a",
+        "deprecated-206f",
+        "annotation",
+        "unassigned-2065",
+        "unassigned-fff0",
+        "tag-block-unassigned",
+    ],
+)
+def test_blocking_characters_refuse_the_text(text: str) -> None:
+    """ADR-015 N2: these are not removed, the text is refused (the scan blocks)."""
+    with pytest.raises(NormalizationError) as info:
+        normalize(text)
+    assert info.value.code == "FORBIDDEN_CHARACTER"
+    assert has_blocked_characters(text)
+
+
+@pytest.mark.parametrize("payload", ["gbeng", "gbsct", "gbwls"])
+def test_tag_characters_of_rgi_subdivision_flags_are_removed(payload: str) -> None:
+    flag = BLACK_FLAG + _tags(payload) + CANCEL_TAG
+    result = normalize(f"Gruss {flag} und {flag}!")
+    assert result.analysis == f"Gruss {BLACK_FLAG} und {BLACK_FLAG}!"
+    assert result.removed_invisible == 2 * (len(payload) + 1)
+    assert not has_blocked_characters(flag)
 
 
 def test_normalize_refuses_non_text() -> None:

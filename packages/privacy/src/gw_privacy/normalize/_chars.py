@@ -67,6 +67,45 @@ def _char_class(ranges: tuple[tuple[int, int], ...]) -> str:
 REMOVABLE_PATTERN: Final = re.compile(_char_class(REMOVABLE_RANGES))
 
 
+#: Code points that block the whole text (ADR-015 N2, class ``block``): the unassigned U+2065,
+#: deprecated format characters, interlinear annotation and its unassigned neighbours, and the
+#: tag block outside the tag characters (language tag U+E0001, unassigned code points).
+BLOCKED_RANGES: Final[tuple[tuple[int, int], ...]] = (
+    (0x2065, 0x2065),
+    (0x206A, 0x206F),
+    (0xFFF0, 0xFFFB),
+    (0xE0000, 0xE001F),
+    (0xE0080, 0xE00FF),
+    (0xE01F0, 0xE0FFF),
+)
+
+#: Matches one code point that blocks the text.
+BLOCKED_PATTERN: Final = re.compile(_char_class(BLOCKED_RANGES))
+
+#: Tag characters U+E0020-E007F: invisible copies of ASCII that a model can read. They are only
+#: allowed inside the emoji tag sequences of the RGI subdivision flags (England, Scotland,
+#: Wales); anywhere else they block (ADR-015 N2, class ``tag``; threat LT-08).
+TAG_PATTERN: Final = re.compile("[\U000e0020-\U000e007f]")
+RGI_TAG_PAYLOADS: Final = ("gbeng", "gbsct", "gbwls")
+RGI_TAG_SEQUENCE: Final = re.compile(
+    "\U0001f3f4(?:"
+    + "|".join(
+        "".join(chr(0xE0000 + ord(char)) for char in payload) for payload in RGI_TAG_PAYLOADS
+    )
+    + ")\U000e007f"
+)
+
+
+def has_blocked_characters(text: str) -> bool:
+    """True if ``text`` holds a code point that blocks it: a ``BLOCKED_RANGES`` code point or a
+    tag character outside an RGI flag sequence."""
+    if BLOCKED_PATTERN.search(text) is not None:
+        return True
+    if TAG_PATTERN.search(text) is None:
+        return False
+    return TAG_PATTERN.search(RGI_TAG_SEQUENCE.sub("", text)) is not None
+
+
 def is_removable(char: str) -> bool:
     """True if the normalizer removes ``char`` from the analysis view."""
     return REMOVABLE_PATTERN.fullmatch(char) is not None

@@ -3,8 +3,11 @@
 Frozen signatures (D1-02). D1-03 replaces the bodies, not the names or parameters.
 
 The analysis view is ``NFKC(keep(text))``: invisible format characters (zero-width
-characters, bidi controls, soft hyphen, BOM, tag characters, variation selectors, Hangul
-fillers and non-whitespace control characters) are removed, the rest is NFKC-normalized.
+characters, bidi controls, soft hyphen, BOM, variation selectors, Hangul fillers,
+non-whitespace control characters and the tag characters of RGI flag emoji) are removed, the
+rest is NFKC-normalized. Tag characters anywhere else, deprecated format characters and
+interlinear annotation refuse the text (``FORBIDDEN_CHARACTER``, ADR-015 N2): removing them
+would hide content from every recognizer while it still reaches the provider.
 NFKC can expand (ligatures) and contract (combining sequences) text, so the kept characters
 are cut into segments at positions where NFKC cannot interact across the cut; every analysis
 character of a segment maps to the first original index of that segment. A view span thus
@@ -26,6 +29,7 @@ from gw_privacy.normalize._chars import (
     REMOVABLE_PATTERN,
     SEGMENT_FLOOD_PATTERN,
     composition_seconds,
+    has_blocked_characters,
 )
 
 __all__ = ["NormalizationError", "NormalizedText", "normalize"]
@@ -94,7 +98,8 @@ class NormalizedText:
 
 
 def normalize(text: str) -> NormalizedText:
-    """Build the analysis view of ``text``. Raises ``NormalizationError`` (never with text)."""
+    """Build the analysis view of ``text``. Raises ``NormalizationError`` (never with text),
+    also for the characters that block a text (``FORBIDDEN_CHARACTER``)."""
     value: object = text
     if not isinstance(value, str):
         raise NormalizationError("INVALID_INPUT")
@@ -107,6 +112,8 @@ def normalize(text: str) -> NormalizedText:
             return NormalizedText(analysis=value, offsets=tuple(range(size + 1)))
     elif _SURROGATE.search(value) is not None:
         raise NormalizationError("LONE_SURROGATE")
+    elif has_blocked_characters(value):
+        raise NormalizationError("FORBIDDEN_CHARACTER")
 
     removed = [match.start() for match in REMOVABLE_PATTERN.finditer(value)]
     kept_index: Sequence[int]

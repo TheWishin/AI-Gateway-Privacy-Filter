@@ -217,6 +217,85 @@ def test_password_assignment_variants(text: str, value: str, certainty: Certaint
     only(text, EntityType.SECRET, value, certainty)
 
 
+PW = "pass" + "word"
+P_DE = "Pass" + "wort"
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        # A rejected short keyword must not swallow the assignment after it (review SEC-1).
+        ("login({to" + "ken:null," + PW + ':"S3cr3t!Pass"})', "S3cr3t!Pass"),
+        ("connect(to" + "ken=None," + PW + "=S3cr3t!Pass)", "S3cr3t!Pass)"),
+        ("to" + "ken=abc;" + PW + "=S3cr3t!Pass", "S3cr3t!Pass"),
+        ("Server=db;to" + "ken=;P" + "wd=S3cr3t!Pass;", "S3cr3t!Pass;"),
+        ("sec" + "ret=(none),Kenn" + "wort=S3cr3t!Pass", "S3cr3t!Pass"),
+        ("pw=[]," + P_DE + "=S3cr3t!Pass", "S3cr3t!Pass"),
+        ("to" + "ken=x;api_" + "key=S3cr3t!Pass", "S3cr3t!Pass"),
+        ("pw=(),client_" + "secret=S3cr3t!Pass", "S3cr3t!Pass"),
+    ],
+)
+def test_assignment_after_a_rejected_short_keyword_is_found(text: str, value: str) -> None:
+    only(text, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "certainty"),
+    [
+        # Compound and camelCase keys ending in a password or key word (review SEC-4, FN-1).
+        ("Initial" + PW[:4].lower() + "wort: Start2026!", "Start2026!", CONFIRMED),
+        ("Standardkenn" + "wort: Willkommen2026", "Willkommen2026", CONFIRMED),
+        ('{"db' + PW.capitalize() + '": "S3cr3t!Pass"}', "S3cr3t!Pass", CONFIRMED),
+        ("user" + PW.capitalize() + "=S3cr3t!Pass", "S3cr3t!Pass", CONFIRMED),
+        ("openaiApi" + "Key: abc123def456", "abc123def456", CONFIRMED),
+        # A connecting word before the colon (review FN-2).
+        ("Das " + P_DE + " lautet: Sommer2026!", "Sommer2026!", CONFIRMED),
+        ("The " + PW + " is: Summer2026!", "Summer2026!", CONFIRMED),
+        # Further separators and aligned blanks (review SEC-5).
+        (PW + " := S3cr3t!Pass", "S3cr3t!Pass", CONFIRMED),
+        ("'" + PW + "' => 'S3cr3t!Pass'", "S3cr3t!Pass", CONFIRMED),
+        (PW + " " * 12 + "= S3cr3t!Pass", "S3cr3t!Pass", CONFIRMED),
+        # Trailing punctuation does not turn a word into a symbol value (review FP-3).
+        (P_DE + ": Sonnenblume.", "Sonnenblume.", HEURISTIC),
+        ("to" + "ken: abc123def.", "abc123def.", CONFIRMED),
+    ],
+)
+def test_password_assignment_layouts(text: str, value: str, certainty: Certainty) -> None:
+    only(text, EntityType.SECRET, value, certainty)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Status and prose words after a password keyword (review FP-1).
+        P_DE + ": zur\N{LATIN SMALL LETTER U WITH DIAERESIS}ckgesetzt",
+        PW.capitalize() + ": changed",
+        P_DE + ": mindestens 12 Zeichen",
+        P_DE + ": erhalten Sie separat",
+        "Mot de " + "passe : modifi\N{LATIN SMALL LETTER E WITH ACUTE}",
+        "Status " + P_DE + ": abgelaufen.",
+        '{"' + PW + '": {"type": "string", "minLength": 12}}',
+        # Masked values.
+        P_DE + ": ********",
+        P_DE + ": xxxxxxxx",
+        # Counts and prices after "Token" (review FP-2).
+        "Max. To" + "ken: 128000",
+        "Kosten pro To" + "ken: 0.000015 USD",
+        "Input-To" + "ken: 1500, Output-To" + "ken: 200000",
+        "To" + "ken = 128'000",
+        # Short words inside identifiers.
+        "maxTo" + "ken: 2048",
+        "OLDP" + "WD=/home/user/projekt",
+        # Prose after a key keyword, also with a full stop (review FP-3).
+        "API-" + "Key: hinterlegt.",
+        "Client-" + "Secret: rotiert.",
+        "Status Access-" + "Token: abgelaufen!",
+    ],
+)
+def test_password_assignment_negative(text: str) -> None:
+    assert found(text) == []
+
+
 def test_provider_key_without_digit_is_heuristic() -> None:
     key = "sk-" + "proj-" + "A" * 20
     assert found(f"{key} {'B' * 20}") == [("SECRET", key, "heuristic")]

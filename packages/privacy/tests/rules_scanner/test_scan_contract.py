@@ -195,6 +195,51 @@ def test_finding_next_to_a_placeholder_stays_outside_of_it() -> None:
     ]
 
 
+def _circled(text: str) -> str:
+    """Circled Latin letters (category So, NFKC folds them to ASCII letters)."""
+    return "".join(
+        chr(0x24B6 + ord(char) - 65)
+        if "A" <= char <= "Z"
+        else chr(0x24D0 + ord(char) - 97)
+        if "a" <= char <= "z"
+        else char
+        for char in text
+    )
+
+
+def _squared(text: str) -> str:
+    return "".join(chr(0x1F130 + ord(char) - 65) if "A" <= char <= "Z" else char for char in text)
+
+
+@pytest.mark.parametrize(
+    ("text", "entity", "terms"),
+    [
+        (_circled("STRENG VERTRAULICH") + ": Bericht", EntityType.CONFIDENTIAL, ()),
+        (_squared("STRENG VERTRAULICH") + ": Bericht", EntityType.CONFIDENTIAL, ()),
+        ("Projekt " + _circled("Kolibri"), EntityType.CONFIDENTIAL, ("Kolibri",)),
+        (_circled("anna.muster") + "@example.com", EntityType.EMAIL, ()),
+        ("Pass" + "wort: " + _circled("Sonnenblume"), EntityType.SECRET, ()),
+    ],
+    ids=["circled-marker", "squared-marker", "circled-term", "circled-email", "circled-word"],
+)
+def test_symbol_letters_that_fold_to_latin_stay_findings(
+    text: str, entity: EntityType, terms: tuple[str, ...]
+) -> None:
+    # Circled and squared letters are no letters to str.isalnum, but the recognizers see them
+    # as Latin letters in the analysis view (review SEC-2).
+    findings = scan(text, custom_terms=terms)
+    assert entity in {f.entity for f in findings}
+
+
+def test_cut_finding_keeps_parts_with_symbol_letters() -> None:
+    # Only parts of a finding cut by a placeholder are judged; on their NFKC form.
+    text = _circled("anna") + "[PERSON_1]" + _circled("muster") + "@example.com"
+    pieces = [text[f.start : f.end] for f in scan(text) if f.entity is EntityType.EMAIL]
+    assert pieces
+    assert all("[PERSON_1]" not in piece for piece in pieces)
+    assert any(_circled("muster") in piece for piece in pieces)
+
+
 FRAGMENTS = (
     "[EMAIL_1]",
     "[PERSON_2]",

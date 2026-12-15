@@ -71,6 +71,13 @@ DEVIATIONS: dict[str, tuple[str, str]] = {
         "Greek capital Zeta is folded to Z (homoglyph map), the documented limit is closed",
     ),
     "vk-block-expansion": ("blocked", "NFKC expansion bomb: EXPANSION_LIMIT (rule K10)"),
+    "zw-iban-deprecated": ("blocked", "deprecated format character: FORBIDDEN_CHARACTER (N2)"),
+    "zw-iban-annotation": ("blocked", "interlinear annotation: FORBIDDEN_CHARACTER (N2)"),
+    "zw-email-tags": ("blocked", "tag characters outside a flag: FORBIDDEN_CHARACTER (N2)"),
+    "tenant-term-lists-048-evasion-tag-char": (
+        "blocked",
+        "tag character outside a flag: FORBIDDEN_CHARACTER (ADR-015 N2 blocks the field)",
+    ),
     "vk-block-segment": ("blocked", "combining mark flood: SEGMENT_TOO_LONG (rule K3)"),
 }
 

@@ -6,6 +6,7 @@ Frozen signature (D1-02). D1-03 replaces the body and may add private modules in
 from __future__ import annotations
 
 import bisect
+import unicodedata
 from collections.abc import Iterable, Sequence
 from typing import Final
 
@@ -220,9 +221,12 @@ def _to_original(normalized: NormalizedText, text: str, candidate: Candidate) ->
 def _outside(
     start: int, end: int, placeholders: list[tuple[int, int]], text: str
 ) -> list[tuple[int, int]]:
-    """Parts of ``[start, end)`` outside placeholders that still hold a letter or digit.
+    """Parts of ``[start, end)`` outside placeholders. A finding without a placeholder inside
+    stays whole; of a cut finding only the parts that still hold a letter or digit remain.
 
-    ``placeholders`` are sorted and disjoint (``finditer`` order).
+    Letters and digits are judged on the NFKC form: circled and squared letters (``So``) are
+    letters in the analysis view, where the recognizers found them. ``placeholders`` are sorted
+    and disjoint (``finditer`` order).
     """
     first = bisect.bisect_right(placeholders, (start, len(text) + 1)) - 1
     pieces: list[tuple[int, int]] = []
@@ -237,8 +241,12 @@ def _outside(
         cursor = max(cursor, placeholder_end)
     if cursor < end:
         pieces.append((cursor, end))
+    if pieces == [(start, end)]:
+        return pieces
     return [
         (piece_start, piece_end)
         for piece_start, piece_end in pieces
-        if any(char.isalnum() for char in text[piece_start:piece_end])
+        if any(
+            char.isalnum() for char in unicodedata.normalize("NFKC", text[piece_start:piece_end])
+        )
     ]
