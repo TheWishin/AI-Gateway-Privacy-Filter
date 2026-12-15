@@ -323,6 +323,16 @@ class _ChatRun:
                 )
             audit.finish_failed(ErrorCode.PRIVACY_UNAVAILABLE, dispatched=True, output=stage)
             raise unavailable(dispatched=True, stage="output", headers=headers)
+        if not output.text.strip():
+            # A cut answer can lose its only, unfinished word in the output check. An answer
+            # without visible text is not passed on, as in the adapters (OP-3, option B).
+            raise self._provider_failure(
+                ProviderReason.RESPONSE_SCHEMA,
+                timed_out=False,
+                dispatched=True,
+                audit=audit,
+                headers=headers,
+            )
         return output.text, stage
 
 
