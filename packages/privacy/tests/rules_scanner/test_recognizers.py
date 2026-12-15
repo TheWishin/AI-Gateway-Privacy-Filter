@@ -454,6 +454,265 @@ def test_password_assignment_recheck_negative(text: str) -> None:
     assert found(text) == []
 
 
+PW_UP = PW.upper()
+KW = "Kenn" + "wort"
+A_UML = "\N{LATIN SMALL LETTER A WITH DIAERESIS}"
+O_UML = "\N{LATIN SMALL LETTER O WITH DIAERESIS}"
+E_ACUTE = "\N{LATIN SMALL LETTER E WITH ACUTE}"
+RANDOM_VALUE = "Xk7pQ9mZ2aBc" + "DeFgHiJk"
+SENDGRID = (
+    "S" + "G." + "Xk7pQ9mZ2aBcDeFgHiJkLm" + "." + "Nq4rSt8uVwXyZ1a2B3c4D5e6F7g8H9i0J1k2L3m4N5o"
+)
+MAPBOX = (
+    "sk." + "ey" + "J1IjoiYW5uYW11c3RlciIsImEiOiJjbHgxMjM0NTYifQ" + "." + "Xk7pQ9mZ2aBcDeFgHiJkLm"
+)
+DISCORD = "MTk4NjIyNDgzNDcxOTI1MjQ4" + "." + "Gx2FMQ" + "." + "ZnCjm1XVW7vRze4b7Cq4se7kKWs"
+DJANGO = "k9x2m(7q!w@e#r$t%y^u&i" + "*o-p_a=s+d)f8g"
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "certainty"),
+    [
+        # Compound, dotted and camelCase keys keep values with a digit or symbol (R3-MC-01).
+        ("SENDGRID_API_" + "KEY=" + SENDGRID, SENDGRID, CONFIRMED),
+        ("spring.datasource." + PW + "=Max.Muster2026", "Max.Muster2026", CONFIRMED),
+        ("MYSQL_ROOT_" + PW_UP + "=Xk7(pQ9!mZ", "Xk7(pQ9!mZ", CONFIRMED),
+        ("db_" + PW + ": Max.Muster2026", "Max.Muster2026", CONFIRMED),
+        ("Neues Root-" + P_DE + ": Max.Muster2026", "Max.Muster2026", CONFIRMED),
+        ("admin-" + PW + ": Ab3$dE(fG!xY", "Ab3$dE(fG!xY", CONFIRMED),
+        ("DJANGO_SECRET_" + "KEY=" + DJANGO, DJANGO, CONFIRMED),
+        ("MAPBOX_SECRET_" + "KEY=" + MAPBOX, MAPBOX, CONFIRMED),
+        ("DISCORD_API_" + "KEY=" + DISCORD, DISCORD, CONFIRMED),
+        ("db" + PW.capitalize() + "=Winter.Sonne2026", "Winter.Sonne2026", CONFIRMED),
+        # One word or joined words as the only value of a compound key (R3-MC-02).
+        ("MAIL_" + PW_UP + "=qwertzuiopasdfgh", "qwertzuiopasdfgh", HEURISTIC),
+        ("App-" + P_DE + ": abcd-efgh-ijkl-mnop", "abcd-efgh-ijkl-mnop", CONFIRMED),
+        ("APP_" + PW_UP + "=abcd-efgh-ijkl-mnop", "abcd-efgh-ijkl-mnop", CONFIRMED),
+        ("DB_" + PW_UP + "=Sonnenblume", "Sonnenblume", HEURISTIC),
+        ("POSTGRES_" + PW_UP + ": Sonnenblume", "Sonnenblume", HEURISTIC),
+        ('{"db_' + PW + '": "Sonnenblume"}', "Sonnenblume", HEURISTIC),
+        ("WLAN-" + P_DE + ": Sonnenblume", "Sonnenblume", HEURISTIC),
+        ("E-Mail-" + P_DE + ": Sonnenblume", "Sonnenblume", HEURISTIC),
+        ("db." + PW + " = Sonnenblume", "Sonnenblume", HEURISTIC),
+        ("WLAN-" + P_DE + ": Kaffee-Pause-Montag", "Kaffee-Pause-Montag", CONFIRMED),
+        ("smtp" + PW.capitalize() + "=qwertzuiopasdfgh", "qwertzuiopasdfgh", HEURISTIC),
+        ("Initial" + P_DE.lower() + ": Willkommen", "Willkommen", HEURISTIC),
+        (
+            "wifi" + PW.capitalize() + ": correct-horse-battery-staple",
+            "correct-horse-battery-staple",
+            CONFIRMED,
+        ),
+        # "&" belongs to the value unless another field follows (R3-MC-03).
+        ("PW: Haus&Garten2026", "Haus&Garten2026", CONFIRMED),
+        ("sec" + "ret: Ab3&xY9!kLm", "Ab3&xY9!kLm", CONFIRMED),
+        ("to" + "ken=Xk7&pQ9mZ2", "Xk7&pQ9mZ2", CONFIRMED),
+        ("client sec" + "ret: Ab3&xY9!kL", "Ab3&xY9!kL", CONFIRMED),
+        ("WLAN PW: Sommer&Winter2026", "Sommer&Winter2026", CONFIRMED),
+        # Short values with a digit or symbol; decoration counts (R3-MC-05).
+        (P_DE + ": Hund1!", "Hund1!", CONFIRMED),
+        ("pw: Hund1!", "Hund1!", CONFIRMED),
+        ("Das " + P_DE + " lautet: Rot12!", "Rot12!", CONFIRMED),
+        (P_DE + ": **4711**", "**4711**", CONFIRMED),
+        (P_DE + ": `Haus1!`", "`Haus1!`", CONFIRMED),
+        (P_DE + ": 12345!", "12345!", CONFIRMED),
+        # One layout signal alone does not make a single word prose (R3-MC-06).
+        ("Das " + P_DE + " ist: Sonnenblume", "Sonnenblume", HEURISTIC),
+        ("Benutzer:       anna.muster\n" + P_DE + ":       Sonnenblume", "Sonnenblume", HEURISTIC),
+        (P_DE + "       : Sonnenblume", "Sonnenblume", HEURISTIC),
+        ("Le mot de " + "passe est : soleillevant", "soleillevant", HEURISTIC),
+        ("The " + PW + " is: sunflower", "sunflower", HEURISTIC),
+        # The default of a shell or compose template is decided as a value (R3-MC-07).
+        (
+            "POSTGRES_" + PW_UP + ": ${PG_PASS:-Sommer2026!}",
+            "${PG_PASS:-Sommer2026!}",
+            CONFIRMED,
+        ),
+        (
+            "DB_" + PW_UP + "=${DB_" + PW_UP + "-Xk7pQ9mZ2}",
+            "${DB_" + PW_UP + "-Xk7pQ9mZ2}",
+            CONFIRMED,
+        ),
+        # Names with a digit are no template, a price needs a separator or unit (R3-MC-08).
+        (P_DE + ": {Sommer2026}", "{Sommer2026}", CONFIRMED),
+        (P_DE + ": %Sommer2026%", "%Sommer2026%", CONFIRMED),
+        (P_DE + ": {{Sommer2026}}", "{{Sommer2026}}", CONFIRMED),
+        (P_DE + ": $ADMIN2026", "$ADMIN2026", CONFIRMED),
+        (P_DE + ": ADMIN_PASS_2026", "ADMIN_PASS_2026", CONFIRMED),
+        (KW + ": Mein" + P_DE, "Mein" + P_DE, HEURISTIC),
+        (P_DE + ": my" + "secret", "my" + "secret", HEURISTIC),
+        ("Login: admin, " + P_DE + ": " + PW, PW, HEURISTIC),
+        ("api_" + "key: KEY_8F3A9C2D7E1B4A6C", "KEY_8F3A9C2D7E1B4A6C", CONFIRMED),
+        ("API-" + "Key: abcd-efgh-ijkl-mnop", "abcd-efgh-ijkl-mnop", CONFIRMED),
+        (P_DE + ": 2026CHF", "2026CHF", CONFIRMED),
+        (P_DE + ": $1234567", "$1234567", CONFIRMED),
+        ("p" + "wd: /Xk7pQ9-2026", "/Xk7pQ9-2026", CONFIRMED),
+        (P_DE + ": +=+=+=+= Sommer2026!", "Sommer2026!", CONFIRMED),
+        ("to" + "ken: 48151623", "48151623", CONFIRMED),
+    ],
+)
+def test_password_assignment_round3_values(text: str, value: str, certainty: Certainty) -> None:
+    only(text, EntityType.SECRET, value, certainty)
+
+
+def test_password_assignment_in_an_env_file_finds_every_value() -> None:
+    text = (
+        "APP_ENV=production\nDB_HOST=db.internal\nDB_USER=app\n"
+        + ("DB_" + PW_UP + "=Hq8(zT3!vW\n")
+        + ("MAIL_" + PW_UP + "=qwertzuiopasdfgh\n")
+        + ("SENDGRID_API_" + "KEY=" + SENDGRID + "\n")
+    )
+    secret = EntityType.SECRET.value
+    assert found(text) == [
+        (secret, "Hq8(zT3!vW", CONFIRMED.value),
+        (secret, "qwertzuiopasdfgh", HEURISTIC.value),
+        (secret, SENDGRID, CONFIRMED.value),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        # A status word does not hide the credential after it (R3-MC-04).
+        (P_DE + ": erfolgreich ge" + A_UML + "ndert auf P@ssw0rd2026", "P@ssw0rd2026"),
+        (PW.capitalize() + ": successfully changed to Summer@2026", "Summer@2026"),
+        (PW.capitalize() + ": reset. New one: Summer2026!", "Summer2026!"),
+        (P_DE + ": aktiv, Sommer@2026", "Sommer@2026"),
+        (PW.capitalize() + ": reset, temporary one is Xk7=pQ9!", "Xk7=pQ9!"),
+        (PW.capitalize() + ": changed to P@ssw0rd2026", "P@ssw0rd2026"),
+        (P_DE + ": zur" + U_UML + "ckgesetzt auf Willkommen@2026", "Willkommen@2026"),
+        (P_DE + ": zur" + U_UML + "ckgesetzt auf 482913", "482913"),
+        (P_DE + ": zur" + U_UML + "ckgesetzt auf 15.03.1985", "15.03.1985"),
+        (P_DE + ": zur" + U_UML + "ckgesetzt. Neu: Sommer2026!", "Sommer2026!"),
+        (PW.capitalize() + ": temporary P@ss2026!", "P@ss2026!"),
+        ("Mot de " + "passe : modifi" + E_ACUTE + " en Soleil@2026", "Soleil@2026"),
+        (
+            PW.capitalize() + ": changed by the helpdesk team this morning to Summer2026!",
+            "Summer2026!",
+        ),
+        (P_DE + ": ge" + A_UML + "ndert\nSommer2026!", "Sommer2026!"),
+        # A credential in brackets, a leet word, a list bullet on the next line.
+        (P_DE + ": zur" + U_UML + "ckgesetzt (Sommer2026!)", "(Sommer2026!)"),
+        (P_DE + ": ge" + A_UML + "ndert, S3cr3t", "S3cr3t"),
+        (P_DE + ":\n- Sommer2026!", "Sommer2026!"),
+        (P_DE + ": \N{EN DASH} Sommer2026!", "Sommer2026!"),
+    ],
+)
+def test_credential_after_a_status_word_round3(text: str, value: str) -> None:
+    only(text, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        # Bold labels, angle brackets, inline tags (R3-MC-09).
+        ("**" + P_DE + "**: Sommer2026!", "Sommer2026!"),
+        ("**" + P_DE + ":** Winter2026", "Winter2026"),
+        (P_DE + ": <Sommer2026!>", "Sommer2026!"),
+        (P_DE + ": <code>Sommer2026!</code>", "Sommer2026!"),
+        # App passwords with blanks, plural keywords, camelCase short keywords (R3-MC-09).
+        ("Gmail App-" + P_DE + ": abcd efgh ijkl mnop", "abcd efgh ijkl mnop"),
+        (PW.capitalize() + "s: Summer2026!, Winter2026!", "Summer2026!,"),
+        ("Passw" + O_UML + "rter: Sommer2026!", "Sommer2026!"),
+        ("api" + "Token=" + RANDOM_VALUE, RANDOM_VALUE),
+        ("jwt" + "Secret: '" + RANDOM_VALUE + "'", RANDOM_VALUE),
+        # Line and unit separators that the normalizer keeps (R3-MC-10).
+        (P_DE + ":\x1fSommer2026!", "Sommer2026!"),
+        (P_DE + ":\x0bSommer2026!", "Sommer2026!"),
+        (P_DE + ":\x85Sommer2026!", "Sommer2026!"),
+        (P_DE + ":\N{LINE SEPARATOR}Sommer2026!", "Sommer2026!"),
+        # A quoted UI text with a credential in it.
+        ('"' + PW + '": "Bitte Sommer2026! verwenden"', "Bitte Sommer2026! verwenden"),
+    ],
+)
+def test_password_assignment_round4_layouts(text: str, value: str) -> None:
+    only(text, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["gl" + "pat-" + RANDOM_VALUE, "h" + "f_" + "XkpQmZaBcDeFgHiJkLmNoPqRsTuVwXyZaB"],
+)
+def test_more_token_prefixes(value: str) -> None:
+    only("Authorization: Bearer " + value, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # The look-ahead: identifiers only after a linking word or label (FP-LOOKAHEAD).
+        PW.capitalize() + ": in 1" + PW.capitalize() + " (ask Sarah for access).",
+        "Login: ok | " + P_DE + ": ok | Server: web01-prod | Status: gr" + U_UML + "n",
+        P_DE + ": zur" + U_UML + "ckgesetzt, Ticket INC0012345",
+        PW.capitalize() + ": changed by admin01 on 2026-12-01",
+        # "ist" or "is" without separator before prose (FP-CONNECTOR-NO-SEPARATOR).
+        "Das " + P_DE + " ist 12-stellig und muss ein Sonderzeichen enthalten.",
+        "The " + PW + " is hashed with PBKDF2 and a per-user salt.",
+        "The " + PW + " is SHA-256 hashed before it is stored.",
+        "Das " + P_DE + " ist in 1" + PW.capitalize() + " gespeichert.",
+        "Die PIN ist 6-stellig, das " + P_DE + " ist 12-stellig.",
+        "Le mot de "
+        + "passe est hach"
+        + E_ACUTE
+        + " avec SHA-256 avant d'"
+        + E_ACUTE
+        + "tre enregistr"
+        + E_ACUTE
+        + ".",
+        # A label at the end of a line before prose (FP-NEXTLINE).
+        PW.capitalize() + ":\nAvailable from the IT service desk.",
+        P_DE + ":\nMitteilung erfolgt telefonisch.",
+        P_DE + ":\nAnforderungen siehe Richtlinie IT-SEC-04.",
+        PW.capitalize() + ":\nContact the administrator.",
+        P_DE + ":\nDasselbe wie f" + U_UML + "r das Intranet.",
+        "Mot de "
+        + "passe :\nCommuniqu"
+        + E_ACUTE
+        + " s"
+        + E_ACUTE
+        + "par"
+        + E_ACUTE
+        + "ment par SMS.",
+        # A marker before a description (FP-MARKER).
+        P_DE + " (mind. 12 Zeichen): Buchstaben, Ziffern und Sonderzeichen",
+        PW.capitalize() + " (8+ characters): Letters and numbers",
+        P_DE + "*: Zeichenfolge aus Buchstaben und Ziffern",
+        "Mot de "
+        + "passe (confirmation) : Saisissez-le \N{LATIN SMALL LETTER A WITH GRAVE} nouveau",
+        P_DE + " (Wiederholung): Eingabe zur Kontrolle",
+        P_DE + "*: Gross- und Kleinbuchstaben",
+        # Quoted UI texts and validation messages (FP-QUOTED-PHRASE).
+        '{"' + PW + '": "Must be at least 12 characters"}',
+        "'" + PW + "' => 'The :attribute must be at least 8 characters.',",
+        '{"api' + 'Key": "Your API key (starts with s' + 'k-)"}',
+        '{"email": "Email address", "' + PW + '": "Please enter your ' + PW + '"}',
+        "if (!values." + PW + ") errors." + PW + ' = "Please enter a ' + PW + '";',
+        '{"' + PW + '": "Required field"}',
+        '"' + PW + '": "Choose a strong ' + PW + '"',
+        # Templates in angle brackets, plural keywords before a policy, camelCase code.
+        P_DE + ": <" + PW + ">",
+        P_DE + ": <hier-einsetzen>",
+        "<label>" + P_DE + ': <input type="' + PW + '"></label>',
+        PW.capitalize() + "s: hashed with bcrypt",
+        "Passw" + O_UML + "rter: 12-stellig, mit Sonderzeichen",
+        "max" + "Token: 4096",
+        "const csrf" + "Token = getCsrf" + "Token();",
+        "jwt" + "Secret: process.env.JWT_" + "SECRET",
+        "App " + PW + ": will work only when two-step verification is on",
+        # A remark in brackets, a hash, a policy list and a bold glossary label.
+        PW.capitalize() + ": reset (see KB#12345)",
+        P_DE + ": zur" + U_UML + "ckgesetzt (INC0012345)",
+        P_DE + ": ge" + A_UML + "ndert, Commit 3f2a9b7c",
+        P_DE + ":\n- 12-stellig\n- mit Sonderzeichen",
+        "- **" + P_DE + ":** Geheime Zeichenfolge zur Anmeldung.",
+        # Templates in brackets (the pipeline also checks the view without brackets).
+        P_DE + ": [tempor" + A_UML + "res " + P_DE + "]",
+        KW + ": [Initial" + KW.lower() + "]",
+    ],
+)
+def test_password_assignment_round3_negative(text: str) -> None:
+    assert found(text) == []
+
+
 # --------------------------------------------------------------------------------------
 # IP addresses
 # --------------------------------------------------------------------------------------
