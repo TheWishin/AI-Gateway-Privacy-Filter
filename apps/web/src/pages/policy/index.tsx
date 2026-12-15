@@ -15,6 +15,8 @@ import { VersionList } from "./VersionList";
 interface Target {
   id: string;
   version: number;
+  /** ETag captured when the confirm dialog was opened (If-Match for the activation). */
+  etag: string | null;
 }
 
 /** Read the strong ETag of a policy version (required as If-Match when activating). */
@@ -42,6 +44,21 @@ export default function PolicyPage() {
   const [activated, setActivated] = useState<number | null>(null);
   const p = de.policy;
 
+  /** Open the confirm dialog with the ETag read now, so a later change yields 412. */
+  async function openTarget(id: string, version: number) {
+    setActivateError(null);
+    setActivated(null);
+    let etag: string | null = null;
+    try {
+      etag = await readEtag(id);
+    } catch (error) {
+      if (guard(error)) {
+        return;
+      }
+    }
+    setTarget({ id, version, etag });
+  }
+
   async function activate() {
     if (target === null || activating) {
       return;
@@ -49,7 +66,7 @@ export default function PolicyPage() {
     setActivating(true);
     setActivateError(null);
     try {
-      const etag = await readEtag(target.id);
+      const etag = target.etag;
       if (etag === null) {
         throw new ApiError(0, "UNEXPECTED_RESPONSE", null, null, null);
       }
@@ -113,11 +130,7 @@ export default function PolicyPage() {
                 key={state.data.active.id}
                 active={state.data.active}
                 onSaved={reload}
-                onActivate={(next) => {
-                  setActivateError(null);
-                  setActivated(null);
-                  setTarget(next);
-                }}
+                onActivate={(next) => void openTarget(next.id, next.version)}
               />
             </>
           )}
@@ -125,11 +138,7 @@ export default function PolicyPage() {
             <h2 id="policy-versions">{p.versions.title}</h2>
             <VersionList
               versions={state.data.versions}
-              onActivate={(version) => {
-                setActivateError(null);
-                setActivated(null);
-                setTarget({ id: version.id, version: version.version });
-              }}
+              onActivate={(version) => void openTarget(version.id, version.version)}
             />
           </section>
         </>

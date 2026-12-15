@@ -4,9 +4,9 @@ import { fmt } from "../../texts/format";
 import { DecisionBadge } from "../shared/DecisionBadge";
 import { formatDateTime } from "../shared/format";
 
-/** Status words of the API; an unknown status is shown as received (closed enum, no content). */
+/** Status words of the API; an unmapped status falls back to a dash (closed enum, no content). */
 function statusLabel(status: AuditEvent["status"]): string {
-  return status === undefined ? "–" : de.audit.status[status];
+  return (status === undefined ? undefined : de.audit.status[status]) ?? "–";
 }
 
 /**

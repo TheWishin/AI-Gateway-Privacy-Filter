@@ -1,5 +1,5 @@
 import "./audit.css";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { AuditEvent, AuditEventList } from "../../api/types";
 import { navigate } from "../../router";
@@ -30,6 +30,8 @@ export default function AuditPage() {
   const [loading, setLoading] = useState(true);
   const [more, setMore] = useState(false);
   const [tick, setTick] = useState(0);
+  // Bumped on every filter change or reload; a stale loadMore result is ignored.
+  const generation = useRef(0);
 
   const fetchPage = useCallback(
     async (cursor: string | null): Promise<Page> => {
@@ -48,6 +50,8 @@ export default function AuditPage() {
 
   useEffect(() => {
     let cancelled = false;
+    generation.current += 1;
+    setMore(false);
     setLoading(true);
     setError(null);
     fetchPage(null)
@@ -74,16 +78,22 @@ export default function AuditPage() {
       return;
     }
     setMore(true);
+    const started = generation.current;
     try {
       const next = await fetchPage(page.next);
+      if (started !== generation.current) {
+        return;
+      }
       setPage({ events: [...page.events, ...next.events], next: next.next });
       setError(null);
     } catch (caught) {
-      if (!guard(caught)) {
+      if (started === generation.current && !guard(caught)) {
         setError(caught);
       }
     } finally {
-      setMore(false);
+      if (started === generation.current) {
+        setMore(false);
+      }
     }
   }
 
