@@ -168,10 +168,16 @@ class SqliteAuditStore:
         before: datetime | None = None,
         stream: Literal["request", "admin"] | None = None,
     ) -> Sequence[AuditRecord]:
+        """Newest first, optionally only events strictly before ``before``.
+
+        Known D1 limit: the frozen signature pages by timestamp only, so events sharing the
+        exact ``before`` timestamp can be skipped across page boundaries. The control plane
+        must treat this as a known limit until the cursor gains a tie-breaker.
+        """
         size = clamp_limit(limit)
         cutoff = None if before is None else enc(before)
         records: list[AuditRecord] = []
-        with self._db.tx() as conn:
+        with self._db.tx(read_only=True) as conn:
             for name, table, build in (
                 ("request", s.request_events, _request_record),
                 ("admin", s.admin_events, _admin_record),

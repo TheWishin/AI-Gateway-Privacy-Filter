@@ -118,16 +118,16 @@ class SqlitePolicyStore:
         return None if row is None else _to_record(conn, row, _active_id(conn))
 
     def active(self) -> StoredPolicy | None:
-        with self._db.tx() as conn:
+        with self._db.tx(read_only=True) as conn:
             active_id = _active_id(conn)
             return None if active_id is None else self._get(conn, active_id)
 
     def get(self, policy_id: str) -> StoredPolicy | None:
-        with self._db.tx() as conn:
+        with self._db.tx(read_only=True) as conn:
             return self._get(conn, policy_id)
 
     def list(self, *, limit: int = 50) -> Sequence[StoredPolicy]:
-        with self._db.tx() as conn:
+        with self._db.tx(read_only=True) as conn:
             active_id = _active_id(conn)
             rows = conn.execute(
                 select(s.policies)

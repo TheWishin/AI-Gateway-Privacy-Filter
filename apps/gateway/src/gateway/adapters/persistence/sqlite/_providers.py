@@ -144,7 +144,7 @@ class SqliteProviderConfigStore:
         self._db = db
 
     def list(self) -> Sequence[ProviderConfigRecord]:
-        with self._db.tx() as conn:
+        with self._db.tx(read_only=True) as conn:
             rows = conn.execute(
                 select(s.provider_configs)
                 .where(s.provider_configs.c.tenant_id == TENANT)
@@ -153,7 +153,7 @@ class SqliteProviderConfigStore:
         return [_record(row) for row in rows]
 
     def get(self, name: str) -> ProviderConfigRecord | None:
-        with self._db.tx() as conn:
+        with self._db.tx(read_only=True) as conn:
             row = conn.execute(
                 select(s.provider_configs).where(
                     s.provider_configs.c.tenant_id == TENANT, s.provider_configs.c.name == name

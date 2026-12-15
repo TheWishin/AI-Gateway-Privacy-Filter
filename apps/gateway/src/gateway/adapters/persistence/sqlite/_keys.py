@@ -53,7 +53,11 @@ class SqliteApiKeyStore:
         return hmac.new(self._pepper, secret.encode("ascii"), hashlib.sha256).digest()
 
     def issue(self, service_account_id: str, *, expires_in_days: int, actor: str) -> IssuedApiKey:
-        if not 1 <= expires_in_days <= MAX_EXPIRY_DAYS:
+        if (
+            isinstance(expires_in_days, bool)
+            or not isinstance(expires_in_days, int)
+            or not 1 <= expires_in_days <= MAX_EXPIRY_DAYS
+        ):
             raise invalid()
         req_text(actor)
         created = now()
@@ -102,7 +106,7 @@ class SqliteApiKeyStore:
             return None
         prefix = f"gwk_{match.group(1)}"
         candidate = self._digest(presented)
-        with self._db.tx() as conn:
+        with self._db.tx(read_only=True) as conn:
             row = conn.execute(
                 select(s.api_keys).where(
                     s.api_keys.c.tenant_id == TENANT, s.api_keys.c.prefix == prefix
@@ -136,7 +140,7 @@ class SqliteApiKeyStore:
         return True
 
     def list(self, service_account_id: str) -> Sequence[ApiKeyRecord]:
-        with self._db.tx() as conn:
+        with self._db.tx(read_only=True) as conn:
             rows = conn.execute(
                 select(s.api_keys)
                 .where(

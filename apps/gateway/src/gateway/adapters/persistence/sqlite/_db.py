@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Final
 
 from sqlalchemy import Connection, Engine, create_engine, event
+from sqlalchemy.engine import URL
 from sqlalchemy.exc import SQLAlchemyError
 
 from gateway.domain.stores import DEMO_TENANT_ID, StoreError
@@ -37,7 +38,7 @@ def open_engine(path: Path) -> Engine:
                 os.chmod(parent, 0o700)
         fresh = not path.exists()
         engine = create_engine(
-            f"sqlite+pysqlite:///{path}",
+            URL.create("sqlite+pysqlite", database=str(path)),
             connect_args={"check_same_thread": False, "timeout": BUSY_TIMEOUT_MS / 1000},
             hide_parameters=True,
         )
@@ -57,8 +58,12 @@ def open_engine(path: Path) -> Engine:
 
     @event.listens_for(engine, "begin")
     def _on_begin(conn: Connection) -> None:
-        # One short write-capable transaction per operation (serialises writers cleanly).
-        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        # Writes: one short IMMEDIATE transaction (serialises writers cleanly).
+        # Read-only operations use a deferred BEGIN and never take the write lock.
+        if conn.get_execution_options().get("gw_read_only", False):
+            conn.exec_driver_sql("BEGIN")
+        else:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
 
     if fresh:
         try:
@@ -77,9 +82,12 @@ class Db:
         self.engine = engine
 
     @contextmanager
-    def tx(self) -> Iterator[Connection]:
+    def tx(self, *, read_only: bool = False) -> Iterator[Connection]:
         try:
-            with self.engine.begin() as conn:
+            with (
+                self.engine.connect().execution_options(gw_read_only=read_only) as conn,
+                conn.begin(),
+            ):
                 yield conn
         except (StoreError, KeyError):
             raise
@@ -148,6 +156,9 @@ def dec_opt(text: str | None) -> datetime | None:
 
 
 def enc_day(day: date) -> str:
+    # datetime is a date subclass; a usage day must be a plain date.
+    if not isinstance(day, date) or isinstance(day, datetime):
+        raise invalid()
     return day.isoformat()
 
 

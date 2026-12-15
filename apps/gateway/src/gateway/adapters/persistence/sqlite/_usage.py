@@ -72,7 +72,7 @@ class SqliteUsageStore:
         """Inclusive range, newest day first, then route."""
         lo, hi = enc_day(start), enc_day(end)
         days: dict[tuple[str, str], dict[str, Any]] = {}
-        with self._db.tx() as conn:
+        with self._db.tx(read_only=True) as conn:
             for row in conn.execute(
                 select(s.usage_daily).where(
                     s.usage_daily.c.tenant_id == TENANT, s.usage_daily.c.day.between(lo, hi)

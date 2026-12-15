@@ -605,6 +605,38 @@ def test_provider_validation(stores: Stores, overrides: dict[str, str]) -> None:
 # --- Usage -------------------------------------------------------------------------------------
 
 
+def test_issue_rejects_bool_expiry(stores: Stores) -> None:
+    for flag in (True, False):
+        with pytest.raises(StoreError):
+            stores.api_keys.issue(
+                DEMO_SERVICE_ACCOUNT_ID,
+                expires_in_days=flag,
+                actor="act_a",  # type: ignore[arg-type]
+            )
+
+
+def test_usage_rejects_datetime_day(stores: Stores) -> None:
+    with pytest.raises(StoreError):
+        stores.usage.record(
+            day=datetime(2026, 12, 15, tzinfo=UTC),  # type: ignore[arg-type]
+            route="demo-model",
+            decision="allow",
+            category_counts={},
+            tokens_in=1,
+            tokens_out=1,
+        )
+    with pytest.raises(StoreError):
+        stores.usage.report(start=datetime(2026, 12, 15), end=date(2026, 12, 15))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("name", ["a?b#c%25d", "q?mode=ro", "h#x"])
+def test_database_path_with_url_syntax_characters(tmp_path: Path, name: str) -> None:
+    path = tmp_path / name / "store.sqlite3"
+    built = build_stores(make_settings(path))
+    assert built.ping() is True
+    assert path.exists()
+
+
 def test_usage_report(stores: Stores) -> None:
     d1, d2 = date(2026, 12, 14), date(2026, 12, 15)
     for decision, cats in (("block", {"SECRET": 1}), ("allow", {}), ("block", {"SECRET": 2})):
