@@ -28,6 +28,8 @@ interface HistoryEntry {
   role: "user" | "assistant";
   content: string;
   label: string;
+  /** The answer reached the output limit (finish_reason "length"). */
+  truncated: boolean;
 }
 
 interface PreviewState {
@@ -202,7 +204,8 @@ export default function PlaygroundPage() {
       if (id !== runId.current) {
         return;
       }
-      const answer = response.choices[0]?.message.content;
+      const choice = response.choices[0];
+      const answer = choice?.message.content;
       if (answer === undefined) {
         setFailure({ ...de.errors.client.unknown, extra: null, requestId: response.id });
         setPhase("error");
@@ -211,11 +214,12 @@ export default function PlaygroundPage() {
       const time = timeLabel();
       setHistory((current) => [
         ...current,
-        { role: "user", content: sentText, label: fmt(t.response.ownLabel, { time }) },
+        { role: "user", content: sentText, label: fmt(t.response.ownLabel, { time }), truncated: false },
         {
           role: "assistant",
           content: answer,
           label: fmt(t.response.label, { model: response.model, time }),
+          truncated: choice?.finish_reason === "length",
         },
       ]);
       setSummary(response.privacy ?? null);
@@ -489,6 +493,11 @@ export default function PlaygroundPage() {
                   <p className={entry.role === "assistant" ? "text-output" : "text-output text-output--user"}>
                     <PlaceholderText text={entry.content} />
                   </p>
+                  {entry.truncated && (
+                    <InfoBar severity="warning" role="note">
+                      {t.response.truncated}
+                    </InfoBar>
+                  )}
                 </li>
               ))}
             </ol>

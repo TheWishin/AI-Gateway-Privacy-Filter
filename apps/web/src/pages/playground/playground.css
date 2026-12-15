@@ -18,6 +18,12 @@
   font-size: var(--gw-text-small);
 }
 
+/* Notice right below an answer that reached the length limit: as wide as the answer. */
+.pg-message .banner {
+  max-width: 80ch;
+  margin: var(--gw-space-1) 0 0;
+}
+
 /* Same width as the messages above it. */
 .pg-summary {
   max-width: 80ch;

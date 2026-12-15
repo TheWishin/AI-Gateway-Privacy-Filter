@@ -177,6 +177,22 @@ def test_provider_failure_prints_reason_code(status: int, reason: str) -> None:
     assert len(seen) == 1  # no retry
 
 
+def test_thinking_only_answer_fails_with_schema_code() -> None:
+    """The thinking phase used up the limit: no text, so no success with an empty answer."""
+    seen: list[httpx.Request] = []
+    answer = _fixture("anthropic", "thinking_only_max_tokens")
+    client = _client(lambda r: httpx.Response(200, json=answer), seen)
+    code, output = _run(
+        ["--provider", "anthropic", "--confirm-real-call"], _env("anthropic"), client
+    )
+    assert code == 1
+    assert output.splitlines() == [
+        "Anbieter: anthropic",
+        "Ergebnis: fehlgeschlagen",
+        "Grundcode: response_schema",
+    ]
+
+
 def test_unexpected_error_prints_only_a_code() -> None:
     seen: list[httpx.Request] = []
 

@@ -8,7 +8,8 @@ the provider combines them itself (R5). The first and the last message must have
 
 Answer: only ``text`` blocks are used and concatenated without separator. ``thinking`` and
 ``redacted_thinking`` blocks are discarded and never leave the adapter (spec 6.2, AV-4); every
-other block type (tool use, server tools, unknown) blocks the answer.
+other block type (tool use, server tools, unknown) blocks the answer. An answer without text
+is a schema error, also when the output limit cut it off (spec 6.3), as in the OpenAI adapter.
 """
 
 from __future__ import annotations
@@ -113,8 +114,9 @@ def parse_message(data: Mapping[str, Any]) -> CanonicalResponse:
         # tool_use, pause_turn, refusal and unknown values.
         raise _unsupported()
     text = check_answer_text("".join(parts))
-    if not text and finish_reason == "stop":
-        # An empty regular answer is indistinguishable from a filtered one (OP-3, option B).
+    if not text:
+        # An empty answer is indistinguishable from a filtered one (OP-3, option B). The same
+        # holds at the output limit, where a thinking phase may have used up the whole limit.
         raise _schema_error()
     return CanonicalResponse(text=text, finish_reason=finish_reason, usage=_usage(data))
 

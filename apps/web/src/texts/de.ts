@@ -561,6 +561,8 @@ export const de = {
       plainText:
         "Die Antwort wird als reiner Text angezeigt. Webadressen erscheinen als Text, nicht als Link. Bilder werden nicht geladen.",
       placeholdersHint: "Die Antwort enthält Platzhalter. Die Originalwerte werden nicht wieder eingesetzt.",
+      /** Shown below an answer with finish_reason "length". */
+      truncated: "Gekürzt: Die Antwort hat das Längenlimit erreicht.",
       copy: "Antwort kopieren",
       copied: "Antwort kopiert. Andere Programme auf Ihrem Gerät können die Zwischenablage lesen.",
     },
@@ -1017,7 +1019,7 @@ export const de = {
         title: "Das Modell hat keine verwertbare Antwort geliefert.",
         body: "Beim Anbieter ist ein Fehler aufgetreten. Ihre geprüfte Anfrage wurde möglicherweise bereits übermittelt. Es wird keine Antwort angezeigt.",
         action:
-          "Senden Sie die Nachricht erneut oder wählen Sie ein anderes Modell. Erneutes Senden kann eine zweite Übermittlung auslösen.",
+          "Senden Sie die Nachricht erneut oder wählen Sie ein anderes Modell. Erneutes Senden kann eine zweite Übermittlung auslösen. Bei Modellen mit Denkphase kann das Limit schon beim Denken aufgebraucht sein.",
       },
       PRIVACY_UNAVAILABLE: {
         title: "Nicht gesendet: Die lokale Prüfung ist zurzeit nicht verfügbar.",
