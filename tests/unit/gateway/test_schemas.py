@@ -6,11 +6,14 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pydantic
 import pytest
+from gateway.api.schemas.common import ErrorDetails
 from gateway.api.schemas.control import (
     ApiKeyCreateRequest,
     LoginRequest,
     PolicyCreateRequest,
+    PolicyList,
     ProviderConfigCreateRequest,
 )
 from gateway.api.schemas.data import ChatCompletionRequest, PrivacyPreviewRequest
@@ -129,3 +132,19 @@ def test_control_requests() -> None:
             "region_claim": "US",
         },
     )
+
+
+def test_optional_fields_keep_the_contract_limits() -> None:
+    # The limits of gateway-d1.yaml also hold where the field is optional (``anyOf`` branch).
+    provider = {
+        "name": "openai",
+        "adapter_type": "openai_compatible_external",
+        "endpoint_ref": "openai-api",
+        "region_claim": "US",
+    }
+    validate_model(ProviderConfigCreateRequest, dict(provider, secret="s" * 4096))
+    _reject(ProviderConfigCreateRequest, dict(provider, secret="s" * 4097))
+    with pytest.raises(pydantic.ValidationError):
+        PolicyList(data=[], next_cursor="c" * 513)
+    with pytest.raises(pydantic.ValidationError):
+        ErrorDetails(param="/" + "a" * 128)

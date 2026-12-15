@@ -13,6 +13,9 @@ services:
       GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY: "true"
       GATEWAY_ALLOW_REAL_PROVIDERS: ${GATEWAY_ALLOW_REAL_PROVIDERS:-false}
       GATEWAY_CLASSIFIER: ${GATEWAY_CLASSIFIER:-heuristic}
+      # Mandatory with GATEWAY_CLASSIFIER=ollama: pinned model name and its SHA-256 digest.
+      GATEWAY_OLLAMA_MODEL: ${GATEWAY_OLLAMA_MODEL:-}
+      GATEWAY_OLLAMA_DIGEST: ${GATEWAY_OLLAMA_DIGEST:-}
       GATEWAY_OLLAMA_URL: http://ollama:11434
     read_only: true
     tmpfs:
@@ -24,7 +27,8 @@ services:
     cap_drop:
       - ALL
 
-  # Optional local classifier: docker compose --profile ollama up
+  # Optional local classifier: docker compose --profile ollama up. The model is pulled into the
+  # volume beforehand; the gateway never pulls at runtime.
   ollama:
     profiles: ["ollama"]
     image: ollama/ollama:0.40.22
@@ -36,6 +40,10 @@ services:
       - ollama-models:/root/.ollama
     expose:
       - "11434"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
 volumes:
   gateway-data:

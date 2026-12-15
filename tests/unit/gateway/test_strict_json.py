@@ -41,3 +41,25 @@ def test_error_never_contains_input() -> None:
         parse_strict_json(secret_like)
     assert "Erika" not in str(info.value)
     assert "Erika" not in repr(info.value.body_details())
+
+
+def test_depth_limit_boundary() -> None:
+    assert parse_strict_json(b"[" * 32 + b"]" * 32) is not None
+    assert parse_strict_json(b'{"a":' * 31 + b"[1]" + b"}" * 31) is not None
+    assert _reason(b"[" * 33 + b"]" * 33) is ErrorReason.LIMIT_EXCEEDED
+    assert _reason(b'{"a":' * 32 + b"[]" + b"}" * 32) is ErrorReason.LIMIT_EXCEEDED
+
+
+@pytest.mark.parametrize("raw", [b'{"a": 1e999}', b"[-1e999]", b'{"a": 1.5e400}'])
+def test_overflowing_floats_rejected(raw: bytes) -> None:
+    assert _reason(raw) is ErrorReason.MALFORMED_JSON
+
+
+def test_finite_floats_and_surrogate_pairs_accepted() -> None:
+    assert parse_strict_json(b'{"a": 1e-999, "b": 0.5}') == {"a": 0.0, "b": 0.5}
+    assert parse_strict_json(b'{"t": "\\ud83d\\ude00"}') == {"t": "\U0001f600"}
+
+
+@pytest.mark.parametrize("raw", [b'{"a": "\\ud800"}', b'{"\\udfff": 1}', b'[["x\\udc00y"]]'])
+def test_lone_surrogates_rejected(raw: bytes) -> None:
+    assert _reason(raw) is ErrorReason.MALFORMED_JSON

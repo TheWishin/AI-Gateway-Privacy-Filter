@@ -1,0 +1,91 @@
+"""Data plane with the real privacy core (D1-04 ``parse_policy``, D1-05 ``pipeline``).
+
+Skipped automatically while the core still raises ``NotImplementedError`` on this branch; the
+tests run unchanged after the integration (wave 2). Assertions are limited to the security
+properties of the data plane, not to the exact detection output of the core.
+"""
+
+from __future__ import annotations
+
+import pytest
+from gateway.domain.providers import CanonicalRequest, CanonicalResponse
+from gw_privacy import pipeline
+from gw_privacy import policy as policy_engine
+from gw_privacy.policy.defaults import default_policy_document
+from gw_privacy.testing import StaticDetector
+from gw_privacy.types import REDACTED_TOKEN
+
+from tests.integration.data_plane.conftest import DataPlane, PlaneFactory
+from tests.integration.data_plane.fakes import AHV, EMAIL, IBAN, POLICY_ID, snapshot
+
+
+def _require_real_core() -> None:
+    try:
+        policy_engine.parse_policy(default_policy_document(), policy_id=POLICY_ID, version=1)
+        pipeline.inspect(["Hallo"], snapshot(), StaticDetector())
+        pipeline.check_output("Hallo", frozenset({REDACTED_TOKEN}), snapshot(), StaticDetector())
+    except NotImplementedError:
+        pytest.skip("privacy core (D1-04, D1-05) not integrated on this branch yet")
+
+
+@pytest.fixture
+def real_plane(make_plane: PlaneFactory) -> DataPlane:
+    _require_real_core()
+    return make_plane(fake_core=False)
+
+
+def test_email_never_reaches_the_provider(real_plane: DataPlane) -> None:
+    response = real_plane.chat(f"Bitte antworte an {EMAIL} bis Montag.")
+
+    assert response.status_code == 200
+    [request] = real_plane.provider.requests
+    for message in request.messages:
+        assert EMAIL not in message.content
+    assert EMAIL not in response.text
+    assert response.headers["x-policy-version"] == "1"
+    assert response.headers["x-privacy-decision"] in {"pseudonymize", "redact"}
+    assert response.json()["privacy"]["input"]["category_counts"].get("CONTACT", 0) >= 1
+
+
+def test_ahv_is_blocked_without_provider_call(real_plane: DataPlane) -> None:
+    response = real_plane.chat(f"Meine AHV-Nummer ist {AHV}.")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "POLICY_BLOCKED"
+    assert response.headers["x-privacy-decision"] == "block"
+    assert real_plane.provider.requests == []
+    assert AHV not in response.text
+
+
+def test_new_iban_in_the_answer_is_never_released(real_plane: DataPlane) -> None:
+    def respond(request: CanonicalRequest) -> CanonicalResponse:
+        return CanonicalResponse(text=f"Bitte überweisen an {IBAN}.", finish_reason="stop")
+
+    real_plane.provider.respond = respond
+    response = real_plane.chat("Wohin soll ich die Rechnung bezahlen?")
+
+    assert response.status_code in {200, 403}
+    assert IBAN not in response.text
+    assert IBAN.replace(" ", "") not in response.text
+
+
+def test_ahv_in_the_answer_withholds_it(real_plane: DataPlane) -> None:
+    def respond(request: CanonicalRequest) -> CanonicalResponse:
+        return CanonicalResponse(text=f"Die Nummer lautet {AHV}.", finish_reason="stop")
+
+    real_plane.provider.respond = respond
+    response = real_plane.chat("Welche Nummer ist gemeint?")
+
+    assert response.status_code in {403, 503}
+    assert AHV not in response.text
+
+
+def test_preview_uses_the_same_check_without_provider(real_plane: DataPlane) -> None:
+    response = real_plane.preview(f"Bitte schreibe an {EMAIL}.")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["decision"] in {"pseudonymize", "redact"}
+    assert EMAIL not in response.text
+    assert real_plane.provider.requests == []
+    assert real_plane.registry.resolve_calls == []
