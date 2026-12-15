@@ -5,9 +5,32 @@ Frozen signature (D1-02). D1-03 replaces the body and may add private modules in
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import bisect
+from collections.abc import Iterable, Sequence
 
-from gw_privacy.types import Finding
+from gw_privacy.normalize import NormalizationError, NormalizedText, normalize
+from gw_privacy.normalize._chars import is_removable
+from gw_privacy.rules._chains import find_chain_candidates
+from gw_privacy.rules._common import Candidate, match_view
+from gw_privacy.rules._contact import find_ch_phones, find_emails, find_international_phones
+from gw_privacy.rules._markers import (
+    MAX_CUSTOM_TERM_LENGTH,
+    MAX_CUSTOM_TERMS,
+    find_custom_terms,
+    find_markers,
+    term_key,
+)
+from gw_privacy.rules._network import find_ip_addresses
+from gw_privacy.rules._numbers import find_ahv, find_ibans, find_payment_cards
+from gw_privacy.rules._secrets import find_secrets
+from gw_privacy.types import PLACEHOLDER_PATTERN, Certainty, EntityType, Finding, Source
+
+__all__ = ["ScanError", "scan"]
+
+#: A phone match inside these is a digit group of the stronger number, not a phone number.
+_PHONE_YIELDS_TO = frozenset({EntityType.IBAN, EntityType.CH_AHV})
+#: No second match on digit runs that already are an IBAN, AHV number or phone number.
+_CARD_YIELDS_TO = frozenset({EntityType.IBAN, EntityType.CH_AHV, EntityType.PHONE})
 
 
 class ScanError(Exception):
@@ -33,4 +56,164 @@ def scan(text: str, *, custom_terms: Sequence[str] = ()) -> list[Finding]:
 
     Raises ``ScanError`` if the analysis view cannot be mapped back (ST-RULE-03).
     """
-    raise NotImplementedError("D1-03")
+    code: str
+    try:
+        return _scan(text, custom_terms)
+    except ScanError as error:
+        code = error.code
+    except NormalizationError as error:
+        code = error.code
+    except Exception:  # noqa: BLE001 - fail closed: any defect blocks, never with content
+        code = "SCAN_FAILED"
+    # Raised outside the handlers: no chained exception that could carry text.
+    raise ScanError(code)
+
+
+def _scan(text: str, custom_terms: Sequence[str]) -> list[Finding]:
+    keys = _custom_term_keys(custom_terms)
+    normalized = normalize(text)
+    view = match_view(normalized.analysis)
+    if len(view) != len(normalized.analysis):
+        raise ScanError("MAPPING_INCONSISTENT")
+    candidates = [
+        *find_emails(view),
+        *find_ch_phones(view),
+        *find_international_phones(view),
+        *find_ibans(view),
+        *find_ahv(view),
+        *find_payment_cards(view),
+        *find_chain_candidates(view),
+        *find_secrets(view),
+        *find_ip_addresses(view),
+        *find_markers(view),
+        *find_custom_terms(view, keys),
+    ]
+    candidates = _without_double_matches(candidates, len(view))
+    placeholders = [match.span() for match in PLACEHOLDER_PATTERN.finditer(text)]
+    findings: set[Finding] = set()
+    for candidate in candidates:
+        start, end = _to_original(normalized, text, candidate)
+        for piece_start, piece_end in _outside(start, end, placeholders, text):
+            findings.add(
+                Finding(
+                    entity=candidate.entity,
+                    start=piece_start,
+                    end=piece_end,
+                    source=Source.RULE,
+                    certainty=candidate.certainty,
+                    recognizer=candidate.recognizer,
+                )
+            )
+    return sorted(
+        findings,
+        key=lambda item: (item.start, item.end, item.entity.value, item.recognizer, item.certainty),
+    )
+
+
+def _custom_term_keys(custom_terms: Sequence[str]) -> list[str]:
+    terms: object = custom_terms
+    if isinstance(terms, str) or not isinstance(terms, Sequence):
+        raise ScanError("INVALID_CUSTOM_TERMS")
+    if len(terms) > MAX_CUSTOM_TERMS:
+        raise ScanError("CUSTOM_TERMS_LIMIT")
+    keys: list[str] = []
+    for term in terms:
+        if not isinstance(term, str):
+            raise ScanError("INVALID_CUSTOM_TERMS")
+        if len(term) > MAX_CUSTOM_TERM_LENGTH:
+            raise ScanError("CUSTOM_TERMS_LIMIT")
+        key: str | None
+        try:
+            key = term_key(term)
+        except NormalizationError:
+            key = None
+        if key is None:
+            raise ScanError("INVALID_CUSTOM_TERMS")
+        if key:
+            keys.append(key)
+    return keys
+
+
+def _without_double_matches(candidates: list[Candidate], size: int) -> list[Candidate]:
+    """Drop phone matches on IBAN/AHV digits, nested phone matches and card matches on
+    digit runs that already are an IBAN, AHV or phone number. Linear in ``size``."""
+    strong = _coverage(size, (item for item in candidates if item.entity in _PHONE_YIELDS_TO))
+    phones = sorted(
+        (item for item in candidates if item.entity is EntityType.PHONE),
+        key=lambda item: (item.start, -item.end),
+    )
+    kept_phones: list[Candidate] = []
+    reach = -1
+    for phone in phones:
+        if phone.end <= reach:
+            continue  # inside (or equal to) an earlier phone match
+        reach = phone.end
+        if strong.find(1, phone.start, phone.end) == -1:
+            kept_phones.append(phone)
+    blocked = _coverage(size, kept_phones, base=strong)
+    valid_ibans = [
+        item
+        for item in candidates
+        if item.entity is EntityType.IBAN and item.certainty is Certainty.CONFIRMED
+    ]
+    result = [
+        item
+        for item in candidates
+        if item.entity is not EntityType.PHONE
+        and not (
+            item.entity is EntityType.PAYMENT_CARD and blocked.find(1, item.start, item.end) != -1
+        )
+        and not (
+            # An AHV-like digit group inside a valid IBAN is part of the account number.
+            item.entity is EntityType.CH_AHV and any(_contains(iban, item) for iban in valid_ibans)
+        )
+    ]
+    return result + kept_phones
+
+
+def _contains(outer: Candidate, inner: Candidate) -> bool:
+    return outer.start <= inner.start and inner.end <= outer.end and outer != inner
+
+
+def _coverage(size: int, items: Iterable[Candidate], base: bytearray | None = None) -> bytearray:
+    covered = bytearray(size) if base is None else bytearray(base)
+    for item in items:
+        covered[item.start : item.end] = b"\x01" * (item.end - item.start)
+    return covered
+
+
+def _to_original(normalized: NormalizedText, text: str, candidate: Candidate) -> tuple[int, int]:
+    start, end = normalized.to_original(candidate.start, candidate.end)
+    # The mapped end may include removed invisible characters after the match: trim them.
+    while end - 1 > start and is_removable(text[end - 1]):
+        end -= 1
+    if not 0 <= start < end <= len(text):
+        raise ScanError("MAPPING_INCONSISTENT")
+    return start, end
+
+
+def _outside(
+    start: int, end: int, placeholders: list[tuple[int, int]], text: str
+) -> list[tuple[int, int]]:
+    """Parts of ``[start, end)`` outside placeholders that still hold a letter or digit.
+
+    ``placeholders`` are sorted and disjoint (``finditer`` order).
+    """
+    first = bisect.bisect_right(placeholders, (start, len(text) + 1)) - 1
+    pieces: list[tuple[int, int]] = []
+    cursor = start
+    for placeholder_start, placeholder_end in placeholders[max(first, 0) :]:
+        if placeholder_start >= end:
+            break
+        if placeholder_end <= cursor:
+            continue
+        if cursor < placeholder_start:
+            pieces.append((cursor, placeholder_start))
+        cursor = max(cursor, placeholder_end)
+    if cursor < end:
+        pieces.append((cursor, end))
+    return [
+        (piece_start, piece_end)
+        for piece_start, piece_end in pieces
+        if any(char.isalnum() for char in text[piece_start:piece_end])
+    ]

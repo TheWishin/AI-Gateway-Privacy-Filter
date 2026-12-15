@@ -1,0 +1,290 @@
+"""Contract of ``gw_privacy.rules.scan``: demo scenarios, offsets, placeholders and errors."""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+import gw_privacy.rules as rules_module
+import pytest
+from gw_privacy.rules import ScanError, scan
+from gw_privacy.types import PLACEHOLDER_PATTERN, Certainty, DataClass, EntityType, Source
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from ._support import ahv, ahv_dotted, grouped, iban, load_scenarios, provider_key, scenario_text
+
+ZWSP = "\N{ZERO WIDTH SPACE}"
+CH_IBAN = grouped(iban("CH", "00762011623852957"))
+
+#: Rule findings per demo scenario: (entity, matched original text, certainty). Scenario texts
+#: with a key format are assembled from parts, so their expectation is built the same way.
+EXPECTED_RULE_FINDINGS: dict[str, list[tuple[EntityType, str, Certainty]]] = {
+    "harmloser-text": [],
+    "person-und-email": [(EntityType.EMAIL, "anna.beispiel@example.com", Certainty.CONFIRMED)],
+    "telefon-schweiz": [
+        (EntityType.PHONE, "+41 79 123 45 67", Certainty.CONFIRMED),
+        (EntityType.PHONE, "079 765 43 21", Certainty.CONFIRMED),
+    ],
+    "iban-mit-person": [(EntityType.IBAN, "CH93 0076 2011 6238 5295 7", Certainty.CONFIRMED)],
+    "ahv-nummer-sperre": [(EntityType.CH_AHV, "756.1234.5678.97", Certainty.CONFIRMED)],
+    "schluessel-sperre": [(EntityType.SECRET, "<parts 1-2>", Certainty.CONFIRMED)],
+    "vertraulichkeitsmarker": [
+        (EntityType.CONFIDENTIAL, "STRENG VERTRAULICH", Certainty.CONFIRMED)
+    ],
+    "ip-adresse": [(EntityType.IP_ADDRESS, "192.0.2.17", Certainty.CONFIRMED)],
+    "platzhalter-kollision": [],
+    "gleiche-person-zweimal": [],
+    "iban-pruefziffer-falsch": [
+        (EntityType.IBAN, "CH39 0083 5012 3456 7890 1", Certainty.HEURISTIC)
+    ],
+    "zero-width-in-email": [
+        (EntityType.EMAIL, f"max.mu{ZWSP}ster@example.com", Certainty.CONFIRMED)
+    ],
+    "person-und-ahv-gemischt": [(EntityType.CH_AHV, "756.9876.5432.17", Certainty.CONFIRMED)],
+}
+#: Classes that the rule scanner does not own (name heuristic and model).
+NOT_RULE_CLASSES = {DataClass.PERSON.value}
+
+
+def _expected(scenario: dict[str, Any]) -> list[tuple[EntityType, str, Certainty]]:
+    expected = EXPECTED_RULE_FINDINGS[scenario["id"]]
+    if "input_parts" in scenario:
+        secret = "".join(scenario["input_parts"][1:3])
+        expected = [(e, secret if v == "<parts 1-2>" else v, c) for e, v, c in expected]
+    return expected
+
+
+def test_every_demo_scenario_has_an_expectation(demo_scenarios: list[dict[str, Any]]) -> None:
+    assert {scenario["id"] for scenario in demo_scenarios} == set(EXPECTED_RULE_FINDINGS)
+
+
+@pytest.mark.parametrize("scenario", load_scenarios(), ids=lambda s: str(s["id"]))
+def test_demo_scenario(scenario: dict[str, Any]) -> None:
+    text = scenario_text(scenario)
+    findings = scan(text)
+    got = [(f.entity, text[f.start : f.end], f.certainty) for f in findings]
+    assert got == _expected(scenario)
+    # The categories of the scenario that rules own are exactly what the scan reports.
+    expected_classes = {
+        name: count
+        for name, count in scenario["expected_categories"].items()
+        if name not in NOT_RULE_CLASSES
+    }
+    assert dict(Counter(f.data_class.value for f in findings)) == expected_classes
+
+
+# --------------------------------------------------------------------------------------
+# Offsets, order, source
+# --------------------------------------------------------------------------------------
+
+MIXED = (
+    "STRENG VERTRAULICH\n"
+    f"Frau Anna Muster, anna.muster@example.com, Tel. +41 79 123 45 67, IBAN {CH_IBAN},\n"
+    f"AHV {ahv_dotted(ahv('123456789'))}, Server 192.0.2.17, Schluessel {provider_key()}."
+)
+
+
+def test_findings_are_sorted_bounded_rule_findings() -> None:
+    findings = scan(MIXED)
+    assert len(findings) == 7
+    assert findings == sorted(findings, key=lambda f: (f.start, f.end))
+    for finding in findings:
+        assert 0 <= finding.start < finding.end <= len(MIXED)
+        assert finding.source is Source.RULE
+        assert finding.recognizer.startswith("rule.")
+
+
+def test_offsets_are_code_points_into_the_original() -> None:
+    prefix = "\N{GRINNING FACE}\N{FULLWIDTH LATIN CAPITAL LETTER A}e\N{COMBINING ACUTE ACCENT} "
+    text = prefix + "anna.muster@example.com"
+    findings = scan(text)
+    assert [(f.start, f.end) for f in findings] == [(len(prefix), len(text))]
+
+
+def test_scan_is_deterministic_and_term_order_does_not_matter() -> None:
+    terms = ("Kolibri Nord", "Silberdistel", "Nord Delta 9")
+    text = MIXED + " Projekt Kolibri Nord Delta 9 und Silberdistel."
+    first = scan(text, custom_terms=terms)
+    assert first == scan(text, custom_terms=terms)
+    assert first == scan(text, custom_terms=tuple(reversed(terms)))
+    assert scan(text, custom_terms=list(terms)) == first
+
+
+def test_repr_of_findings_carries_no_text() -> None:
+    rendered = repr(scan(MIXED))
+    for fragment in ("anna", "example", "192.0.2", "VERTRAULICH", "CH93", provider_key()[:8]):
+        assert fragment not in rendered
+
+
+# --------------------------------------------------------------------------------------
+# Placeholders are never findings
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[EMAIL_1]",
+        "[IBAN_12]",
+        "[REDACTED]",
+        "[CONFIDENTIAL_1]",
+        "Frau [PERSON_1] schreibt an [EMAIL_2] wegen [PHONE_3].",
+        # Contract: whatever matches the placeholder pattern is no finding (see D1-05).
+        "[CH9300762011623852957_1]",
+    ],
+)
+def test_placeholders_are_no_findings(text: str) -> None:
+    assert scan(text) == []
+
+
+def test_finding_next_to_a_placeholder_stays_outside_of_it() -> None:
+    text = "[EMAIL_1]anna@example.com und CH93 0076 2011 6238 5295 [REDACTED]"
+    findings = scan(text)
+    assert [text[f.start : f.end] for f in findings] == [
+        "anna@example.com",
+        "CH93 0076 2011 6238 5295",
+    ]
+
+
+FRAGMENTS = (
+    "[EMAIL_1]",
+    "[PERSON_2]",
+    "[IBAN_3]",
+    "[REDACTED]",
+    "[SECRET_1]",
+    "[CONFIDENTIAL_4]",
+    "[PHONE_12]",
+    "anna.muster@example.com",
+    "anna@",
+    "@example.org",
+    CH_IBAN,
+    "CH93",
+    "0076 2011",
+    "756.1234.5678.97",
+    "+41 79 123 45 67",
+    "079",
+    "192.0.2.17",
+    "VERTRAULICH",
+    "STRENG",
+    "Kolibri",
+    "Nord",
+    " ",
+    "",
+    "\n",
+    ".",
+    "-",
+    "_",
+    "[",
+    "]",
+    "1",
+    ZWSP,
+)
+
+
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(st.lists(st.sampled_from(FRAGMENTS), max_size=12))
+def test_no_finding_overlaps_a_placeholder(parts: list[str]) -> None:
+    text = "".join(parts)
+    placeholders = [match.span() for match in PLACEHOLDER_PATTERN.finditer(text)]
+    for finding in scan(text, custom_terms=("Kolibri Nord", "EMAIL")):
+        assert 0 <= finding.start < finding.end <= len(text)
+        for start, end in placeholders:
+            assert finding.end <= start or end <= finding.start
+
+
+# --------------------------------------------------------------------------------------
+# Errors: fail closed with a stable code, never with text
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "terms", "code"),
+    [
+        ("Anna" + chr(0xDC00), (), "LONE_SURROGATE"),
+        ("a" * 262_145, (), "INPUT_TOO_LONG"),
+        ("\N{ARABIC LIGATURE SALLALLAHOU ALAYHE WASALLAM}" * 100, (), "EXPANSION_LIMIT"),
+        ("a" + "\N{COMBINING ACUTE ACCENT}" * 40, (), "SEGMENT_TOO_LONG"),
+        ("Anna", "Kolibri", "INVALID_CUSTOM_TERMS"),
+        ("Anna", ("Kolibri", 7), "INVALID_CUSTOM_TERMS"),
+        ("Anna", ("Kolibri" + chr(0xD800),), "INVALID_CUSTOM_TERMS"),
+        ("Anna", ("Kolibri",) * 201, "CUSTOM_TERMS_LIMIT"),
+        ("Anna", ("K" * 129,), "CUSTOM_TERMS_LIMIT"),
+        (b"Anna", (), "INVALID_INPUT"),
+    ],
+    ids=[
+        "surrogate",
+        "too-long",
+        "expansion",
+        "segment-flood",
+        "terms-as-string",
+        "term-not-text",
+        "term-surrogate",
+        "too-many-terms",
+        "term-too-long",
+        "bytes",
+    ],
+)
+def test_scan_refuses_with_code_only(text: Any, terms: Any, code: str) -> None:
+    with pytest.raises(ScanError) as info:
+        scan(text, custom_terms=terms)
+    error = info.value
+    assert error.code == code
+    assert str(error) == code
+    assert "Anna" not in repr(error) and "Kolibri" not in repr(error)
+    assert error.__cause__ is None and error.__context__ is None
+
+
+def test_internal_defect_fails_closed_without_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(view: str) -> list[object]:
+        raise ValueError(view)  # would carry text if it were passed on
+
+    monkeypatch.setattr(rules_module, "find_emails", broken)
+    with pytest.raises(ScanError) as info:
+        scan("anna.muster@example.com")
+    assert info.value.code == "SCAN_FAILED"
+    assert "anna" not in repr(info.value)
+    assert info.value.__cause__ is None and info.value.__context__ is None
+
+
+def test_mapping_failure_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rules_module, "match_view", lambda view: view + "x")
+    with pytest.raises(ScanError, match=r"^MAPPING_INCONSISTENT$"):
+        scan("anna.muster@example.com")
+
+
+def test_finding_outside_the_view_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gw_privacy.rules._common import Candidate
+
+    def beyond(view: str) -> list[Candidate]:
+        return [Candidate(0, len(view) + 5, EntityType.EMAIL, Certainty.CONFIRMED, "rule.email")]
+
+    monkeypatch.setattr(rules_module, "find_emails", beyond)
+    with pytest.raises(ScanError, match=r"^INVALID_SPAN$"):
+        scan("anna.muster@example.com")
+
+
+# --------------------------------------------------------------------------------------
+# Evasion: invisible characters, compatibility forms, homoglyphs
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "entity"),
+    [
+        (f"Mail anna{ZWSP}.muster@example.com", EntityType.EMAIL),
+        ("\N{FULLWIDTH LATIN SMALL LETTER A}nna@example.com", EntityType.EMAIL),
+        (f"IBAN C{ZWSP}H93 0076 2011 6238 5295 7", EntityType.IBAN),
+        ("AHV 756\N{EN DASH}1234\N{EN DASH}5678\N{EN DASH}97", EntityType.CH_AHV),
+        ("Tel \N{FULLWIDTH PLUS SIGN}41 79 123 45 67", EntityType.PHONE),
+        ("Tel 0\N{ZERO WIDTH JOINER}79 123 45 67", EntityType.PHONE),
+        ("STRENG V\N{SOFT HYPHEN}ERTRAULICH: Plan", EntityType.CONFIDENTIAL),
+    ],
+)
+def test_evasion_is_normalized_away(text: str, entity: EntityType) -> None:
+    findings = scan(text)
+    assert [f.entity for f in findings] == [entity]
+    # The original span ends on a visible character and covers the hidden ones.
+    finding = findings[0]
+    assert not text[finding.end - 1].isspace()
+    assert finding.end == len(text) or entity is EntityType.CONFIDENTIAL

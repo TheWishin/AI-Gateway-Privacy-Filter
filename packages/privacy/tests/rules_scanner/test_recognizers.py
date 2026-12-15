@@ -1,0 +1,299 @@
+"""Positive, negative and boundary cases per recognizer. Synthetic values only."""
+
+from __future__ import annotations
+
+import pytest
+from gw_privacy.rules import scan
+from gw_privacy.types import Certainty, EntityType, Source
+
+from ._support import (
+    ahv,
+    ahv_dotted,
+    aws_key_id,
+    broken_iban,
+    flip_last_digit,
+    gateway_key,
+    github_token,
+    grouped,
+    iban,
+    jwt,
+    luhn,
+    pem_block,
+    provider_key,
+)
+
+CONFIRMED = Certainty.CONFIRMED
+HEURISTIC = Certainty.HEURISTIC
+
+CH_IBAN = iban("CH", "00762011623852957")
+DE_IBAN = iban("DE", "370400440532013000")
+AHV = ahv("123456789")
+VISA = luhn("411111111111111")
+MASTERCARD = luhn("555555555555444")
+AMEX = luhn("37828224631000")
+
+
+def found(text: str, *, custom_terms: tuple[str, ...] = ()) -> list[tuple[str, str, str]]:
+    """(entity, matched original text, certainty) of all findings."""
+    findings = scan(text, custom_terms=custom_terms)
+    assert all(f.source is Source.RULE for f in findings)
+    return [(f.entity.value, text[f.start : f.end], f.certainty.value) for f in findings]
+
+
+def only(text: str, entity: EntityType, value: str, certainty: Certainty = CONFIRMED) -> None:
+    assert found(text) == [(entity.value, value, certainty.value)]
+
+
+# --------------------------------------------------------------------------------------
+# E-mail
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["anna.muster@example.com", "info+test@sub.example.org", "a_b-c@example.net", "x@mail.test"],
+)
+def test_email(address: str) -> None:
+    only(f"Bitte an {address} senden.", EntityType.EMAIL, address)
+
+
+@pytest.mark.parametrize("text", ["anna@", "@example.com", "foo@bar", "a@b.c", "user@localhost"])
+def test_email_negative(text: str) -> None:
+    assert found(text) == []
+
+
+# --------------------------------------------------------------------------------------
+# Phone
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        "+41 79 123 45 67",
+        "079 123 45 67",
+        "0041 79 123 45 67",
+        "+41 (0)79 123 45 67",
+        "044 123 45 67",
+        "0791234567",
+        "+41\N{NO-BREAK SPACE}79\N{NO-BREAK SPACE}123\N{NO-BREAK SPACE}45\N{NO-BREAK SPACE}67",
+        "+49 30 1234567",
+        "+33 1 23 45 67 89",
+    ],
+)
+def test_phone(number: str) -> None:
+    only(f"Tel. {number} bitte.", EntityType.PHONE, number)
+
+
+@pytest.mark.parametrize("text", ["Bestellnummer 12345", "Am 2024-01-15", "079 123", "Seite 12"])
+def test_phone_negative(text: str) -> None:
+    assert found(text) == []
+
+
+# --------------------------------------------------------------------------------------
+# IBAN
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [CH_IBAN, grouped(CH_IBAN), DE_IBAN, grouped(DE_IBAN)])
+def test_iban_valid_is_confirmed(value: str) -> None:
+    only(f"IBAN {value} bitte.", EntityType.IBAN, value)
+
+
+def test_iban_wrong_check_digits_is_heuristic() -> None:
+    value = grouped(broken_iban("CH", "00762011623852957"))
+    only(f"IBAN {value} bitte.", EntityType.IBAN, value, HEURISTIC)
+
+
+def test_iban_lower_case_near_miss_without_context_is_ignored() -> None:
+    assert found(broken_iban("CH", "00762011623852957").lower()) == []
+
+
+@pytest.mark.parametrize("text", ["CHAPTER 12", "Version DE12", "CH-8000 Zuerich"])
+def test_iban_negative(text: str) -> None:
+    assert found(text) == []
+
+
+def test_iban_with_hidden_character_maps_back_to_the_whole_original() -> None:
+    value = "C\N{ZERO WIDTH SPACE}" + grouped(CH_IBAN)[1:]
+    only(f"IBAN {value}", EntityType.IBAN, value)
+
+
+# --------------------------------------------------------------------------------------
+# AHV13
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [ahv_dotted(AHV), AHV, ahv_dotted(AHV).replace(".", " ")])
+def test_ahv_valid_is_confirmed(value: str) -> None:
+    only(f"AHV-Nr. {value}.", EntityType.CH_AHV, value)
+
+
+def test_ahv_wrong_check_digit_is_heuristic() -> None:
+    value = ahv_dotted(flip_last_digit(AHV))
+    only(f"AHV-Nr. {value}.", EntityType.CH_AHV, value, HEURISTIC)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "757.1234.5678.97",  # wrong country prefix
+        "Ref 1" + ahv_dotted(AHV),  # part of a longer digit chain
+        ahv_dotted(AHV) + ".12",
+    ],
+)
+def test_ahv_negative(text: str) -> None:
+    assert [entity for entity, _, _ in found(text)] == []
+
+
+def test_ahv_with_soft_hyphen_is_found() -> None:
+    dotted = ahv_dotted(AHV)
+    value = dotted[:6] + "\N{SOFT HYPHEN}" + dotted[6:]
+    only(f"AHV {value}", EntityType.CH_AHV, value)
+
+
+def test_ahv_inside_a_valid_iban_is_not_a_second_finding() -> None:
+    value = iban("CH", "0000" + AHV)
+    assert found(f"IBAN {value}") == [("IBAN", value, "confirmed")]
+
+
+# --------------------------------------------------------------------------------------
+# Payment cards
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [VISA, grouped(VISA), MASTERCARD, AMEX, grouped(VISA, 4, "-")])
+def test_card_luhn_valid_is_confirmed(value: str) -> None:
+    only(f"Karte {value} belasten.", EntityType.PAYMENT_CARD, value)
+
+
+def test_card_luhn_invalid_with_card_shape_is_heuristic() -> None:
+    value = grouped(flip_last_digit(VISA))
+    only(f"Karte {value} belasten.", EntityType.PAYMENT_CARD, value, HEURISTIC)
+
+
+@pytest.mark.parametrize("text", ["Auftrag 1234567890", "Menge 4111", "Datum 2024 01 15"])
+def test_card_negative(text: str) -> None:
+    assert found(text) == []
+
+
+# --------------------------------------------------------------------------------------
+# Secrets
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value",
+    [provider_key(), github_token(), aws_key_id(), gateway_key(), jwt(), pem_block()],
+    ids=["provider-key", "github", "aws", "gateway-key", "jwt", "pem"],
+)
+def test_secret_formats(value: str) -> None:
+    only(f"Schluessel:\n{value}\nEnde", EntityType.SECRET, value)
+
+
+def test_password_assignment_covers_the_value_only() -> None:
+    value = "Hunter2!xyz"
+    only("pass" + "word=" + value, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "pass" + "wort: geheimnis",  # a plain word is no secret value
+        "sk-learn ist eine Bibliothek",
+        "Die Taste sk-1 und die Variable gwk_x",
+    ],
+)
+def test_secret_negative(text: str) -> None:
+    assert found(text) == []
+
+
+# --------------------------------------------------------------------------------------
+# IP addresses
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", ["192.0.2.17", "10.0.0.1", "2001:db8::1", "2001:db8:0:0:0:0:2:1"])
+def test_ip_address(value: str) -> None:
+    only(f"Server {value} antwortet nicht.", EntityType.IP_ADDRESS, value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "198.51.100.300",
+        "version 1.2.3.4",
+        "v1.2.3.4",
+        "127.0.0.1",
+        "::1",
+        "12:30:45",
+        "0.0.0.0",  # noqa: S104 - scanner input, not a bind address
+    ],
+)
+def test_ip_address_negative(text: str) -> None:
+    assert found(text) == []
+
+
+# --------------------------------------------------------------------------------------
+# Confidentiality markers and tenant terms
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("STRENG VERTRAULICH: Entwurf", "STRENG VERTRAULICH"),
+        ("[VERTRAULICH] Entwurf", "VERTRAULICH"),
+        ("Betreff: Vertraulich - Budget", "Vertraulich"),
+        ("CONFIDENTIAL", "CONFIDENTIAL"),
+        ("Nur für den internen Gebrauch", "Nur für den internen Gebrauch"),
+        # Homoglyph (Cyrillic IE) and fullwidth letters are folded before matching.
+        (
+            "V\N{CYRILLIC CAPITAL LETTER IE}RTRAULICH: Entwurf",
+            "V\N{CYRILLIC CAPITAL LETTER IE}RTRAULICH",
+        ),
+        (
+            "".join(chr(0xFF21 + ord(c) - ord("A")) for c in "VERTRAULICH") + ": x",
+            "".join(chr(0xFF21 + ord(c) - ord("A")) for c in "VERTRAULICH"),
+        ),
+    ],
+)
+def test_confidentiality_marker(text: str, value: str) -> None:
+    only(text, EntityType.CONFIDENTIAL, value)
+    assert scan(text)[0].recognizer == "rule.confidential_marker"
+
+
+@pytest.mark.parametrize(
+    "text", ["Wir haben Vertrauen in das Team.", "Das ist vertraulich zu behandeln."]
+)
+def test_confidentiality_marker_negative(text: str) -> None:
+    assert found(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "terms", "value"),
+    [
+        ("Projekt Kolibri Nord startet", ("kolibri nord",), "Kolibri Nord"),
+        ("Projekt Kolibri-Nord startet", ("Kolibri Nord",), "Kolibri-Nord"),
+        ("Hashtag #KolibriNord", ("Kolibri Nord",), "KolibriNord"),  # separators optional (M3)
+        ("Die Baerenklau Logistik AG", ("Bärenklau Logistik",), "Baerenklau Logistik"),
+        ("Kolibri Nord", ("Kolibri", "Kolibri Nord"), "Kolibri Nord"),  # longest wins (M6)
+    ],
+)
+def test_custom_terms(text: str, terms: tuple[str, ...], value: str) -> None:
+    findings = scan(text, custom_terms=terms)
+    assert [(f.entity, text[f.start : f.end], f.recognizer) for f in findings] == [
+        (EntityType.CONFIDENTIAL, value, "rule.custom_term")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "terms"),
+    [
+        ("Die Kolibris fliegen", ("Kolibri",)),  # word bounded
+        ("Silberdistelfeld", ("Silberdistel",)),
+        ("leer", ("", "  ", "-")),  # empty keys are ignored
+    ],
+)
+def test_custom_terms_negative(text: str, terms: tuple[str, ...]) -> None:
+    assert scan(text, custom_terms=terms) == []
