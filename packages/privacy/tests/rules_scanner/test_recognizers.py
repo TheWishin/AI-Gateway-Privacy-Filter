@@ -297,7 +297,8 @@ def test_password_assignment_negative(text: str) -> None:
 
 
 def test_provider_key_without_digit_is_heuristic() -> None:
-    key = "sk-" + "proj-" + "A" * 20
+    # A body of one repeated character is a placeholder ("sk-xxxx..."), see V4FP-07.
+    key = "sk-" + "proj-" + "AbCdEfGhIjKlMnOpQrSt"
     assert found(f"{key} {'B' * 20}") == [("SECRET", key, "heuristic")]
 
 
@@ -711,6 +712,365 @@ def test_more_token_prefixes(value: str) -> None:
 )
 def test_password_assignment_round3_negative(text: str) -> None:
     assert found(text) == []
+
+
+UUID_VALUE = "7f3a9c2e" + "-41b8-4d2a-9e6f-" + "0c5b8a1d2e3f"
+RESET_DE = "zur" + U_UML + "ckgesetzt"
+CHANGED_DE = "ge" + A_UML + "ndert"
+CHANGED_FR = "a " + E_ACUTE + "t" + E_ACUTE + " chang" + E_ACUTE
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        # Brackets and dots in a password are no code (V4MC-01).
+        ("DB_" + PW_UP + "=Kq(7vT!m2Zx", "Kq(7vT!m2Zx"),
+        ("POSTGRES_" + PW_UP + "=Vb(9#qT2!mWx", "Vb(9#qT2!mWx"),
+        ("MYSQL_" + PW_UP + "=Hallo(123)", "Hallo(123)"),
+        ("WLAN-" + P_DE + ": Haus(Garten)2026", "Haus(Garten)2026"),
+        ("Hier das WLAN-" + P_DE + ": Kaffee(2026) \N{EN DASH} viel Spass!", "Kaffee(2026)"),
+        ("ansible_" + PW + ": Kq(7vT!m2Zx", "Kq(7vT!m2Zx"),
+        ("docker run -d -e MYSQL_ROOT_" + PW_UP + "=Kq(7vT!m2Zx -p 3306:3306 db", "Kq(7vT!m2Zx"),
+        ("spring.datasource." + PW + "=Fussball(1990)", "Fussball(1990)"),
+        ("REDIS_" + PW_UP + "=Tr[8wQ!3nLp", "Tr[8wQ!3nLp"),
+        (P_DE + " (neu): Sommer(2026)", "Sommer(2026)"),
+        ("Mot de " + "passe (WiFi) : Soleil(2026)", "Soleil(2026)"),
+        ("Gaeste-WLAN-" + P_DE + ": Kaffee(Pause)", "Kaffee(Pause)"),
+        ("spring.datasource." + PW + "=Muster.Mann", "Muster.Mann"),
+    ],
+)
+def test_password_with_brackets_is_no_code(text: str, value: str) -> None:
+    only(text, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Calls, indexes and member access after a code key stay code (V4MC-01).
+        "'" + PW + "' => Hash::make($request->" + PW + "),",
+        "this." + PW + " = form.value." + PW + ";",
+        "self." + PW + " = Config." + PW.capitalize(),
+        "user." + PW + " = Hash(" + PW.capitalize() + ")",
+        "new_" + PW + " = generate_" + PW + "(length=16)",
+        "user." + PW + " = make_" + PW + "(form.cleaned_data['" + PW + "'])",
+        "admin_" + PW + " = secrets.token_hex(nbytes=16)",
+    ],
+)
+def test_code_with_brackets_stays_code(text: str) -> None:
+    assert found(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        # After "ist"/"is" without separator: adverbs, letters with digits, quotes and an
+        # introducing word with a colon (V4MC-02).
+        (
+            "Hallo Petra, dein " + KW + " ist jetzt Winter#2026, bitte gleich " + A_UML + "ndern.",
+            "Winter#2026,",
+        ),
+        ("Heads-up: the VPN " + PW + " is now Lighthouse#77 until Friday.", "Lighthouse#77"),
+        ("fyi prod db " + PW + " is now Tq7#Lm2!Zx9", "Tq7#Lm2!Zx9"),
+        ("Das WLAN-" + P_DE + " ist jetzt Kaffee2026!", "Kaffee2026!"),
+        ("Das " + P_DE + " ist ab sofort Sommer2026!", "Sommer2026!"),
+        ("The root " + PW + " is still Summer2026!", "Summer2026!"),
+        (
+            "Hi Anna, dein neues "
+            + P_DE
+            + " ist Start2026 \N{EN DASH} bitte beim ersten Login "
+            + A_UML
+            + "ndern.",
+            "Start2026",
+        ),
+        ("Your new " + PW + " is Welcome2026", "Welcome2026"),
+        ("Votre nouveau mot de " + "passe est Soleil2026", "Soleil2026"),
+        ("my " + PW + " is hunter22", "hunter22"),
+        ("The " + PW + ' is "Summer2026"', "Summer2026"),
+        ("Das neue " + P_DE + " ist folgendes: Sommer2026!", "Sommer2026!"),
+        ("Your Wi-Fi " + PW + " is now: Harbour2026", "Harbour2026"),
+        (
+            "e-mail: 'Your temporary "
+            + PW
+            + " is Welcome2026 and must be changed at first login.'",
+            "Welcome2026",
+        ),
+        # Hexadecimal and UUID secrets after a short keyword stay findings (V4FP-03).
+        ("Das To" + "ken ist " + UUID_VALUE, UUID_VALUE),
+        ("Das Sec" + "ret ist " + HEX_VALUE, HEX_VALUE),
+    ],
+)
+def test_password_after_ist_or_is(text: str, value: str) -> None:
+    only(text, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Prose after "ist"/"is" (V4MC-02).
+        "Das " + P_DE + " ist falsch.",
+        "Das " + P_DE + " ist jetzt " + CHANGED_DE + ".",
+        "Das " + P_DE + " ist 12-stellig.",
+        "Das " + P_DE + " ist SHA256 gehasht.",
+        "The " + PW + " is now required.",
+        "The " + PW + " is still valid until 2026.",
+        "The " + PW + " is now 2FA protected.",
+        "Das Problem mit dem " + P_DE + " ist folgendes: es l" + A_UML + "uft nach 90 Tagen ab.",
+        "The " + PW + " is Office365 compatible.",
+    ],
+)
+def test_prose_after_ist_or_is(text: str) -> None:
+    assert found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Technical adjectives and hash names after a short keyword (V4FP-03).
+        "Das Token ist Base64-kodiert. Ist es damit verschl" + U_UML + "sselt?",
+        "Das Secret ist 32-stellig und wird nur einmal angezeigt \N{EN DASH} wo speichere ich es?",
+        "Erkl" + A_UML + "re: Das ID-Token ist RS256-signiert, das Access-Token ist opak.",
+        "The access token is RS256-signed and expires after 15 minutes.",
+        "The webhook secret is 32-byte random and must be kept server-side.",
+        "The session token is HMAC-SHA256 signed and rotated on every login.",
+        "The secret is 256bit long.",
+    ],
+)
+def test_technical_term_after_a_short_keyword(text: str) -> None:
+    assert found(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        # A short verb or particle before the credential starts the look-ahead (V4MC-03).
+        (PW.capitalize() + ": was reset to Summer2026! by the service desk", "Summer2026!"),
+        (P_DE + ": wurde " + RESET_DE + " auf Sommer2026!", "Sommer2026!"),
+        (KW + ": wurde " + CHANGED_DE + " auf Winter#2026", "Winter#2026"),
+        (PW.capitalize() + ": set to Summer2026!", "Summer2026!"),
+        (PW.capitalize() + ": has been changed to Summer2026!", "Summer2026!"),
+        ("Mot de " + "passe : " + CHANGED_FR + " en Soleil2026!", "Soleil2026!"),
+        (P_DE + ": ab sofort Sommer2026!", "Sommer2026!"),
+        (P_DE + ": " + RESET_DE + " (neu: Sommer2026!)", "Sommer2026!)"),
+        (PW.capitalize() + ": reset (temp: Summer2026!)", "Summer2026!)"),
+        (PW.capitalize() + ": reset, now Summer2026", "Summer2026"),
+        (P_DE + ": ist jetzt Sommer2026!", "Sommer2026!"),
+        (P_DE + ": neu gesetzt: Sommer2026!", "Sommer2026!"),
+        (KW + ": " + RESET_DE + ", Initial" + KW.lower() + " Start2026", "Start2026"),
+        (PW.capitalize() + ": reset \N{EN DASH} temporary " + PW + " Welcome2026", "Welcome2026"),
+    ],
+)
+def test_credential_after_a_short_verb(text: str, value: str) -> None:
+    only(text, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        # Another short word before the credential starts the look-ahead too (V4FP-01).
+        (P_DE + ": von der IT auf Winter2026! " + RESET_DE, "Winter2026!"),
+        (PW.capitalize() + ": was reset to Winter2026 by IT", "Winter2026"),
+        (PW.capitalize() + ": has been set to Winter2026", "Winter2026"),
+        (P_DE + ": wurde auf Winter2026 " + RESET_DE, "Winter2026"),
+        (P_DE + ": von der IT auf Xk7pQ9mZ " + RESET_DE, "Xk7pQ9mZ"),
+        ("Mot de " + "passe : par le support chang" + E_ACUTE + " en Hiver2026", "Hiver2026"),
+        (PW.capitalize() + ": reset for jdoe to Winter2026", "Winter2026"),
+    ],
+)
+def test_credential_after_a_short_word(text: str, value: str) -> None:
+    only(text, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A short word before prose, code or a date stays prose (V4MC-03, V4FP-01).
+        P_DE + ": wurde " + RESET_DE + ", bitte neu anmelden.",
+        PW.capitalize() + ": was reset by the service desk (ticket INC0012345).",
+        P_DE + ": von Anna am 03.12.2026 per Telefon mitgeteilt",
+        PW.capitalize() + ": per f(x)=a2b+c3",
+    ],
+)
+def test_short_word_before_prose(text: str) -> None:
+    assert found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A word before the arguments of a command and in aligned files (V4MC-04).
+        "PG" + PW_UP + "=Kaffeetasse psql -h db.internal -U shop shop_prod",
+        "docker run -d --name shop-db -e POSTGRES_" + PW_UP + "=Kaffeetasse postgres:16",
+        "MYSQL_PWD=Kaffeetasse mysqldump -u root shop > shop.sql",
+        "mysql -h db.internal -u root --" + PW + "=Kaffeetasse shop",
+        "wget --user=deploy --" + PW + "=Kaffeetasse https://files.example.com/release.tar.gz",
+        "env DB_" + PW_UP + "=Kaffeetasse python manage.py migrate",
+        "REDIS_" + PW_UP + "=Kaffeetasse redis-cli -h cache.internal ping",
+        "db_" + PW + '         = "Kaffeetasse"',
+        "db_" + PW + ":     Kaffeetasse",
+        "Das WLAN-" + P_DE + " ist: Kaffeetasse",
+    ],
+)
+def test_password_word_before_command_arguments(text: str) -> None:
+    only(text, EntityType.SECRET, "Kaffeetasse", HEURISTIC)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A description that ends with a password word and a connecting word before more words
+        # stay prose (V4MC-04).
+        "DB_" + PW_UP + "     = Datenbank" + P_DE.lower() + " (Pflicht)",
+        "Ein gutes " + P_DE + " ist: einzigartig, lang und zuf" + A_UML + "llig.",
+        "A good " + PW + " is: unpredictable. Length matters more than complexity.",
+    ],
+)
+def test_password_word_in_a_description(text: str) -> None:
+    assert found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # An empty value in a template whose next line is the next field (V4FP-02).
+        "DB_HOST=localhost\nDB_USER=app\nDB_" + PW_UP + "=\nDB_PORT=5432",
+        "APP_API_" + "KEY=\nAPP_MODEL=small",
+        "[smtp]\nhost = smtp.example.com\n" + PW + " =\nusername = noreply",
+        "app.admin." + PW + "=\napp.admin.user=admin",
+    ],
+)
+def test_empty_template_value_before_the_next_field(text: str) -> None:
+    assert found(text) == []
+
+
+def test_credential_on_the_line_after_an_empty_value_stays_a_finding() -> None:
+    only("DB_" + PW_UP + "=\nSommer2026!", EntityType.SECRET, "Sommer2026!")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Users, hosts, paths, times, tickets, devices and lengths after a status word
+        # (V4FP-04).
+        PW.capitalize() + ": reset for CONTOSO\\jsmith2 after lockout, see INC0044321.",
+        P_DE + ": " + RESET_DE + " f" + U_UML + "r CORP\\amuster2 \N{EN DASH} bitte Mail.",
+        P_DE + ": " + CHANGED_DE + ", Dienst auf srv-app07:8443 neu gestartet",
+        PW.capitalize() + ": expired at 2026-12-01T08:00:00Z, user notified",
+        PW.capitalize() + ": reset per ticket #SR-20261215-0042, user notified.",
+        "WLAN-" + P_DE + ": " + CHANGED_DE + ", MAC 3C:22:FB:1A:9E:07 freigegeben",
+        PW.capitalize() + ": now 14-character minimum, no forced expiry.",
+        PW.capitalize() + ": reset by helpdesk, target=CORP\\jdoe2",
+        P_DE + ": " + RESET_DE + ", Ticket INC0109876 #prio2",
+    ],
+)
+def test_identifier_after_a_status_word(text: str) -> None:
+    assert found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A rule or request later in a quoted UI text (V4FP-05).
+        "errors." + PW + " = 'Zu kurz \N{EN DASH} mindestens 12 Zeichen';",
+        '{"' + PW + '": "Too short (min. 12 characters)"}',
+        "errors." + PW + " = 'Needs 12+ characters';",
+        '{"' + PW + '": "Nur 8 bis 64 Zeichen erlaubt"}',
+        "errors." + PW + " = 'Requires 1 uppercase letter and 1 number';",
+    ],
+)
+def test_validation_message_with_a_later_rule_word(text: str) -> None:
+    assert found(text) == []
+
+
+def test_quoted_passphrase_with_common_words_stays_a_finding() -> None:
+    # Common words of a passphrase are no UI words (V4FP-05).
+    only(
+        '{"' + PW + '": "Meet me at the station 2026"}',
+        EntityType.SECRET,
+        "Meet me at the station 2026",
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Pagination cursors and secret object names before camelCase Token/Secret (V4FP-06).
+        '{\n  "kind": "example#listResponse",\n  "nextPage' + 'Token": "CA8QAA",\n  "items": []\n}',
+        '{"Next' + 'Token": "ey' + 'J2ZXJzaW9uIjoyLCJ0b2tlbiI6IkFRSUNBSGg5OXEifQ"}',
+        '"nextSync' + 'Token": "CPDAlvWDx70CEPDAlvWDx70CGAU="',
+        '{"continuation' + 'Token": "4:1:2:3"}',
+        "existing" + "Secret: app-db-secret-v2",
+    ],
+)
+def test_pagination_cursor_and_secret_name(text: str) -> None:
+    assert found(text) == []
+
+
+def test_camel_case_token_after_a_cursor_stays_a_finding() -> None:
+    text = '{"nextPage' + 'Token": "x", "access' + 'Token": "' + RANDOM_VALUE + '"}'
+    only(text, EntityType.SECRET, RANDOM_VALUE)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Placeholders of setup guides: one repeated character after the prefix (V4FP-07).
+        "export GITLAB_" + "TOKEN=" + "gl" + "pat-" + "x" * 20 + "   # durch dein eigenes Token",
+        "huggingface-cli login --token " + "h" + "f_" + "x" * 34,
+        'curl -H "PRIVATE-TOKEN: ' + "gl" + "pat-" + "X" * 20 + '" https://gitlab.example.com',
+        "APP_API_" + "KEY=" + "s" + "k-" + "x" * 24,
+        "s" + "k-" + "proj-" + "x" * 40,
+    ],
+)
+def test_sample_token_of_a_setup_guide(text: str) -> None:
+    assert found(text) == []
+
+
+def test_prefixed_token_with_different_characters_stays_a_finding() -> None:
+    value = "gl" + "pat-" + "abcdefghijklmnopqrst"
+    only("Tokens look like " + value, EntityType.SECRET, value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A password word as the translation of a key in a language file (V4FP-08).
+        "login.username=Benutzername\nlogin." + PW + "=" + P_DE,
+        "de:\n  helpers:\n    label:\n      user:\n        " + PW + ": " + KW,
+        "en:\n  sessions:\n    " + PW + ": " + PW.capitalize() + "\n    remember_me: Remember me",
+        "en:\n  login:\n    username: Username\n    " + PW + ": " + PW.capitalize(),
+    ],
+)
+def test_label_in_a_language_file(text: str) -> None:
+    assert found(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A weak password next to a user name, or after other text, stays a finding (V4FP-08).
+        "user: admin\n" + PW + ": " + PW.capitalize(),
+        PW + ": " + PW.capitalize() + "\nusername: root",
+        "Login: admin, " + P_DE + ": " + PW.capitalize(),
+    ],
+)
+def test_password_word_in_a_credential_block(text: str) -> None:
+    only(text, EntityType.SECRET, PW.capitalize(), HEURISTIC)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A quoted command substitution is no value (V4FP-09).
+        "DB_" + PW_UP + '="$(cat /run/secrets/db_' + PW + ')"',
+        "export PG" + PW_UP + '="$(vault kv get -field=' + PW + ' secret/db)"',
+    ],
+)
+def test_command_substitution_in_quotes(text: str) -> None:
+    assert found(text) == []
+
+
+def test_backticks_are_no_command_substitution() -> None:
+    only(P_DE + ": `Haus1!`", EntityType.SECRET, "`Haus1!`")
 
 
 # --------------------------------------------------------------------------------------
