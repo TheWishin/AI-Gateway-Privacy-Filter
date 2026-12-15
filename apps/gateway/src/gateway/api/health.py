@@ -1,0 +1,30 @@
+"""Health endpoints (D1-01 live; D1-10 extends ready). No configuration details."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+from starlette.requests import Request
+
+from gateway.api.schemas.common import HealthStatus
+
+router = APIRouter()
+
+
+@router.get("/health/live", response_model=HealthStatus)
+def live() -> HealthStatus:
+    return HealthStatus(status="ok")
+
+
+@router.get("/health/ready", response_model=HealthStatus)
+def ready(request: Request) -> JSONResponse:
+    services = getattr(request.app.state, "services", None)
+    ok = (
+        services is not None
+        and services.stores is not None
+        and services.providers is not None
+        and services.detector is not None
+        and services.stores.ping()
+    )
+    status = HealthStatus(status="ok" if ok else "unavailable")
+    return JSONResponse(status.model_dump(), status_code=200 if ok else 503)
