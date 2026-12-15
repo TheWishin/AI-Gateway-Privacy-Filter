@@ -28,13 +28,15 @@ Geltungsbereich (Annahme): Pilotbetrieb mit echten Anbieter-Routen. Im Demo D1 i
 |---|---|---|---|
 | P1 | Zeitüberschreitung beim Anbieter gehäuft | `gateway_provider_requests_total{outcome="timeout"}`; Audit `status=provider_timeout` | S3; S2, wenn Fehlerquote einer Route > 50 % über 15 min |
 | P2 | Anbieter antwortet mit 429 (Kontingent des Anbieterkontos) | Audit `status=provider_error`, `reason_code=provider_rate_limited` | S3; S2, wenn > 50 % über 15 min |
-| P3 | Ungültige Antworten (kein JSON, Schemafehler, abgeschnitten, Toolaufruf) | Audit `reason_code=provider_invalid_response`; ergänzend `status=blocked_output` mit `output_schema_invalid` oder `output_unsupported_type` (Abgrenzung offen, OP-04) | S3; S2, wenn > 20 % über 15 min |
+| P3 | Ungültige Antworten (kein JSON, Schemafehler, abgeschnitten, Toolaufruf). Nicht dazu gehört `output_empty_after_check` (Hinweis zu P3 unter der Tabelle) | Audit `reason_code=provider_invalid_response`; ergänzend `status=blocked_output` mit `output_schema_invalid` oder `output_unsupported_type` (Abgrenzung offen, OP-04) | S3; S2, wenn > 20 % über 15 min |
 | P4 | Totalausfall: Circuit Breaker offen oder 5xx bzw. Verbindungsfehler bei praktisch allen Anfragen | `gateway_provider_circuit_open=1` länger als 5 min; `reason_code` `provider_http_error`, `provider_connection_failed` | S2 |
 | P5 | Anbieter meldet Störung auf seiner öffentlichen Statusseite, eigene Metriken noch unauffällig | öffentliche Statusseite | S3 (Beobachtung) |
 | P6 | Bewusste Deaktivierung: Vertrag oder Region nicht mehr bestätigt, Anbieter ändert Bedingungen, Kundenwunsch, geplante Wartung | Entscheid Tenant owner oder Owner LeLu KLG | S4 (geplant) |
 | P7 | Kundenmeldung «Modell antwortet nicht» mit `request_id` und Fehlercode | Kontaktkanal Support | nach Diagnose P1 bis P4 |
 
 Startwerte für Schwellen sind Annahmen und werden im Pilot kalibriert (RB-00 OP-07). Die Metrik trägt nach Infrastrukturplanung 11.2 nur `adapter_type` und `outcome`, keinen Routenbezug; die Fehlerquote je Route stammt aus `request_events` (Abschnitt 3.2).
+
+Hinweis zu P3: `output_empty_after_check` ist kein Anbieterfehler und zählt nicht zur Quote von P3. Der Anbieter hat gültig geantwortet, erst nach der Antwortprüfung blieb kein sichtbarer Text übrig: leer oder nur Leerraum, meist weil die Antwort am Längenlimit endete (`finish_reason: length`) und die Prüfung das einzige, unfertige Wort entfernt hat (ADR-017 R-17-11). Der Client erhält wie bei P3 502 `PROVIDER_ERROR`. Das Gateway protokolliert den Fall aber als `output_empty_after_check` und nicht als `provider_failed`, und der Auditabschluss enthält den Entscheid der Antwortprüfung, der bei Anbieterfehlern fehlt. Häufen sich solche Fälle, ist das kein Grund, die Route zu deaktivieren (Tabelle 2.6). Ursache ist meist ein kleines `max_tokens` der aufrufenden Anwendung oder ein Modell mit Denkphase; der Betriebsverantwortliche weist den Tenant owner darauf hin.
 
 **Nicht Auslöser dieses Runbooks, sondern Übergabe:**
 
@@ -81,7 +83,7 @@ Es gilt die erste zutreffende Zeile von oben. Die Zeilen zu P2, P3, P4 und P6 ge
 | P6: bewusste Deaktivierung | geplant | **Route deaktivieren** nach Ankündigung (K3) | Vertrag oder Region nicht mehr bestätigt: Route bleibt aus (§09) |
 | P4: Totalausfall, Circuit Breaker offen | < 30 min | **Circuit Breaker prüfen** (3.3.3), Statusseite lesen (3.3.4), K1 vorbereiten | Gateway lehnt bei offenem Breaker ohne Verbindungsaufbau ab (502); kurze Ausfälle erholen sich oft selbst |
 | P4: Totalausfall, Circuit Breaker offen | ≥ 30 min | **Route deaktivieren** (4.1); bei allen Mandanten eines Anbieters: plattformweite Sperre (4.1.4); K1 senden | klare Meldung «deaktiviert» statt wiederholter Zeitüberschreitung |
-| P3: ungültige Antworten > 20 % | ≥ 15 min | **Route deaktivieren** (4.1) | Antworten werden ohnehin verworfen, Anfragen aber übermittelt und abgerechnet |
+| P3: ungültige Antworten > 20 %, ohne `output_empty_after_check` (Hinweis zu P3 in 1.1) | ≥ 15 min | **Route deaktivieren** (4.1) | Antworten werden ohnehin verworfen, Anfragen aber übermittelt und abgerechnet |
 | P2: 429 des Anbieters bei einem Mandanten | ≥ 15 min | **abwarten**; Tenant owner informieren. Bei eigenem Anbieterkonto des Kunden (BYOK) liegt das Kontingent beim Kunden; bei einem Anbieterkonto der LeLu KLG prüft der Owner LeLu KLG Kontingent und Vertrag | 429 wird nicht wiederholt (G2); Lösung liegt beim Kontoinhaber |
 | Circuit Breaker öffnet und schliesst wiederholt (Flattern) | ≥ 15 min | **Circuit Breaker prüfen**; Parameter nicht zur Laufzeit lockern; bei Fortdauer Route deaktivieren | jeder Halboffen-Versuch ist eine echte, bezahlte Anfrage |
 | Einzelne 504 oder 502, Fehlerquote der Route < 10 % | beliebig | **abwarten**, beobachten; kein Eingriff | normale Schwankung; jede Wiederholung durch den Client kann doppelt abgerechnet werden |

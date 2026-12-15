@@ -83,6 +83,16 @@ def no_raw_text_in_logs(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
         assert not leaked, f"raw text in log record of {record.name}"
 
 
+def data_log_events(caplog: pytest.LogCaptureFixture) -> list[tuple[str, object]]:
+    """Event name and reason code of every data plane log line (``gateway.data``) of the
+    running test."""
+    return [
+        (record.getMessage(), record.__dict__.get("reason"))
+        for record in caplog.records
+        if record.name == "gateway.data"
+    ]
+
+
 @pytest.fixture
 def make_plane(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[PlaneFactory]:
     clients: list[TestClient] = []

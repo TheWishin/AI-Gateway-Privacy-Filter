@@ -131,7 +131,7 @@ C bleibt als spätere Option unter R2 beschrieben; Vorbedingungen siehe OP-17-04
 
    Bei mehreren Treffern gilt die stärkste Aktion (BLOCK > REDACT > ALLOW). Ein Treffer, der einen bekannten Platzhalter teilweise überdeckt und darüber hinausreicht, ist ein neuer Treffer; die Aktion gilt für den ganzen Span.
 10. **R-17-10 UNKNOWN am Ausgang.** Die Klasse UNKNOWN wird auf die Antwort nicht als Trefferklasse angewendet; eine Antwort ohne Treffer wird freigegeben. Unvollständige oder unsichere Klassifizierung sperrt nach R-17-13 (ANNAHME A-17-2, Auslegung von §03).
-11. **R-17-11 Abgeschnittene Antwort** (`finish_reason: length`). Die Heuristik für ähnlich aussehende, ungültige Kennzeichen (§03 Detektion) gilt auch am Textende. Zusätzlich wird das letzte nicht durch Leerraum abgeschlossene Wortstück entfernt. `finish_reason` bleibt `length` (ANNAHME A-17-3, im Spike mit Fixtures zu belegen).
+11. **R-17-11 Abgeschnittene Antwort** (`finish_reason: length`). Die Heuristik für ähnlich aussehende, ungültige Kennzeichen (§03 Detektion) gilt auch am Textende. Zusätzlich wird das letzte nicht durch Leerraum abgeschlossene Wortstück entfernt. `finish_reason` bleibt `length` (ANNAHME A-17-3, im Spike mit Fixtures zu belegen). War dieses Wortstück der ganze Text, bleibt nichts übrig. Allgemein gilt: Ist der Text nach der Antwortprüfung leer oder besteht er nur aus Leerraum, wird er nicht ausgeliefert, auch bei `finish_reason: stop`. Die Anfrage endet mit 502 `PROVIDER_ERROR` und `provider_dispatched: true`, wie bei leerem Inhalt nach R-17-12. Ein Anbieterfehler ist das nicht, denn die Antwort des Anbieters war gültig: Das Gateway protokolliert den Fall als `output_empty_after_check` und nicht als `provider_failed`, der Auditabschluss (`failed`) enthält den Entscheid der Antwortprüfung. Ohne diese Regel erhielte der Client `content: ""`, und das erneute Senden des Verlaufs scheiterte mit 400, weil `content` mindestens ein Zeichen verlangt.
 12. **R-17-12 Toolcall, ungültiges Schema, nicht unterstützter Typ.** Werkzeugaufruf, mehrere Antwortvarianten, Nicht-Text-Teile, unbekannter `finish_reason`, ungültige Kodierung oder leerer Inhalt (ANNAHME A-17-4) erzeugen keinen prüfbaren Text: 502 `PROVIDER_ERROR`, Antwort verworfen (Adapter-Regel P-12, F20).
 13. **R-17-13 Filterfehler (fail closed).** Kein Fehler führt zur Auslieferung.
 
@@ -164,7 +164,9 @@ flowchart LR
   D -- ja --> PH["Platzhalter: K behalten, übrige → [UNBEKANNT]"]
   PH --> H{"Stärkste Aktion neuer Treffer"}
   H -- BLOCK --> E403R["403 POLICY_BLOCKED, POLICY_RULE"]
-  H -- "REDACT / ALLOW" --> A["Auditabschluss, dann 200"]
+  H -- "REDACT / ALLOW" --> T{"Sichtbarer Text übrig? (R-17-11)"}
+  T -- "nein: leer oder nur Leerraum" --> E502L["502 PROVIDER_ERROR, Log output_empty_after_check"]
+  T -- ja --> A["Auditabschluss, dann 200"]
 ```
 
 ## Validierung
