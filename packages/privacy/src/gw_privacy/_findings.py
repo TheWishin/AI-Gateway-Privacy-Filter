@@ -19,6 +19,7 @@ from gw_privacy.types import (
     REDACTED_TOKEN,
     Action,
     DataClass,
+    EntityType,
     Finding,
     PolicySnapshot,
     Source,
@@ -41,6 +42,11 @@ ISSUABLE_PLACEHOLDER: Final = re.compile(
 )
 #: Square brackets and the characters that NFKC maps to them (fullwidth, vertical forms).
 _BRACKET: Final = re.compile(r"[\[\]\uff3b\uff3d\ufe47\ufe48]")
+#: A bracketed template of letters, blanks and hyphens ("[temporaeres Passwort]"), with any of
+#: these brackets: the secret rule treats it as a placeholder, not as a value.
+_BRACKET_TEMPLATE: Final = re.compile(
+    r"[\[\uff3b\ufe47][A-Za-z\u00c0-\u024f _\-]{1,60}[\]\uff3d\ufe48]"
+)
 
 
 def is_issuable_placeholder(token: str) -> bool:
@@ -107,10 +113,30 @@ def scan_rules(text: str, policy: PolicySnapshot) -> list[Finding]:
     findings = list(rules.scan(text, custom_terms=policy.custom_terms))
     view = neutral_view(text)
     if view != text:
-        union = set(findings).union(rules.scan(view, custom_terms=policy.custom_terms))
+        extra = (
+            finding
+            for finding in rules.scan(view, custom_terms=policy.custom_terms)
+            if not _in_bracket_template(finding, text, view)
+        )
+        union = set(findings).union(extra)
         findings = sorted(union, key=_position_key)
     check_bounds(findings, len(text))
     return findings
+
+
+def _in_bracket_template(finding: Finding, text: str, view: str) -> bool:
+    """A secret finding of the view that starts right after a blanked opening bracket and lies
+    inside a bracketed template of letters ("Passwort: [temporaeres Passwort]").
+
+    The scan of ``text`` decides such templates itself; without the brackets their first word
+    would look like a password. Values with a digit or symbol never match the template, and a
+    blank after the bracket ("[ Sommer2026! ]") keeps the finding.
+    """
+    opening = finding.start - 1
+    if finding.entity is not EntityType.SECRET or opening < 0 or view[opening] != " ":
+        return False
+    template = _BRACKET_TEMPLATE.match(text, opening)
+    return template is not None and finding.end < template.end()
 
 
 def _position_key(finding: Finding) -> tuple[int, int, str, str, str, str]:
