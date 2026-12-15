@@ -132,6 +132,41 @@ def test_scan_rules_unites_text_and_view_without_duplicates(
     assert seen == ["Hallo [PERSON_1]"]
 
 
+P_DE = "Pass" + "wort"
+KW = "Kenn" + "wort"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # The secret rule decides bracketed templates on the text; the view without brackets
+        # must not turn their first word into a password (FP-NEUTRAL-VIEW-BRACKET).
+        P_DE + ": [tempor\N{LATIN SMALL LETTER A WITH DIAERESIS}res " + P_DE + "]",
+        KW + ": [Initial" + KW.lower() + "]",
+        P_DE + ": ［Initial" + KW.lower() + "］",
+    ],
+)
+def test_scan_rules_keeps_bracketed_templates(text: str, policy: PolicySnapshot) -> None:
+    assert scan_rules(text, policy) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        # A blank after the bracket: only the view finds the value, and it is kept.
+        (P_DE + ": [ Sommer2026! ]", "Sommer2026!"),
+        (P_DE + ": ［ Sommer2026! ］", "Sommer2026!"),
+        ("PW: [ Haus2026! ]", "Haus2026!"),
+        (P_DE + ": [ Sonnenblume ]", "Sonnenblume"),
+    ],
+)
+def test_scan_rules_keeps_a_value_after_a_blanked_bracket(
+    text: str, value: str, policy: PolicySnapshot
+) -> None:
+    findings = scan_rules(text, policy)
+    assert [(f.entity, text[f.start : f.end]) for f in findings] == [(EntityType.SECRET, value)]
+
+
 @st.composite
 def _finding_lists(draw: st.DrawFn) -> list[Finding]:
     count = draw(st.integers(min_value=0, max_value=8))
