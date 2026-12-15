@@ -1,0 +1,8 @@
+/* Overview page: figures and tables. Only tokens from tokens.css. */
+.overview .metric .field__hint {
+  margin-top: var(--gw-space-2);
+}
+
+.overview .table-wrap {
+  max-width: 40rem;
+}

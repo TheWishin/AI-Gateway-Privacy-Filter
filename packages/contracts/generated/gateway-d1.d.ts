@@ -172,6 +172,9 @@ export interface paths {
          *     The request has no body. `If-Match` with the current ETag of the policy is mandatory: 428 if missing,
          *     412 if the policy state or the active baseline changed since it was read. After a successful
          *     activation the ETag changes, so a blind retry cannot activate twice.
+         *
+         *     D1 deviation (ADR-023): there is one demo admin and no four-eyes check. `If-Match` is optional;
+         *     when it is sent and stale the answer is 412 with code `INVALID_REQUEST`.
          */
         post: operations["activatePolicy"];
         delete?: never;
@@ -300,6 +303,13 @@ export interface paths {
          *     referenced by `endpoint_ref` (entry of an operator-approved endpoint catalogue); the API accepts no
          *     free URL. A new configuration starts in status `pending_review` and cannot be used by a model route
          *     before it has been approved. The name is unique per tenant (409 `CONFLICT` on duplicates).
+         *
+         *     D1 deviation (ADR-023): POST is an upsert by `name` (fixed names `demo`, `openai`, `anthropic`,
+         *     `gemini`) and answers 201 for create and update. There is no review step: `enabled: true` stores
+         *     status `approved`, `enabled: false` stores `disabled`. While `GATEWAY_ALLOW_REAL_PROVIDERS` is off,
+         *     enabling a real provider answers 403 `FORBIDDEN` with `details.reason: REAL_PROVIDERS_DISABLED`.
+         *     At startup the gateway creates a disabled configuration for each real provider whose key is set in
+         *     the environment, so the admin only enables it.
          */
         post: operations["createProviderConfig"];
         delete?: never;
@@ -521,7 +531,7 @@ export interface components {
         ChatCompletionRequest: {
             model: components["schemas"]["ModelAlias"];
             messages: components["schemas"]["ChatMessage"][];
-            /** @description Upper bound of generated tokens. If omitted, the server applies the route default. */
+            /** @description Upper bound of generated tokens, including the reasoning tokens of models with a reasoning phase. If omitted, the server applies the route default (D1: 2048 for all routes). */
             max_tokens?: number;
             /**
              * @description Streaming is not supported. Only `false` is accepted.

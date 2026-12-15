@@ -51,6 +51,10 @@ jobs:
         run: uv run --locked lint-imports
       - name: Tests
         run: uv run --locked pytest
+      - name: Generated D1 contract is up to date
+        run: |
+          uv run --locked python scripts/gen_openapi_d1.py
+          git diff --exit-code -- packages/contracts/openapi/gateway-d1.yaml
 
   web:
     name: web (typecheck, test, build)
