@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 
 from gw_privacy.ports import LocalClassifier
 
+from gateway.application.control.state import ControlPlaneState
 from gateway.domain.providers import ProviderRegistry
 from gateway.domain.stores import ProviderSecretStore, Stores
 from gateway.platform.config import Settings
@@ -29,3 +30,5 @@ class Services:
     providers: ProviderRegistry | None = None
     detector: LocalClassifier | None = None
     clock: Callable[[], datetime] = field(default=utc_now)
+    #: D1-10: demo admin sessions, login throttling, cursor key (process memory only).
+    control: ControlPlaneState = field(default_factory=ControlPlaneState)
