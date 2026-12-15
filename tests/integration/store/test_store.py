@@ -297,7 +297,10 @@ def test_issue_and_verify_roundtrip(stores: Stores) -> None:
 
 def test_secret_is_never_stored_and_digest_needs_pepper(stores: Stores, db_path: Path) -> None:
     issued = stores.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=1, actor="act_a")
-    token = issued.secret.rsplit("_", 1)[1]
+    # Format gwk_<8 chars>_<43 chars>. The random part may itself contain "_",
+    # so split at the first two separators only.
+    token = issued.secret.split("_", 2)[2]
+    assert len(token) == 43
     raw = db_path.read_bytes() + db_path.with_name(db_path.name + "-wal").read_bytes()
     assert issued.secret.encode() not in raw
     assert token.encode() not in raw
