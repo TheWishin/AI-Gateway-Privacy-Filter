@@ -63,7 +63,7 @@ Tags:
 | Tag | Anzahl |
 |---|---|
 | `chat` | 14 |
-| `code` | 7 |
+| `code` | 8 |
 | `code-switch` | 49 |
 | `email-thread` | 5 |
 | `evasion` | 60 |
@@ -72,7 +72,7 @@ Tags:
 | `fr-FR` | 144 |
 | `hard-negative` | 132 |
 | `injection` | 42 |
-| `log` | 1 |
+| `log` | 2 |
 | `long` | 67 |
 | `lookalike` | 83 |
 | `multi` | 368 |
