@@ -1,6 +1,6 @@
 # ADR-010: Frontend-Architektur: Einzelseiten-Anwendung mit Sitzung im Gateway
 
-Status: Entwurf · Stand: 15.12.2026 · Bezug: Master v0.2 §02 «Stack-Vorschlag», §07 «UX Acceptance»; Team Charter §5 H5, §12, §13; `docs/ux/ux-konzept.md` §6.1; `docs/architecture/architekturvalidierung.md` §11 (Kandidat 009); `docs/konzeption/phasentor-1-kriterien.md` G1-05
+Status: Angenommen (Team), Phasentor 1 vom Owner am 15.12.2026 bestätigt · Stand: 15.12.2026 · Bezug: Master v0.2 §02 «Stack-Vorschlag», §07 «UX Acceptance»; Team Charter §5 H5, §12, §13; `docs/ux/ux-konzept.md` §6.1; `docs/architecture/architekturvalidierung.md` §11 (Kandidat 009); `docs/konzeption/phasentor-1-kriterien.md` G1-05
 
 ## Status
 

@@ -34,7 +34,7 @@ Messbeobachtungen des Spikes (`spikes/local-ai/SETUP.md`; Ollama 0.40.22 im CPU-
 
 | Nr. | Beobachtung | Folge |
 |---|---|---|
-| B1 | Der Tag `qwen3:4b` zeigt auf «Qwen3 4B Thinking 2507»; das Template hängt immer `<think>` an, `think:false` ohne `format` liefert Denktext im Feld `content`. `qwen3:4b-instruct` (Instruct 2507) antwortet mit und ohne `think:false` direkt mit JSON | Demo-Kandidat `qwen3:4b-instruct`; Pinning per Digest, nie per Tag |
+| B1 | Der allgemeine Standard-Tag der Modellfamilie zeigt auf eine Denkvariante; das Template hängt immer `<think>` an, `think:false` ohne `format` liefert Denktext im Feld `content`. Die Instruct-Variante antwortet mit und ohne `think:false` direkt mit JSON | Demo-Kandidat ist die Instruct-Variante (Name aus der Konfiguration); Pinning per Digest, nie per Tag |
 | B2 | Ohne `"truncate": false` kürzt Ollama einen überlangen Prompt je nach Template stillschweigend (HTTP 200, `prompt_eval_count` 258 bei rund 1'170 Prompt-Tokens); mit `truncate:false` oder `shift:false` folgt HTTP 400 | beide Felder Pflicht; Überlänge zusätzlich vor dem Aufruf sperren |
 | B3 | Ohne `OLLAMA_NO_CLOUD=1` verbindet sich der Dienst beim Start mit `ollama.com:443` und plant alle rund 4 h eine Wiederholung; mit der Variable keine Verbindung in 25 s, ein Timer wird trotzdem geplant, das Verhalten nach 4 h ist nicht beobachtet | Variable Pflicht; sie ist kein Nachweis für «kein Egress» |
 | B4 | Der Runner hält KV-Zustände früherer Anfragen im Arbeitsspeicher (Prompt-Cache, Limit 8'192 MiB) und wertet identische Prompts nicht neu aus. Ollama 0.40.22 nennt dafür in `--help` keinen Schalter; der Runner selbst kennt `--cache-ram 0` und `--no-cache-prompt` | verletzt T18 ausserhalb von D1; Grund gegen Ollama im Pilot |
@@ -61,7 +61,7 @@ Randbedingungen und Annahmen:
 
 ### Option A: Spezifikationsvorschlag unverändert
 
-Ollama in allen Umgebungen, Qwen3 4B und 8B über die Standard-Tags, das Modell liefert `start`, `end` und `value` wie im Beispiel von Master v0.2 §03. Am schnellsten lauffähig; übernimmt aber die Befunde B1 bis B4 und das Offset-Problem (`lokale-ki-architektur.md` 6).
+Ollama in allen Umgebungen, die Kandidatenmodelle der Spec über die Standard-Tags, das Modell liefert `start`, `end` und `value` wie im Beispiel von Master v0.2 §03. Am schnellsten lauffähig; übernimmt aber die Befunde B1 bis B4 und das Offset-Problem (`lokale-ki-architektur.md` 6).
 
 ### Option B: Getrennter Inferenzadapter, Ollama gehärtet für Entwicklung und Demo, `llama-server` als Zielruntime
 
@@ -102,7 +102,7 @@ Gewählt wird **Option B**. A wird verworfen, weil die Standardwerte fail open s
 1. **Detector-Port im reinen Kern.** `LocalClassifier.classify(text, context) -> DetectionResult` liegt in `gw_privacy` (D1: Schnittstelle I-2; Ausbau nach `port-vertrag.md` mit LAI-03). Der Port erhält nur die normalisierte Analyseansicht eines Feldes und die erlaubten Kategorien, keine Mandanten-, Actor- oder Request-Daten und kein Anbieter-Token. Prompt, Prüfkette V01 bis V12 (`ausgabeschema-und-validierung.md`) und Zitatauflösung laufen in der Port-Implementierung im Kern, ohne I/O ausser dem Adapteraufruf. Implementierungen in D1: Namensheuristik (`source="heuristic"`), Modellklassifizierer, skriptbarer Testklassifizierer.
 2. **Inferenzadapter getrennt.** Das Protokoll `InferenceAdapter.infer(InferenceRequest) -> InferenceEnvelope` ist im Kern definiert und in `packages/inference` (`gw_inference`) implementiert. Der Adapter spricht nur die konfigurierte interne Adresse an (keine Redirects, keine Proxy-Variablen), nutzt nur den Inferenzendpunkt sowie lesende Versions- und Modellabfragen, kennt keinen Pull-, Create- oder Delete-Aufruf und lädt zur Laufzeit kein Modell. Er liefert Rohausgabe und Umschlag der Runtime, parst und repariert nichts, verwirft Denktext ungelesen und schreibt keine Logs; technische Zähler gibt er nur über den Umschlag weiter.
 3. **Ein Feld, ein Aufruf, kein Zustand.** Genau eine Systemnachricht und eine Nutzernachricht, keine Tools, kein Verlauf. Der Nutzertext ist Datum, nie Anweisung (Prompt nach `haertung-gegen-eingebettete-anweisungen.md`, versioniert als `prompt_version`). Die Spracherkennung liegt in der Engine (ADR-016).
-4. **Modell gepinnt.** Die Konfiguration nennt Modellname und Digest. Start- und Readiness-Prüfung vergleichen den von der Runtime gemeldeten Digest; fehlt das Modell oder weicht der Digest ab, ist der Klassifizierer nicht bereit (`ModelPinMismatch`), und jede Anfrage, die ihn braucht, endet mit 503. Demo-Kandidat ist `qwen3:4b-instruct` (Qwen3 4B Instruct 2507, Q4_K_M, Apache-2.0), Digest laut `/api/tags` `0edcdef3…`, GGUF-SHA-256 `85e4a5b7…` (vollständige Werte in `SETUP.md` 5). Nicht zulässig ist `qwen3:4b` (B1). Der Demo-Kandidat ist keine Modellfreigabe für den Pilot.
+4. **Modell gepinnt.** Die Konfiguration nennt Modellname und Digest. Start- und Readiness-Prüfung vergleichen den von der Runtime gemeldeten Digest; fehlt das Modell oder weicht der Digest ab, ist der Klassifizierer nicht bereit (`ModelPinMismatch`), und jede Anfrage, die ihn braucht, endet mit 503. Demo-Kandidat ist die Instruct-Variante des Spike (Quantisierung Q4_K_M); Modellname und Digest stehen nur in der Konfiguration, die Werte des Spike in `SETUP.md` 5. Nicht zulässig ist der allgemeine Standard-Tag der Familie (B1). Der Demo-Kandidat ist keine Modellfreigabe für den Pilot.
 5. **Fundstellen per Zitat.** Das Modell liefert je Fund nur `type` und das wörtliche `quote` (Schema `ausgabeschema-und-validierung.md` 2.2, ohne Offsets und ohne Konfidenz). Die Engine bestimmt die Positionen deterministisch auf der Analyseansicht und markiert alle Vorkommen. Vom Modell gelieferte Offsets werden nie verwendet; ein Feld `start` oder `end` ist ein Zusatzfeld und sperrt. Ein nicht auffindbares Zitat sperrt (`UnresolvableSpan`). Die Auflösungsleiter regelt ADR-009.
 6. **Fail closed.** Timeout, Transport- oder HTTP-Fehler, Schemafehler, nicht auflösbares Zitat, Überlänge, Abschlussgrund ungleich `stop`, erreichtes Ausgabelimit und `status` ungleich `complete` führen nie zu «keine Treffer» (D1: `status = incomplete` nach I-2; ab LAI-03: `ClassifierError` nach `port-vertrag.md` 3). Technische Störungen enden mit 503 `PRIVACY_UNAVAILABLE`, unbrauchbare Resultate mit einer Sperre ohne Anbieteraufruf (403 `POLICY_BLOCKED`). Inhaltliche Fehler werden nie wiederholt, Transportfehler vor Antwortbeginn höchstens einmal innerhalb der Deadline. Es gibt keinen Rückfall auf die Heuristik oder einen anderen Klassifizierer.
 7. **Das Modell hebt nie einen Regeltreffer auf.** Modellbefunde sind zusätzliche Kandidaten. Der Rule Scanner läuft immer und unabhängig; bei Überlappung gelten stärkste Aktion, dann längster Span (ADR-015 U3, U4). Entscheiden darf nur die Policy Engine; Selbstauskünfte des Modells (`status: complete`, Konfidenz) sind nie ein Freigabegrund.
@@ -138,7 +138,7 @@ Werte ausserhalb der geschlossenen Listen sind Schemafehler. Ohne Modell entsteh
 
 ### Stufe 2: Modellwahl nach Benchmark
 
-Vorgehen: Benchmark-Harness LAI-02 mit synthetischem Holdout (mindestens 300 Texte je DE, EN und FR; Italienisch als Ausbau nach ADR-016), Kandidaten K0 bis K7 aus `lokale-ki-architektur.md` 13 (Regeln, Presidio, Encoder-NER, Qwen3-4B-Instruct-2507, Qwen3-8B mit Thinking aus, Kaskaden), gleiche Prompt-, Schema- und Korpusversion; Latenz und Speicher nur auf der Referenzhardware. Die Kriterien werden vor dem Lauf eingefroren; der Holdout dient nicht dem Prompt-Tuning.
+Vorgehen: Benchmark-Harness LAI-02 mit synthetischem Holdout (mindestens 300 Texte je DE, EN und FR; Italienisch als Ausbau nach ADR-016), Kandidaten K0 bis K7 aus `lokale-ki-architektur.md` 13 (Regeln, Presidio, Encoder-NER, lokales Modell klein, lokales Modell mittel mit Thinking aus, Kaskaden), gleiche Prompt-, Schema- und Korpusversion; Latenz und Speicher nur auf der Referenzhardware. Die Kriterien werden vor dem Lauf eingefroren; der Holdout dient nicht dem Prompt-Tuning.
 
 | Nr. | Kriterium | Schwelle |
 |---|---|---|
@@ -189,12 +189,12 @@ Neubeurteilung, wenn (a) `llama-server` Cache, Egress oder Logs nicht wie dokume
 |---|---|---|---|
 | W-01 | Master v0.2 §03: Beispielresultat mit `start`, `end`, `value` | Das Modell liefert nur `type` und `quote` | per ADR zulässige Alternative (§03); Schema nach `ausgabeschema-und-validierung.md`, Auflösung nach ADR-009 |
 | W-02 | Master v0.2 §03: «eindeutige Positionsauflösung», Sperre «nicht eindeutig zuordenbarer» Resultate; D1-06 Abnahme 2 | alle Vorkommen markieren | bewusste Auslegung: deterministisch statt eindeutig; nicht auffindbare Zitate sperren; Offener Punkt 1 |
-| W-03 | Master v0.2 §03: «Qwen3 4B und 8B …, Ollama im internen Netzwerk» | Ollama nur für Entwicklung und D1; Tag `qwen3:4b` unzulässig | Änderungsvorschlag, begründet mit B1 bis B4 und GAP-LAI-01, -02, -05 |
+| W-03 | Master v0.2 §03: «Kandidatenmodelle 4B und 8B …, Ollama im internen Netzwerk» | Ollama nur für Entwicklung und D1; Standard-Tag der Familie unzulässig | Änderungsvorschlag, begründet mit B1 bis B4 und GAP-LAI-01, -02, -05 |
 | W-04 | Master v0.2 §08 «keine persistenten Prompt-/KV-Caches», T18 | Ollama hält einen flüchtigen, requestübergreifenden Cache ohne Schalter | D1: Restrisiko; ab Pilot Cache aus |
 | W-05 | ADR-014 Tabelle «Ports»: `classify(...) -> ClassifierResponse`, Ollama als Port-Adapter in `gw_inference` | Der Port liefert `DetectionResult` (§03, I-2, `port-vertrag.md`); das Rohresultat liefert `InferenceAdapter` | ADR-014 W-4 verweist die Endform auf ADR-003 und ADR-009; der Integrator gleicht die Tabelle an |
 | W-06 | `port-vertrag.md` OP-PC-05: Adapter als Unterpaket von `packages/privacy` | `gw_inference` nach ADR-001 und ADR-014 | Paketgrenze statt Unterpaket; Importregel IR-03 |
 | W-07 | `port-vertrag.md` 1 Regel 3: die Heuristik ist kein `LocalClassifier`; `Source` kennt nur `llm` und `ner` | D1-06 und ADR-014: die Heuristik implementiert den Port | Die Heuristik implementiert den Port; `port-vertrag.md` ergänzt `heuristic` |
-| W-08 | Qwen3-Model-Card: Non-Thinking-Modus mit `temperature 0.7` | `temperature 0` | bewusste Abweichung für Wiederholstabilität; Messung über AK-06 |
+| W-08 | Model-Card des Herstellers: Non-Thinking-Modus mit `temperature 0.7` | `temperature 0` | bewusste Abweichung für Wiederholstabilität; Messung über AK-06 |
 
 ## Quellen
 
@@ -205,7 +205,7 @@ Neubeurteilung, wenn (a) `llama-server` Cache, Egress oder Logs nicht wie dokume
 5. Ollama: https://docs.ollama.com/api/chat, https://docs.ollama.com/capabilities/structured-outputs, https://docs.ollama.com/capabilities/thinking, https://docs.ollama.com/faq, https://raw.githubusercontent.com/ollama/ollama/main/api/types.go (Abruf 14.12.2026, Quelle 2 [Q6] bis [Q8]); Lizenz MIT: https://raw.githubusercontent.com/ollama/ollama/v0.40.22/LICENSE (Quelle 3).
 6. llama.cpp, Server-README und Lizenz (MIT): https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md, https://raw.githubusercontent.com/ggml-org/llama.cpp/master/LICENSE (Abruf 14.12.2026, Quelle 2 [Q10]).
 7. vLLM: https://raw.githubusercontent.com/vllm-project/vllm/main/docs/features/automatic_prefix_caching.md, https://raw.githubusercontent.com/vllm-project/vllm/main/docs/usage/security.md (Abruf 14.12.2026, Quelle 2 [Q11]).
-8. Model Cards und Tags: https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507, https://huggingface.co/Qwen/Qwen3-4B-Thinking-2507, https://huggingface.co/Qwen/Qwen3-8B, https://ollama.com/library/qwen3/tags (Abruf 14.12.2026, Quelle 2 [Q1], [Q3], [Q4]).
+8. Model Cards und Tags der Kandidaten (Adressen in Quelle 2 [Q1], [Q3], [Q4]) (Abruf 14.12.2026, Quelle 2 [Q1], [Q3], [Q4]).
 
 ## Offene Punkte und Entscheidungen für den Auftraggeber
 

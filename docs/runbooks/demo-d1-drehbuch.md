@@ -21,8 +21,9 @@ Status: Entwurf Feinkonzept (vorbehaltlich Architekturentscheide) · Stand: Deze
 | V6 | Unter Protokoll prüfen: leer oder nur Einträge vom Probelauf. | Keine Inhalte sichtbar, nur Metadaten. |
 | V7 | Ein Terminal mit grosser Schrift öffnen. Adresse des Gateways als Variable `GW_URL` setzen. | `curl "$GW_URL/health/ready"` antwortet. |
 | V8 | Alle Szenario-Texte in einer Notizdatei bereitlegen. | Kopieren statt Tippen. |
+| V9 | Rauchtest je echtem Anbieter (OpenAI, Anthropic) auf dem Vorführrechner: Schlüssel des Owners nur dort setzen, `GATEWAY_ALLOW_REAL_PROVIDERS=true`, einen kurzen synthetischen Text senden, Antwort und Protokolleintrag prüfen, danach wieder auf den Demo-Anbieter zurückstellen. Der Schlüssel steht nie in einer Datei oder im Protokoll. | Beide Anbieter antworten oder sind bewusst ausgeschaltet. Bei einem Fehler entfällt der optionale Schritt 8. |
 
-## 3. Ablauf (7 Schritte, 10 Minuten)
+## 3. Ablauf (7 Schritte, 10 Minuten, dazu der optionale Schritt 8)
 
 ### Schritt 1: Harmloser Text und Person mit E-Mail (rund 1,5 Minuten)
 
@@ -117,6 +118,14 @@ Szenario: `iban-mit-person`
 
 **Erwartung:** Je Anfrage ein Eintrag mit Zeit, Entscheidung, Datenklassen mit Anzahl, Richtlinienversion und Anbieter. Keine Namen, keine E-Mail-Adressen, keine Nummern, keine Antworttexte. Die gesperrten Anfragen stehen mit BLOCK im Protokoll.
 
+### Schritt 8 (optional): Echter Anbieter mit dem Schlüssel des Owners (rund 1 Minute)
+
+Nur zeigen, wenn der Rauchtest V9 gelungen ist und die Zeit reicht. Dieser Schritt wird bei Verzug als Erstes gestrichen.
+
+1. Unter Anbieter OpenAI oder Anthropic wählen. Die Oberfläche zeigt den Hinweis «Nur mit synthetischen Daten verwenden.»
+2. Einen kurzen synthetischen Text aus dem Szenarienkatalog senden. Vorschau und Antwort wie in Schritt 2 zeigen.
+3. Sagen: Zum Anbieter geht nur der bereinigte Text. Danach wieder den Demo-Anbieter wählen.
+
 ## 4. Zeitplan
 
 | Schritt | Minuten | Summe |
@@ -152,17 +161,18 @@ Sagen Sie diese Punkte vor Schritt 1 und noch einmal am Schluss.
 | Start mit `docker compose up` bricht ab | Port belegt oder Image fehlt | Meldung lesen. Anderen Port setzen oder Startskript nutzen. Vorbereitung 10 Minuten vor dem Termin abschliessen. |
 | Anmeldung schlägt fehl | Falsches Passwort aus der Konfiguration | Konfiguration prüfen. Dienst neu starten. Nicht raten. |
 | Vorschau bleibt leer oder zeigt einen Fehler | Gateway nicht bereit | `GET /health/ready` prüfen. Seite neu laden. |
-| Antwort kommt nicht | Falscher Anbieter gewählt | Unter Anbieter den Demo-Anbieter wählen. Echte Anbieter nur mit Schlüssel des Kunden und synthetischen Daten. |
+| Antwort kommt nicht | Falscher Anbieter gewählt | Unter Anbieter den Demo-Anbieter wählen. Echte Anbieter nur mit dem Schlüssel des Owners, `GATEWAY_ALLOW_REAL_PROVIDERS` und synthetischen Daten. |
 | Eine Entscheidung weicht vom Drehbuch ab | Richtlinie von Schritt 6 nicht zurückgesetzt | Richtlinie prüfen. FINANCIAL auf REDACT stellen. |
 | Ein Name wird nicht erkannt | Heuristik greift nur nach Anrede oder bei eingebauten Vornamen | Das gehört zu den Grenzen. Sagen Sie es offen und zeigen Sie den Text mit Anrede. |
 | curl liefert 401 | Schlüssel falsch kopiert oder widerrufen | Neuen Schlüssel erstellen, `GW_KEY` neu setzen. |
 | curl liefert 403 bei einem erlaubten Text | Richtlinie blockiert die Klasse | Richtlinienversion und Klassenaktion prüfen. |
-| Gar nichts läuft mehr | Gesamtausfall | Wechseln Sie zu den Vorschauen im Szenarienkatalog. Zeigen Sie `tests/fixtures/demo/scenarios.json` und sagen Sie, dass die Demo heute nicht live läuft. Erfinden Sie nichts. |
+| Gar nichts läuft mehr | Gesamtausfall | Wechseln Sie zu den Vorschauen im Szenarienkatalog. Zeigen Sie den Szenarienkatalog und sagen Sie, dass die Demo heute nicht live läuft. Erfinden Sie nichts. |
 
 Zeigt die Demo einmal echte Personendaten, brechen Sie ab. Folgen Sie dem Runbook `rb-01-datenschutzvorfall.md`.
 
 ## Offene Punkte
 
+4. Voraussetzung: `tests/fixtures/demo/scenarios.json` ist noch nicht im Repository. Sie wird mit D1-13 geliefert. Beim Einchecken sind die Prüfziffern der IBAN (MOD 97) und der AHV-Nummer (EAN-13) der Szenarien zu verifizieren; die erwarteten Vorschauen sind dann gegen die Datei abzugleichen. Bis dahin sind Szenario-IDs und Vorschauen in diesem Drehbuch nicht belegt.
 1. Endgültige Texte der Oberfläche (Knopfnamen, Fehlermeldungen) stehen erst nach D1-11 und D1-12 fest. Das Drehbuch ist dann anzugleichen.
 2. Das Startskript ist in D1-13 zu benennen. Bis dahin gilt `docker compose up`.
 3. Das Demo-Modell für den curl-Aufruf steht erst fest, wenn `GET /v1/models` implementiert ist.

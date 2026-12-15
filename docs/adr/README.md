@@ -34,7 +34,7 @@ Zusätzlich in den Dateien verwendete Statuswerte (Nachtrag zu ADR-001 W-10):
 | Status in der Datei | Bedeutung |
 |---|---|
 | Angenommen (Team), vorbehaltlich Freigabe am Phasentor | vom Team entschieden und Grundlage der Umsetzung; Freigabe durch Chefarchitekt/PO am Phasentor 1 offen |
-| Angenommen (Team) für D1 | gilt nur für den Demo-Schnitt D1 (Charter §13); Bestätigung durch den Owner offen |
+| Angenommen (Team) für D1 | gilt nur für den Demo-Schnitt D1 (Charter §13); Bestätigung durch den Owner liegt vor, wenn die Datei sie nennt (ADR-023: 15.12.2026) |
 | Angenommen (Team) Stufe 1, Stufe 2 nach Benchmark | zweistufiger ADR: Vorgehen und Kriterien sind entschieden, die Wahl wird nach der Messung nachgetragen |
 | Vorgeschlagen - Entscheid des Inhabers ausstehend | Empfehlung liegt vor; der Entscheid ist dem Owner LeLu KLG vorbehalten (entspricht «Entwurf») |
 
@@ -65,7 +65,7 @@ Nummern ab ADR-009 vergibt der Integrator (Regel 3). Die Tabelle führt alle vor
 
 | ADR | Titel (laut Datei) | Datei | ADR-Owner (laut Datei) | Status (laut Datei) |
 |---|---|---|---|---|
-| ADR-010 | Frontend-Architektur: Einzelseiten-Anwendung mit Sitzung im Gateway | [ADR-010-frontend-architektur.md](ADR-010-frontend-architektur.md) | Frontend-Architekt | Angenommen (Team), vorbehaltlich Freigabe am Phasentor 1 |
+| ADR-010 | Frontend-Architektur: Einzelseiten-Anwendung mit Sitzung im Gateway | [ADR-010-frontend-architektur.md](ADR-010-frontend-architektur.md) | Frontend-Architekt | Angenommen (Team); Phasentor 1 vom Owner am 15.12.2026 bestätigt |
 | ADR-011 | Zähler und Limits: Valkey oder Redis gegenüber Datenbank hinter `CounterPort`, On-Premises-Variante | [ADR-011-zaehler-und-limits.md](ADR-011-zaehler-und-limits.md) | Chefarchitekt (Rolle Software-Architekt) | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
 | ADR-014 | Python-Toolchain, Monorepo-Struktur und Datenschutz-Kern als reine Bibliothek mit Ports | [ADR-014-python-toolchain-monorepo.md](ADR-014-python-toolchain-monorepo.md) | Chefarchitekt (Rolle Software-Architekt) | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
 | ADR-015 | Regel-Engine, Laufzeitsicherheit der Muster und Normalisierung mit Offset-Abbildung | [ADR-015-regel-engine.md](ADR-015-regel-engine.md) | Chefarchitekt | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
@@ -73,7 +73,7 @@ Nummern ab ADR-009 vergibt der Integrator (Regel 3). Die Tabelle führt alle vor
 | ADR-017 | Antwortfilter und Platzhalter ohne Re-Identifikation im MVP | [ADR-017-antwortfilter-und-platzhalter.md](ADR-017-antwortfilter-und-platzhalter.md) | Chefarchitekt | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
 | ADR-018 | Mehranbieter-Routing mit Modell-Alias, Regionsangabe und ohne stillen Fallback | [ADR-018-mehranbieter-routing.md](ADR-018-mehranbieter-routing.md) | Chefarchitekt | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
 | ADR-019 | Beobachtbarkeit mit Metadaten-Erlaubnisliste und ohne Rohtext | [ADR-019-beobachtbarkeit-ohne-rohtext.md](ADR-019-beobachtbarkeit-ohne-rohtext.md) | Chefarchitekt; fachlich Security Engineer und DevOps/Platform Engineer | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
-| ADR-023 | Abweichungen des Demo-Schnitts D1 von der Spezifikation | [ADR-023-abweichungen-demo-d1.md](ADR-023-abweichungen-demo-d1.md) | Chefarchitekt | Angenommen (Team) für D1, vorbehaltlich Bestätigung durch den Owner |
+| ADR-023 | Abweichungen des Demo-Schnitts D1 von der Spezifikation | [ADR-023-abweichungen-demo-d1.md](ADR-023-abweichungen-demo-d1.md) | Chefarchitekt | Angenommen für D1, vom Owner am 15.12.2026 bestätigt |
 
 Nummern ohne Datei, auf die vorhandene ADRs verweisen (Status «geplant», Thema laut Verweis):
 
