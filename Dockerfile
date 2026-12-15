@@ -31,5 +31,5 @@ ENV GATEWAY_WEB_DIST=/app/web GATEWAY_DATABASE_PATH=/app/var/gateway-demo.sqlite
     GATEWAY_BIND_HOST=0.0.0.0 PATH=/app/.venv/bin:$PATH
 USER 10001:10001
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=3s CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health/live', timeout=2).status == 200 else 1)"]
+HEALTHCHECK --interval=30s --timeout=3s CMD ["python", "-c", "import os,sys,urllib.request; port = os.environ.get('GATEWAY_PORT') or '8080'; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:' + port + '/health/live', timeout=2).status == 200 else 1)"]
 CMD ["gateway-demo"]
