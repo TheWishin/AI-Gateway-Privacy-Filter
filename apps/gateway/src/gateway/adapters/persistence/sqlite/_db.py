@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -28,8 +29,16 @@ _SAFE_TEXT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}")
 _TS = "%Y-%m-%dT%H:%M:%S.%fZ"
 
 
+def _quiet_engine_logger() -> None:
+    # SQLAlchemy logs statements at INFO and every result row at DEBUG; rows carry stored values
+    # (key prefixes, policy terms). Keep the library below the level that emits them, also when
+    # the process runs with log level DEBUG (canary suite, SK-01).
+    logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
+
+
 def open_engine(path: Path) -> Engine:
     """File database with WAL, foreign keys and a busy timeout on every connection."""
+    _quiet_engine_logger()
     try:
         parent = path.parent
         if not parent.exists():
