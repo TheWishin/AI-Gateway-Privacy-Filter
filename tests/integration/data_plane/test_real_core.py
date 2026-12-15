@@ -1,4 +1,4 @@
-"""Data plane with the real privacy core (D1-04 ``parse_policy``, D1-05 ``pipeline``).
+"""Data plane with the real privacy core (D1-03 rules, D1-04 parse_policy, D1-05 pipeline).
 
 Skipped automatically while the core still raises ``NotImplementedError`` on this branch; the
 tests run unchanged after the integration (wave 2). Assertions are limited to the security
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 from gateway.domain.providers import CanonicalRequest, CanonicalResponse
-from gw_privacy import pipeline
+from gw_privacy import pipeline, rules
 from gw_privacy import policy as policy_engine
 from gw_privacy.policy.defaults import default_policy_document
 from gw_privacy.testing import StaticDetector
@@ -21,11 +21,13 @@ from tests.integration.data_plane.fakes import AHV, EMAIL, IBAN, POLICY_ID, snap
 
 def _require_real_core() -> None:
     try:
+        # inspect() turns every exception into BLOCK, so probe the scanner (D1-03) directly.
+        rules.scan("Hallo")
         policy_engine.parse_policy(default_policy_document(), policy_id=POLICY_ID, version=1)
         pipeline.inspect(["Hallo"], snapshot(), StaticDetector())
         pipeline.check_output("Hallo", frozenset({REDACTED_TOKEN}), snapshot(), StaticDetector())
     except NotImplementedError:
-        pytest.skip("privacy core (D1-04, D1-05) not integrated on this branch yet")
+        pytest.skip("privacy core (D1-03, D1-04, D1-05) not integrated on this branch yet")
 
 
 @pytest.fixture
