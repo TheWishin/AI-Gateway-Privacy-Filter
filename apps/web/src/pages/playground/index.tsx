@@ -7,6 +7,7 @@ import type {
   PrivacyPreviewResponse,
 } from "../../api/types";
 import { useSession } from "../../session";
+import { providerName } from "../shared/providers";
 import { de } from "../../texts/de";
 import { fmt } from "../../texts/format";
 import { CategoryChips, DecisionBadge, categoryEntries, categoryList } from "./DecisionSummary";
@@ -41,6 +42,18 @@ type ModelsState =
 
 function timeLabel(): string {
   return new Date().toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** Route hint under the model select: provider-specific text where the alias is known. */
+function modelHint(entry: { id: string; route_kind?: "external" | "local" | null }): string {
+  if (entry.id === "demo") {
+    return t.model.demoProvider;
+  }
+  const known = Object.prototype.hasOwnProperty.call(de.providers.names, entry.id);
+  if (entry.route_kind === "external") {
+    return known ? fmt(t.model.externalProvider, { provider: providerName(entry.id) }) : t.model.routeExternal;
+  }
+  return entry.route_kind === "local" ? t.model.routeLocal : "";
 }
 
 /** Playground: input, preview "Das geht an den Anbieter", decision and answer. */
@@ -371,15 +384,14 @@ export default function PlaygroundPage() {
                   <option value="">{t.model.emptyOption}</option>
                   {models.models.map((entry) => (
                     <option key={entry.id} value={entry.id}>
-                      {entry.id}
+                      {providerName(entry.id)}
                     </option>
                   ))}
                 </select>
               </div>
             )}
             <p className="field__hint" id="pg-model-hint">
-              {selectedModel?.route_kind === "external" && t.model.routeExternal}
-              {selectedModel?.route_kind === "local" && t.model.routeLocal}
+              {selectedModel !== undefined && modelHint(selectedModel)}
               {busy && ` ${t.input.busy}`}
             </p>
           </div>
