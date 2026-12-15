@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import re
@@ -12,9 +13,12 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from gateway.adapters.persistence.sqlite import build_stores
+from fastapi.testclient import TestClient
+from gateway.adapters.persistence.sqlite import _keys, build_stores
+from gateway.bootstrap import build_services, create_app
 from gateway.domain.stores import (
     DEMO_SERVICE_ACCOUNT_ID,
+    IssuedApiKey,
     RequestEventEnd,
     RequestEventStart,
     StoreError,
@@ -375,6 +379,90 @@ def test_keys_are_unique_and_random(stores: Stores) -> None:
         for _ in range(20)
     }
     assert len(secrets_) == 20
+
+
+# The random part of a key is URL-safe Base64 of 32 random bytes: 43 characters of
+# A-Z a-z 0-9 - _. The last character holds 4 data bits and 2 zero bits, so it is always one
+# of "048AEIMQUYcgkosw", never "-" or "_". The tests below force the shapes instead of relying
+# on chance.
+FILL = "aZ09" * 11  # letters and digits only
+MIXED = "a_b-" * 10 + "__s"  # 12 "_" and 10 "-"
+
+RANDOM_PART_SHAPES = [
+    pytest.param(FILL[:42] + "Q", id="letters-and-digits-only"),
+    pytest.param("_" + FILL[:41] + "A", id="underscore-first"),
+    pytest.param("-" + FILL[:41] + "E", id="dash-first"),
+    pytest.param(FILL[:21] + "_" + FILL[:20] + "g", id="underscore-in-the-middle"),
+    pytest.param(FILL[:41] + "_Q", id="underscore-second-to-last"),  # made the old test flaky
+    pytest.param(MIXED, id="several-underscores-and-dashes"),
+    pytest.param(FILL[:42] + "A", id="ends-with-A"),
+    pytest.param(FILL[:42] + "w", id="ends-with-w"),
+    pytest.param(FILL[:42] + "0", id="ends-with-0"),
+    pytest.param(FILL[:42] + "8", id="ends-with-8"),
+]
+
+
+def _issue_with_random_part(stores: Stores, token: str) -> IssuedApiKey:
+    """Issue a key whose random part is ``token``: ``secrets.token_bytes``, as ``_keys`` sees
+    it, returns the 32 bytes behind ``token`` for this one call."""
+    assert len(token) == 43
+    data = base64.urlsafe_b64decode(token + "=")
+    assert len(data) == 32
+    # Round trip: a token with an impossible last character would come back changed.
+    assert base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii") == token
+
+    def token_bytes(nbytes: int) -> bytes:
+        assert nbytes == 32
+        return data
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_keys.secrets, "token_bytes", token_bytes)
+        return stores.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=1, actor="act_a")
+
+
+def _one_char_changed(token: str) -> str:
+    """``token`` with one character changed, still 43 characters of the key alphabet. The first
+    "_" or "-" turns into the other one; a token without either gets a new first character."""
+    for index, char in enumerate(token):
+        if char in "_-":
+            return token[:index] + ("-" if char == "_" else "_") + token[index + 1 :]
+    return ("b" if token[0] == "a" else "a") + token[1:]
+
+
+@pytest.mark.parametrize("token", RANDOM_PART_SHAPES)
+def test_issue_and_verify_with_forced_random_part(
+    stores: Stores, db_path: Path, token: str
+) -> None:
+    issued = _issue_with_random_part(stores, token)
+    assert SECRET_RE.fullmatch(issued.secret)
+    assert issued.secret == issued.record.prefix + "_" + token
+
+    raw = db_path.read_bytes() + db_path.with_name(db_path.name + "-wal").read_bytes()
+    assert issued.secret.encode() not in raw
+    assert token.encode() not in raw
+
+    now = issued.record.created_at
+    assert stores.api_keys.verify(issued.secret, now=now) == issued.record
+    changed = issued.record.prefix + "_" + _one_char_changed(token)
+    assert SECRET_RE.fullmatch(changed)
+    assert stores.api_keys.verify(changed, now=now) is None
+
+
+def test_bearer_key_with_underscore_and_dash_passes_the_data_plane(db_path: Path) -> None:
+    """The data plane checks the key format itself (``gateway.api.deps``) before ``verify``.
+    Real app with the SQLite store and the offline demo provider."""
+    config = make_settings(db_path)
+    services = build_services(config)
+    assert services.stores is not None
+    issued = _issue_with_random_part(services.stores, MIXED)
+    assert issued.secret == issued.record.prefix + "_" + MIXED
+    changed = issued.record.prefix + "_" + _one_char_changed(MIXED)
+    with TestClient(create_app(config, services)) as client:
+        accepted = client.get("/v1/models", headers={"Authorization": "Bearer " + issued.secret})
+        rejected = client.get("/v1/models", headers={"Authorization": "Bearer " + changed})
+    assert accepted.status_code == 200
+    assert [model["id"] for model in accepted.json()["data"]] == ["demo"]
+    assert rejected.status_code == 401
 
 
 # --- Audit -------------------------------------------------------------------------------------
