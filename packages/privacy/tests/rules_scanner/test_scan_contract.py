@@ -2,20 +2,39 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import Any
 
 import gw_privacy.rules as rules_module
 import pytest
 from gw_privacy.rules import ScanError, scan
-from gw_privacy.types import PLACEHOLDER_PATTERN, Certainty, DataClass, EntityType, Source
+from gw_privacy.types import (
+    PLACEHOLDER_LABEL,
+    PLACEHOLDER_PATTERN,
+    Certainty,
+    DataClass,
+    EntityType,
+    Source,
+)
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from ._support import ahv, ahv_dotted, grouped, iban, load_scenarios, provider_key, scenario_text
+from ._support import (
+    ahv,
+    ahv_dotted,
+    aws_key_id,
+    grouped,
+    iban,
+    load_scenarios,
+    luhn,
+    provider_key,
+    scenario_text,
+)
 
 ZWSP = "\N{ZERO WIDTH SPACE}"
-CH_IBAN = grouped(iban("CH", "00762011623852957"))
+CH_IBAN_COMPACT = iban("CH", "00762011623852957")
+CH_IBAN = grouped(CH_IBAN_COMPACT)
 
 #: Rule findings per demo scenario: (entity, matched original text, certainty). Scenario texts
 #: with a key format are assembled from parts, so their expectation is built the same way.
@@ -118,8 +137,15 @@ def test_repr_of_findings_carries_no_text() -> None:
 
 
 # --------------------------------------------------------------------------------------
-# Placeholders are never findings
+# Issued placeholders are never findings; other bracket tokens are ordinary text
 # --------------------------------------------------------------------------------------
+
+#: Placeholders the gateway can issue: ``[REDACTED]`` and ``[<label>_N]`` with N 1..9999.
+ISSUED_PLACEHOLDER = re.compile(
+    r"\[(?:REDACTED|(?:"
+    + "|".join(re.escape(label) for label in PLACEHOLDER_LABEL.values())
+    + r")_[1-9][0-9]{0,3})\]"
+)
 
 
 @pytest.mark.parametrize(
@@ -129,13 +155,35 @@ def test_repr_of_findings_carries_no_text() -> None:
         "[IBAN_12]",
         "[REDACTED]",
         "[CONFIDENTIAL_1]",
+        "[HIGH_RISK_2] [AHV_3] [CARD_9999] [IP_4] [SECRET_5] [ADDRESS_6]",
         "Frau [PERSON_1] schreibt an [EMAIL_2] wegen [PHONE_3].",
-        # Contract: whatever matches the placeholder pattern is no finding (see D1-05).
-        "[CH9300762011623852957_1]",
     ],
 )
 def test_placeholders_are_no_findings(text: str) -> None:
-    assert scan(text) == []
+    assert scan(text, custom_terms=("EMAIL", "Confidential")) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "entity", "value"),
+    [
+        (f"[{CH_IBAN_COMPACT}_1]", EntityType.IBAN, CH_IBAN_COMPACT),
+        (f"[{aws_key_id()}_1]", EntityType.SECRET, aws_key_id()),
+        (f"[A{luhn('411111111111111')}_1]", EntityType.PAYMENT_CARD, luhn("411111111111111")),
+        (f"[AHV{ahv('123456789')}_1]", EntityType.CH_AHV, ahv("123456789")),
+        ("[VERTRAULICH_1]", EntityType.CONFIDENTIAL, "VERTRAULICH"),
+        ("[KOLIBRI_1]", EntityType.CONFIDENTIAL, "KOLIBRI"),
+    ],
+    ids=["iban", "aws-key", "card", "ahv", "marker", "custom-term"],
+)
+def test_bracket_token_with_an_unissued_label_is_scanned(
+    text: str, entity: EntityType, value: str
+) -> None:
+    # The grammar admits any label, but the gateway only issues PLACEHOLDER_LABEL. A value
+    # wrapped as "[<value>_1]" must not pass the scan or the egress recheck (review F1).
+    assert PLACEHOLDER_PATTERN.fullmatch(text) is not None
+    assert ISSUED_PLACEHOLDER.search(text) is None
+    findings = scan(text, custom_terms=("Kolibri",))
+    assert [(f.entity, text[f.start : f.end]) for f in findings] == [(entity, value)]
 
 
 def test_finding_next_to_a_placeholder_stays_outside_of_it() -> None:
@@ -155,6 +203,7 @@ FRAGMENTS = (
     "[SECRET_1]",
     "[CONFIDENTIAL_4]",
     "[PHONE_12]",
+    "[HIGH_RISK_2]",
     "anna.muster@example.com",
     "anna@",
     "@example.org",
@@ -186,7 +235,7 @@ FRAGMENTS = (
 @given(st.lists(st.sampled_from(FRAGMENTS), max_size=12))
 def test_no_finding_overlaps_a_placeholder(parts: list[str]) -> None:
     text = "".join(parts)
-    placeholders = [match.span() for match in PLACEHOLDER_PATTERN.finditer(text)]
+    placeholders = [match.span() for match in ISSUED_PLACEHOLDER.finditer(text)]
     for finding in scan(text, custom_terms=("Kolibri Nord", "EMAIL")):
         assert 0 <= finding.start < finding.end <= len(text)
         for start, end in placeholders:

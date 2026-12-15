@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import bisect
 from collections.abc import Iterable, Sequence
+from typing import Final
 
 from gw_privacy.normalize import NormalizationError, NormalizedText, normalize
 from gw_privacy.normalize._chars import is_removable
@@ -23,7 +24,15 @@ from gw_privacy.rules._markers import (
 from gw_privacy.rules._network import find_ip_addresses
 from gw_privacy.rules._numbers import find_ahv, find_ibans, find_payment_cards
 from gw_privacy.rules._secrets import find_secrets
-from gw_privacy.types import PLACEHOLDER_PATTERN, Certainty, EntityType, Finding, Source
+from gw_privacy.types import (
+    PLACEHOLDER_LABEL,
+    PLACEHOLDER_PATTERN,
+    REDACTED_TOKEN,
+    Certainty,
+    EntityType,
+    Finding,
+    Source,
+)
 
 __all__ = ["ScanError", "scan"]
 
@@ -31,6 +40,10 @@ __all__ = ["ScanError", "scan"]
 _PHONE_YIELDS_TO = frozenset({EntityType.IBAN, EntityType.CH_AHV})
 #: No second match on digit runs that already are an IBAN, AHV number or phone number.
 _CARD_YIELDS_TO = frozenset({EntityType.IBAN, EntityType.CH_AHV, EntityType.PHONE})
+#: Type labels the gateway issues (``[EMAIL_1]``). A token of the placeholder grammar with any
+#: other label was never issued, so it is scanned like ordinary text: ``[<IBAN>_1]`` must not
+#: carry a value past the scan or the egress recheck.
+_ISSUED_LABELS: Final = frozenset(PLACEHOLDER_LABEL.values())
 
 
 class ScanError(Exception):
@@ -52,7 +65,9 @@ def scan(text: str, *, custom_terms: Sequence[str] = ()) -> list[Finding]:
     half-open), sorted by ``(start, end)``. Overlapping findings are allowed; overlap
     resolution is done by ``gw_privacy.resolve``. A look-alike with an invalid check digit is a
     finding with ``certainty=HEURISTIC`` (ST-RULE-11). Placeholders matching
-    ``PLACEHOLDER_PATTERN`` are never findings.
+    ``PLACEHOLDER_PATTERN`` are never findings, not even in part, if they are ``[REDACTED]`` or
+    carry a type label of ``PLACEHOLDER_LABEL`` (``[EMAIL_1]``). Other tokens of the grammar
+    were never issued and are scanned like ordinary text (``[<IBAN>_1]`` is an IBAN finding).
 
     Raises ``ScanError`` if the analysis view cannot be mapped back (ST-RULE-03).
     """
@@ -89,7 +104,7 @@ def _scan(text: str, custom_terms: Sequence[str]) -> list[Finding]:
         *find_custom_terms(view, keys),
     ]
     candidates = _without_double_matches(candidates, len(view))
-    placeholders = [match.span() for match in PLACEHOLDER_PATTERN.finditer(text)]
+    placeholders = _placeholder_spans(text)
     findings: set[Finding] = set()
     for candidate in candidates:
         start, end = _to_original(normalized, text, candidate)
@@ -108,6 +123,16 @@ def _scan(text: str, custom_terms: Sequence[str]) -> list[Finding]:
         findings,
         key=lambda item: (item.start, item.end, item.entity.value, item.recognizer, item.certainty),
     )
+
+
+def _placeholder_spans(text: str) -> list[tuple[int, int]]:
+    """Spans of ``[REDACTED]`` and of placeholders with an issued type label, in text order."""
+    spans: list[tuple[int, int]] = []
+    for match in PLACEHOLDER_PATTERN.finditer(text):
+        label = match.group(1).rpartition("_")[0]
+        if match.group() == REDACTED_TOKEN or label in _ISSUED_LABELS:
+            spans.append(match.span())
+    return spans
 
 
 def _custom_term_keys(custom_terms: Sequence[str]) -> list[str]:

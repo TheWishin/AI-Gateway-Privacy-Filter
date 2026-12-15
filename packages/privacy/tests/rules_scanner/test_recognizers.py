@@ -197,9 +197,42 @@ def test_password_assignment_covers_the_value_only() -> None:
 
 
 @pytest.mark.parametrize(
+    ("text", "value", "certainty"),
+    [
+        # A plain word after a password keyword is still reported (fail closed).
+        ("Pass" + "wort=abcdef", "abcdef", HEURISTIC),
+        ("pass" + "word: correcthorse", "correcthorse", HEURISTIC),
+        ("Kenn" + "wort: geheimnis", "geheimnis", HEURISTIC),
+        ("mot de " + "passe : soleil", "soleil", HEURISTIC),
+        ("p" + "wd=hunter", "hunter", HEURISTIC),
+        # Short keywords that are also words: a value with a digit and no code characters.
+        ("sec" + "ret=abcdef12", "abcdef12", CONFIRMED),
+        ("to" + "ken: abc123def", "abc123def", CONFIRMED),
+        ("PW: " + "Xy7!qwe", "Xy7!qwe", CONFIRMED),
+        # Quoted key as in JSON or YAML.
+        ('{"pass' + 'word": "Hunter2!xyz"}', "Hunter2!xyz", CONFIRMED),
+    ],
+)
+def test_password_assignment_variants(text: str, value: str, certainty: Certainty) -> None:
+    only(text, EntityType.SECRET, value, certainty)
+
+
+def test_provider_key_without_digit_is_heuristic() -> None:
+    key = "sk-" + "proj-" + "A" * 20
+    assert found(f"{key} {'B' * 20}") == [("SECRET", key, "heuristic")]
+
+
+@pytest.mark.parametrize(
     "text",
     [
-        "pass" + "wort: geheimnis",  # a plain word is no secret value
+        "PW: Toyota Corolla, Jahrgang 2019",  # "PW" is also a car (Personenwagen)
+        "Das To" + "ken: Eintrittskarte",
+        "To" + "ken = maximale Folge von Buchstaben",
+        "API-" + "Key: hinterlegt",
+        "to" + "ken = tokens[0]",
+        "sec" + "ret: Annotated[str, Field(min_length=8)]",
+        "to" + "ken = match.group()",
+        "TO" + 'KEN = "TOKEN"',
         "sk-learn ist eine Bibliothek",
         "Die Taste sk-1 und die Variable gwk_x",
     ],
