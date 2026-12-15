@@ -14,16 +14,16 @@ Die Demo verwendet nur erfundene Testdaten.
 | Python 3.12 | nicht nötig | uv lädt Python 3.12 beim ersten Start selbst |
 | openssl | `openssl version` | auf macOS vorhanden |
 
-Ohne Homebrew, im Programm Terminal:
+Ohne Homebrew:
 
-1. git: `git --version` eingeben. Auf einem frischen Mac bietet macOS dann die Command Line Tools an. Die Installation bestätigen und abwarten.
-2. uv: den offiziellen Installer von docs.astral.sh/uv ausführen:
+1. git: im Programm Terminal `git --version` eingeben. Auf einem frischen Mac bietet macOS dann die Command Line Tools an. Die Installation bestätigen und abwarten.
+2. uv: im Terminal den offiziellen Installer von docs.astral.sh/uv ausführen:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-3. Node 22: unter https://nodejs.org/dist/latest-v22.x/ die Datei mit der Endung `.pkg` laden, öffnen und der Installation folgen.
+3. Node 22: in Safari https://nodejs.org/dist/latest-v22.x/ öffnen, die Datei mit der Endung `.pkg` laden, öffnen und der Installation folgen.
 
 Nach jeder Installation ein neues Terminal-Fenster öffnen, damit die neuen Programme im Pfad sind. Dann die Befehle aus der Spalte «Prüfen» ausführen. Node muss v22.12 oder neuer zeigen: Vite, mit dem `scripts/demo.sh` die Oberfläche baut, verlangt bei Node 22 mindestens 22.12 (`apps/web/package-lock.json`). CI baut mit Node 22.
 
@@ -155,7 +155,7 @@ Das Compose-File veröffentlicht den Port nur auf `127.0.0.1:8080`, hält echte 
 | `GATEWAY_ADMIN_PASSWORD ist zu kurz` | Weniger als 12 Zeichen | Passwort in `var/demo.env` verlängern oder `var/` löschen (Abschnitt 8) |
 | `GATEWAY_KEY_PEPPER fehlt oder ist zu kurz` | Pepper kürzer als 32 Zeichen oder leer | `var/demo.env` prüfen oder `var/` löschen |
 | `GATEWAY_KEY_PEPPER darf nicht gleich dem Admin-Passwort sein` | Beide Werte identisch | Werte trennen |
-| `Gateway AI startet nicht: GATEWAY_OPENAI_MODEL hat ein ungültiges Format.` (oder `GATEWAY_ANTHROPIC_MODEL`) | Modell-ID mit unzulässigen Zeichen, zum Beispiel der Platzhalter mit spitzen Klammern. Das ganze Gateway startet nicht. | `unset GATEWAY_OPENAI_MODEL` (bzw. `GATEWAY_ANTHROPIC_MODEL`) oder die ID aus der Konsole exakt kopiert neu setzen, dann `./scripts/demo.sh` neu starten (Abschnitt 4, Schritt 2) |
+| `Gateway AI startet nicht: GATEWAY_OPENAI_MODEL hat ein ungültiges Format.` (oder `GATEWAY_ANTHROPIC_MODEL`) | Modell-ID mit unzulässigen Zeichen, zum Beispiel der Platzhalter mit spitzen Klammern. Das ganze Gateway startet nicht. | `unset GATEWAY_OPENAI_MODEL` (bzw. `GATEWAY_ANTHROPIC_MODEL`) oder die Variable mit der exakt kopierten ID neu setzen, dann `./scripts/demo.sh` neu starten (Abschnitt 4, Schritt 2) |
 | Bau der Oberfläche schlägt fehl (`npm ci` oder `npm run build`) | Node älter als 22.12 | `node --version` prüfen, Node 22 ab 22.12 installieren (Abschnitt 1), neues Terminal-Fenster öffnen |
 | 503 `PRIVACY_UNAVAILABLE` | Die Datenschutzprüfung ist nicht verfügbar (z. B. Klassifizierer nicht erreichbar). Das Gateway gibt dann bewusst nichts weiter (fail closed). | Mit `GATEWAY_CLASSIFIER=heuristic` (Standard) starten; bei `ollama` prüfen, ob der Dienst läuft; dann erneut senden |
 | `REAL_PROVIDERS_DISABLED`, Karte des Anbieters zeigt «Nicht freigeschaltet» | `GATEWAY_ALLOW_REAL_PROVIDERS` war beim Start nicht `true`. Der Rauchtest prüft das nicht. | Gateway mit Ctrl+C beenden, `export GATEWAY_ALLOW_REAL_PROVIDERS=true`, `./scripts/demo.sh` neu starten. Bleibt «Nicht freigeschaltet»: Abschnitt 4, Schritte 2 bis 4 |
