@@ -1,6 +1,6 @@
 """Generate packages/contracts/openapi/gateway-d1.yaml from gateway-v1.yaml (ticket D1-02).
 
-Run: uv run --with pyyaml python scripts/gen_openapi_d1.py
+Run: uv run --locked --with pyyaml==6.0.4 python scripts/gen_openapi_d1.py (CI checks the result).
 The excerpt is a subset of gateway-v1.yaml except the parts marked ``x-d1-proposal``.
 """
 
@@ -143,6 +143,11 @@ def _patch_schemas(schemas: dict[str, Any]) -> None:
     definition["properties"]["unknown_content"] = {"type": "string", "const": "block"}
     if "custom_terms" not in definition["required"]:
         definition["required"].insert(definition["required"].index("uncertain"), "custom_terms")
+    schemas["ChatCompletionRequest"]["properties"]["max_tokens"]["description"] = (
+        "Upper bound of generated tokens, including the reasoning tokens of models with a "
+        "reasoning phase. If omitted, the server applies the route default (D1: 2048 for all "
+        "routes)."
+    )
     config = schemas["ProviderConfig"]["properties"]
     config["model"] = {"type": ["string", "null"], "x-d1-proposal": "D1", "pattern": MODEL_ID}
     config["model_alias"] = {
@@ -165,6 +170,56 @@ def _patch_schemas(schemas: dict[str, Any]) -> None:
         "google_gemini",
         "demo_offline",
     ]
+
+
+ACTIVATE_D1 = (
+    "D1 deviation (ADR-023): there is one demo admin and no four-eyes check. `If-Match` is "
+    "optional;\nwhen it is sent and stale the answer is 412 with code `INVALID_REQUEST`.\n"
+)
+PROVIDER_CONFIGS_D1 = (
+    "D1 deviation (ADR-023): POST is an upsert by `name` (fixed names `demo`, `openai`, "
+    "`anthropic`,\n`gemini`) and answers 201 for create and update. There is no review step: "
+    "`enabled: true` stores\nstatus `approved`, `enabled: false` stores `disabled`. While "
+    "`GATEWAY_ALLOW_REAL_PROVIDERS` is off,\nenabling a real provider answers 403 `FORBIDDEN` "
+    "with `details.reason: REAL_PROVIDERS_DISABLED`.\nAt startup the gateway creates a disabled "
+    "configuration for each real provider whose key is set in\nthe environment, so the admin "
+    "only enables it.\n"
+)
+
+
+def _with_d1_note(operation: dict[str, Any], note: str) -> dict[str, Any]:
+    """Append the D1 deviation to the description and mark it right after the description."""
+    result: dict[str, Any] = {}
+    for key, value in operation.items():
+        if key == "description":
+            result[key] = value.rstrip("\n") + "\n\n" + note
+            result["x-d1-proposal"] = "D1"
+        else:
+            result[key] = value
+    return result
+
+
+def _patch_paths(paths: dict[str, Any]) -> None:
+    """D1 deviations of single operations (ADR-023); examples must pass the D1 validators."""
+    create = paths["/api/v1/policies"]["post"]["requestBody"]["content"]["application/json"]
+    definition = create["examples"]["draft"]["value"]["definition"]
+    patched: dict[str, Any] = {}
+    for key, value in definition.items():
+        if key == "uncertain":
+            patched["custom_terms"] = []
+        patched[key] = value
+    patched["schema_version"] = 2
+    patched["unknown_content"] = "block"
+    create["examples"]["draft"]["value"]["definition"] = patched
+
+    activate = paths["/api/v1/policies/{policy_id}/activate"]
+    activate["post"] = _with_d1_note(activate["post"], ACTIVATE_D1)
+
+    configs = paths["/api/v1/provider-configs"]
+    configs["post"] = _with_d1_note(configs["post"], PROVIDER_CONFIGS_D1)
+    body = configs["post"]["requestBody"]["content"]["application/json"]
+    example = body["examples"]["create"]["value"]
+    example.update({"name": "openai", "endpoint_ref": "openai", "region_claim": "US"})
 
 
 def main() -> None:
@@ -195,6 +250,7 @@ def main() -> None:
             k: copy.deepcopy(v) for k, v in item.items() if k in methods or k == "parameters"
         }
     out["paths"].update(_auth_paths())
+    _patch_paths(out["paths"])
     needed: set[tuple[str, str]] = set()
     _collect(out["paths"], source["components"], needed)
     for kind, name in sorted(needed):
