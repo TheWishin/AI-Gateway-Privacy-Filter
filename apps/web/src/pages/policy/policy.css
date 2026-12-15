@@ -8,25 +8,19 @@
   font-weight: var(--gw-weight-regular);
 }
 
+/* Custom terms as rows of a group: term left, "Entfernen" right. */
 .policy .terms-list {
-  display: grid;
-  gap: var(--gw-space-2);
-  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.policy .terms-list__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gw-space-3);
-  min-height: var(--gw-size-row);
-  padding: 2px 2px 2px var(--gw-space-3);
-  background: var(--gw-color-group);
-  border: var(--gw-border-hairline) solid var(--gw-color-group-border);
-  border-radius: var(--gw-radius-control);
+.policy .terms-list > li {
+  max-width: none;
   overflow-wrap: anywhere;
+}
+
+.policy .terms-list__error {
+  flex: 1 1 100%;
 }
 
 .policy form + * {

@@ -5,6 +5,7 @@ import type { ProviderConfig, ProviderConfigCreateRequest } from "../../api/type
 import { de } from "../../texts/de";
 import { fmt } from "../../texts/format";
 import { describeError, errorReason } from "../shared/errors";
+import { InfoBar } from "../shared/InfoBar";
 import { providerName, providerStatusLabel } from "../shared/providers";
 import { useAuthGuard } from "../shared/useLoad";
 
@@ -23,8 +24,9 @@ const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 export const REAL_PROVIDERS_SETTING = "GATEWAY_ALLOW_REAL_PROVIDERS=true";
 
 /**
- * One real provider: enable toggle, model id, write-only key. The key field is never
- * pre-filled and is cleared after every save attempt; the server never returns the key.
+ * One real provider as a group of settings rows: enable, model id, write-only key, save.
+ * The key field is never pre-filled and is cleared after every save attempt; the server
+ * never returns the key. Each provider saves on its own, so the button stays in its group.
  */
 export function ProviderCard({
   name,
@@ -106,105 +108,123 @@ export function ProviderCard({
   const failureText = failure === null ? null : describeError(failure);
 
   return (
-    <form className="card stack provider-card" onSubmit={(event) => void submit(event)} noValidate>
-      <div className="cluster">
-        <h3>{display}</h3>
+    <form className="group provider" onSubmit={(event) => void submit(event)} noValidate>
+      <div className="group__row">
+        <div className="group__label">
+          <h3>{display}</h3>
+          <p className="field__hint">
+            <span>{de.providers.external.syntheticOnly}</span> <span>{de.providers.external.transmitted}</span>
+          </p>
+        </div>
         <span className={config?.status === "approved" ? "badge badge--active" : "badge"}>
           {providerStatusLabel(config?.status ?? "pending_review")}
         </span>
       </div>
-      <p>{de.providers.external.syntheticOnly}</p>
-      <p className="field__hint">{de.providers.external.transmitted}</p>
 
-      <label className="choice">
-        <input
-          type="checkbox"
-          checked={enabled}
-          onChange={(event) => setEnabled(event.target.checked)}
-        />
-        {fmt(de.providers.enabledLabel, { provider: display })}
-      </label>
+      <div className="group__row">
+        <label className="choice">
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(event) => setEnabled(event.target.checked)}
+          />
+          {fmt(de.providers.enabledLabel, { provider: display })}
+        </label>
+      </div>
 
-      <div className="field">
-        <label htmlFor={`${ids}-model`}>{de.providers.model.label}</label>
-        <p className="field__hint" id={`${ids}-model-hint`}>
-          {de.providers.model.hint}{" "}
-          {fmt(de.providers.model.envHint, { setting: `GATEWAY_${name.toUpperCase()}_MODEL` })}
-        </p>
-        <input
-          id={`${ids}-model`}
-          type="text"
-          className="input--mono"
-          autoComplete="off"
-          spellCheck={false}
-          value={model}
-          aria-invalid={modelError !== null}
-          aria-describedby={`${ids}-model-hint${modelError !== null ? ` ${ids}-model-error` : ""}`}
-          onChange={(event) => setModel(event.target.value)}
-        />
+      <div className="group__row">
+        <div className="group__label">
+          <label htmlFor={`${ids}-model`}>{de.providers.model.label}</label>
+          <p className="field__hint" id={`${ids}-model-hint`}>
+            {fmt(de.providers.model.envHint, { setting: `GATEWAY_${name.toUpperCase()}_MODEL` })}
+          </p>
+        </div>
+        <div className="group__control">
+          <input
+            id={`${ids}-model`}
+            type="text"
+            className="input--mono"
+            autoComplete="off"
+            spellCheck={false}
+            value={model}
+            aria-invalid={modelError !== null}
+            aria-describedby={`${ids}-model-hint${modelError !== null ? ` ${ids}-model-error` : ""}`}
+            onChange={(event) => setModel(event.target.value)}
+          />
+        </div>
         {modelError !== null && (
-          <p className="field__error" id={`${ids}-model-error`}>
+          <p className="field__error provider__error" id={`${ids}-model-error`}>
             {modelError}
           </p>
         )}
       </div>
 
-      <div className="field">
-        <label htmlFor={`${ids}-secret`}>{fmt(k.label, { provider: display })}</label>
-        <p className="field__hint" id={`${ids}-secret-hint`}>
-          {secretSet ? de.providers.key.statusSet : de.providers.key.statusNotSet}
-          {". "}
-          {k.hint}
-        </p>
-        <input
-          id={`${ids}-secret`}
-          name={`provider-key-${name}`}
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          value={secret}
-          aria-invalid={secretError !== null}
-          aria-describedby={`${ids}-secret-hint${secretError !== null ? ` ${ids}-secret-error` : ""}`}
-          onChange={(event) => setSecret(event.target.value)}
-        />
+      <div className="group__row">
+        <div className="group__label">
+          <label htmlFor={`${ids}-secret`}>{fmt(k.label, { provider: display })}</label>
+          <p className="field__hint" id={`${ids}-secret-hint`}>
+            {secretSet ? `${k.statusSet}. ${k.replaceHint}` : `${k.statusNotSet}. ${k.writeOnly}`}
+          </p>
+        </div>
+        <div className="group__control">
+          <input
+            id={`${ids}-secret`}
+            name={`provider-key-${name}`}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={secret}
+            aria-invalid={secretError !== null}
+            aria-describedby={`${ids}-secret-hint${secretError !== null ? ` ${ids}-secret-error` : ""}`}
+            onChange={(event) => setSecret(event.target.value)}
+          />
+        </div>
         {secretError !== null && (
-          <p className="field__error" id={`${ids}-secret-error`}>
+          <p className="field__error provider__error" id={`${ids}-secret-error`}>
             {secretError}
           </p>
         )}
-        <p className="field__hint">{secretSet ? k.replaceHint : k.writeOnly}</p>
-        <p className="field__hint">{k.memoryOnly}</p>
       </div>
 
       {failureText !== null && (
-        <div className="banner banner--danger" role="alert">
-          <p className="banner__title">
-            {conflict ? de.providers.errors.conflictTitle : failureText.title}
-          </p>
-          <p>{conflict ? de.providers.errors.conflictBody : failureText.body}</p>
-          {disabledByServer && (
-            <p>
-              {fmt(de.providers.enablement.setting, { setting: REAL_PROVIDERS_SETTING })}
-              {". "}
-              {de.providers.enablement.notEnabled}
-            </p>
-          )}
-          {!conflict && <p>{failureText.action}</p>}
-          {failureText.requestId !== null && (
-            <p className="mono muted">{fmt(de.errors.reference, { request_id: failureText.requestId })}</p>
-          )}
+        <div className="group__row group__row--stack">
+          <InfoBar
+            severity="danger"
+            role="alert"
+            title={conflict ? de.providers.errors.conflictTitle : failureText.title}
+            details={
+              <>
+                {disabledByServer && <p>{de.providers.enablement.notEnabled}</p>}
+                {!conflict && <p>{failureText.action}</p>}
+                {failureText.requestId !== null && (
+                  <p className="mono">{fmt(de.errors.reference, { request_id: failureText.requestId })}</p>
+                )}
+              </>
+            }
+          >
+            {conflict ? de.providers.errors.conflictBody : failureText.body}
+            {disabledByServer && ` ${fmt(de.providers.enablement.setting, { setting: REAL_PROVIDERS_SETTING })}.`}
+          </InfoBar>
         </div>
       )}
-      {notice !== null && (
-        <p role="status" className="status-line">
-          {notice}
-        </p>
-      )}
 
-      <div className="actions">
-        <button type="submit" className="btn btn--primary" aria-busy={saving}>
-          {saving ? k.saveLoading : k.save}
-        </button>
+      <div className="group__row">
+        <details className="provider__details">
+          <summary>{de.common.button.showDetails}</summary>
+          <p>{de.providers.model.hint}</p>
+          <p>{k.hint}</p>
+          <p>{k.memoryOnly}</p>
+        </details>
+        <div className="group__control">
+          {notice !== null && (
+            <p role="status" className="field__hint">
+              {notice}
+            </p>
+          )}
+          <button type="submit" className="btn btn--primary" aria-busy={saving}>
+            {saving ? k.saveLoading : k.save}
+          </button>
+        </div>
       </div>
     </form>
   );

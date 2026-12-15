@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { de } from "../../texts/de";
 import { fmt } from "../../texts/format";
 import { describeError } from "./errors";
+import { InfoBar } from "./InfoBar";
 
 /** Loading state: spinner plus words, announced politely. */
 export function LoadingState({ text }: { text: string }) {
@@ -13,7 +14,10 @@ export function LoadingState({ text }: { text: string }) {
   );
 }
 
-/** Error state with the next step: catalogue text, reference and retry. */
+/**
+ * Error state as an info bar: title and what failed, retry at the end; catalogue text,
+ * next step and reference behind «Details anzeigen».
+ */
 export function ErrorState({
   error,
   intro,
@@ -25,24 +29,29 @@ export function ErrorState({
 }) {
   const text = describeError(error);
   return (
-    <div className="banner banner--danger" role="alert">
-      <p className="banner__title">{text.title}</p>
-      {intro !== undefined && <p>{intro}</p>}
-      <p>{text.body}</p>
-      <p>{text.action}</p>
-      {text.requestId !== null && (
-        <p className="muted">
-          <span className="mono">{fmt(de.errors.reference, { request_id: text.requestId })}</span>
-        </p>
-      )}
-      {onRetry !== undefined && (
-        <div className="actions">
-          <button type="button" className="btn btn--secondary" onClick={onRetry}>
+    <InfoBar
+      severity="danger"
+      role="alert"
+      title={text.title}
+      action={
+        onRetry !== undefined ? (
+          <button type="button" className="btn" onClick={onRetry}>
             {de.common.button.retry}
           </button>
-        </div>
-      )}
-    </div>
+        ) : undefined
+      }
+      details={
+        <>
+          <p>{text.body}</p>
+          <p>{text.action}</p>
+          {text.requestId !== null && (
+            <p className="mono">{fmt(de.errors.reference, { request_id: text.requestId })}</p>
+          )}
+        </>
+      }
+    >
+      {intro}
+    </InfoBar>
   );
 }
 

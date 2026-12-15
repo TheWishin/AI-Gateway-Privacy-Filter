@@ -55,12 +55,12 @@ export default function LoginPage() {
           <h1>{de.login.heading}</h1>
           <p className="login__sub">{de.login.demoAccess}</p>
           {signedOutReason === "signed-out" && (
-            <p className="banner banner--success" role="status">
+            <p className="notice" role="status">
               {de.login.signedOut}
             </p>
           )}
           {signedOutReason === "expired" && (
-            <p className="banner banner--warning" role="status">
+            <p className="notice notice--warning" role="status">
               {de.login.sessionExpired}
             </p>
           )}

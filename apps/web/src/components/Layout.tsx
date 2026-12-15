@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import type { Me } from "../api/types";
 import { ROUTES, navigate, pathFor } from "../router";
@@ -6,7 +7,8 @@ import { useSession } from "../session";
 import { de } from "../texts/de";
 import { fmt, plural } from "../texts/format";
 import { DemoBanner } from "./DemoBanner";
-import { AppMark, NavIcon } from "./Icon";
+import { AppMark, NavIcon, SignOutIcon } from "./Icon";
+import { ToolbarSlot } from "./Toolbar";
 
 const NAV_LABEL: Record<RouteId, string> = {
   playground: de.nav.playground,
@@ -36,8 +38,9 @@ function activeMembership(me: Me | null): Membership | undefined {
 }
 
 /**
- * Desktop window frame (D1-15): sidebar with app identity and navigation, toolbar with
- * the page title (the only h1) and sign-out, demo info bar, content, status bar.
+ * Desktop window frame (D1-15): sidebar with app identity, navigation and sign-out, toolbar
+ * with the page title (the only h1) and the page actions, demo info bar, content, status
+ * bar. The skip link lands on the title, so the toolbar actions come next in tab order.
  */
 export function Layout({
   current,
@@ -51,9 +54,10 @@ export function Layout({
   const { me, signOut } = useSession();
   const membership = activeMembership(me);
   const roles = membership?.roles.map((role) => de.nav.roleLabels[role]) ?? [];
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
   return (
     <div className="app">
-      <a className="skip-link" href="#main">
+      <a className="skip-link" href="#page-title">
         {de.app.skipToContent}
       </a>
       <div className="app-sidebar">
@@ -84,25 +88,29 @@ export function Layout({
             ))}
           </ul>
         </nav>
+        <div className="app-sidebar__footer">
+          <button
+            type="button"
+            className="app-nav__button"
+            onClick={() => {
+              signOut().catch(() => undefined);
+            }}
+          >
+            <SignOutIcon />
+            <span>{de.nav.signOut}</span>
+          </button>
+        </div>
       </div>
       <div className="app-window">
         <header className="app-toolbar">
-          <h1>{title}</h1>
-          <div className="app-toolbar__end">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                signOut().catch(() => undefined);
-              }}
-            >
-              {de.nav.signOut}
-            </button>
-          </div>
+          <h1 id="page-title" tabIndex={-1}>
+            {title}
+          </h1>
+          <div className="app-toolbar__actions" ref={setToolbarSlot} />
         </header>
         <DemoBanner />
-        <main className="app-main" id="main" tabIndex={-1}>
-          {children}
+        <main className="app-main" id="main" tabIndex={-1} aria-labelledby="page-title">
+          <ToolbarSlot.Provider value={toolbarSlot}>{children}</ToolbarSlot.Provider>
         </main>
         <footer className="app-statusbar" aria-label={de.nav.statusLabel}>
           <p>{fmt(de.nav.signedInAs, { name: de.nav.demoAdmin })}</p>

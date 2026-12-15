@@ -6,15 +6,16 @@
  * [data-look="mac"]; everything else is shared or Windows (the default).
  *
  * Window layout:
- *   .app > .skip-link, aside.app-sidebar (identity, nav), .app-window
- *   .app-window > header.app-toolbar (h1, actions), .demo-banner,
+ *   .app > .skip-link, .app-sidebar (identity, nav, sign-out), .app-window
+ *   .app-window > header.app-toolbar (h1, page actions), .demo-banner,
  *                 main.app-main (scrolls), footer.app-statusbar
  * Below 760px the sidebar becomes a bar above the content and the page scrolls.
  *
  * Components: .btn (secondary by default; --primary, --quiet, --destructive, --danger),
- * .field, .group (grouped box or card) with .group__row, .table-wrap list views,
- * .banner info bars (--info, --success, --warning, --danger), .badge status
- * text with a dot, .count-list, .ph placeholder tokens, dialog.
+ * .field, .group (macOS grouped box, Windows card) with .group__row settings rows, .table-wrap
+ * list views, .banner info bars (--info, --success, --warning, --danger; neutral on
+ * macOS), .notice inline status text, .badge status text with a dot, .count-list,
+ * .ph placeholder tokens, dialog (macOS sheet, Windows ContentDialog).
  * Busy or unavailable buttons use aria-busy / aria-disabled.
  */
 
@@ -87,10 +88,6 @@ samp,
 pre {
   font-family: var(--gw-font-mono);
   font-size: 0.95em;
-}
-
-.lead {
-  color: var(--gw-color-text-secondary);
 }
 
 .muted {
@@ -303,6 +300,43 @@ a {
   display: none;
 }
 
+/* Sidebar footer: sign-out as a navigation-style item at the bottom. */
+.app-sidebar__footer {
+  margin-top: auto;
+  padding-top: var(--gw-space-2);
+}
+
+.app-nav__button {
+  display: flex;
+  align-items: center;
+  gap: var(--gw-space-2);
+  width: 100%;
+  min-height: var(--gw-size-nav-item);
+  margin: 0;
+  padding: 0 var(--gw-space-2) 0 var(--gw-space-3);
+  background: transparent;
+  color: var(--gw-color-text);
+  border: 0;
+  border-radius: var(--gw-radius-control);
+  font: inherit;
+  font-size: var(--gw-text-body);
+  text-align: left;
+  cursor: default;
+  transition: background-color var(--gw-motion-fast) var(--gw-motion-ease);
+}
+
+.app-nav__button:hover {
+  background: var(--gw-color-nav-hover);
+}
+
+.app-nav__button .icon {
+  color: var(--gw-color-text-secondary);
+}
+
+[data-look="mac"] .app-nav__button {
+  padding-inline: var(--gw-space-2);
+}
+
 .app-window {
   display: flex;
   flex-direction: column;
@@ -328,12 +362,37 @@ a {
   line-height: 1.3;
 }
 
-.app-toolbar__end {
+/* Page actions, primary action last (rightmost). */
+.app-toolbar__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--gw-space-2);
   margin-inline-start: auto;
+}
+
+.app-toolbar__actions:empty {
+  display: none;
+}
+
+/* A labelled pop-up button in the toolbar, for example a filter. */
+.toolbar-field {
+  display: flex;
+  align-items: center;
+  gap: var(--gw-space-2);
+}
+
+.toolbar-field select {
+  width: auto;
+  min-width: 11rem;
+}
+
+/* Quiet state text next to the actions, for example "Nicht gespeichert". */
+.toolbar-note {
+  margin: 0;
+  color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
 }
 
 [data-look="mac"] .app-toolbar {
@@ -383,7 +442,7 @@ a {
   margin: 0;
 }
 
-.app-statusbar__end {
+.app-statusbar .app-statusbar__end {
   margin-inline-start: auto;
 }
 
@@ -411,6 +470,13 @@ a {
   mask: var(--gw-icon-warning) center / contain no-repeat;
 }
 
+/* macOS: neutral bar under the toolbar, the orange symbol carries the warning. */
+[data-look="mac"] .demo-banner {
+  padding-inline: var(--gw-space-5);
+  background: var(--gw-color-group);
+  border-bottom-color: var(--gw-color-separator);
+}
+
 .demo-label {
   font-weight: var(--gw-weight-semibold);
 }
@@ -424,14 +490,6 @@ a {
 .page-intro {
   margin: 0 0 var(--gw-space-4);
   color: var(--gw-color-text-secondary);
-}
-
-.page-intro--tight {
-  margin-bottom: var(--gw-space-1);
-}
-
-.section-hint.section-hint--intro {
-  margin: 0 0 var(--gw-space-4);
 }
 
 .section-hint.section-hint--top {
@@ -457,12 +515,13 @@ a {
   line-height: var(--gw-leading-small);
 }
 
-.stack > * {
-  margin-block: 0;
+/* Section note: one secondary line, more behind «Details anzeigen». */
+.section-note {
+  margin: calc(-1 * var(--gw-space-1)) 0 var(--gw-space-3);
 }
 
-.stack > * + * {
-  margin-block-start: var(--gw-space-3);
+.section-note .section-hint {
+  margin: 0;
 }
 
 .cluster {
@@ -472,18 +531,12 @@ a {
   gap: var(--gw-space-2);
 }
 
-.grid {
-  display: grid;
-  gap: var(--gw-space-3);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-}
 
 /* ---------------------------------------------------------------------------
- * 4. Grouped boxes (macOS) and cards (Windows), rows, disclosures
+ * 4. Grouped boxes (macOS) and cards (Windows), settings rows, disclosures
  * ------------------------------------------------------------------------- */
 
-.group,
-.card {
+.group {
   min-width: 0;
   margin: 0 0 var(--gw-space-3);
   background: var(--gw-color-group);
@@ -491,11 +544,6 @@ a {
   border-radius: var(--gw-radius-group);
 }
 
-.card {
-  padding: var(--gw-pad-group);
-}
-
-.card > :last-child,
 .group > :last-child {
   margin-bottom: 0;
 }
@@ -526,6 +574,49 @@ a {
 
 .group__row--stack {
   display: block;
+}
+
+.group__row--stack > * + * {
+  margin-top: var(--gw-space-2);
+}
+
+.group__row--top {
+  align-items: flex-start;
+}
+
+/* Left column: label plus at most one secondary line. */
+.group__label {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: 2px;
+  min-width: 0;
+}
+
+.group__label > * {
+  margin: 0;
+}
+
+/* Right column: the control, fixed width, right aligned. */
+.group__control {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--gw-space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Fixed control width; more specific than the generic field rules in section 8. */
+.group__control > select,
+.group__control > input:not([type="checkbox"]):not([type="radio"]) {
+  width: 16rem;
+  max-width: 100%;
+}
+
+.group__control > :is(p, ul) {
+  margin: 0;
 }
 
 /* Disclosure: details moved out of the main line. */
@@ -574,14 +665,25 @@ details p {
 .banner,
 .error-summary {
   position: relative;
-  display: block;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--gw-space-3);
   max-width: var(--gw-size-content-max);
+  min-height: calc(var(--gw-size-control) + 2 * var(--gw-space-1));
   margin: 0 0 var(--gw-space-3);
   padding: var(--gw-space-2) var(--gw-space-3) var(--gw-space-2) calc(var(--gw-space-3) + 16px + var(--gw-space-2));
   background: var(--gw-color-info-fill);
   color: var(--gw-color-text);
   border: var(--gw-border-hairline) solid var(--gw-color-info-border);
   border-radius: var(--gw-radius-control);
+}
+
+/* macOS: no tinted surfaces. A neutral box, the coloured symbol carries the status. */
+[data-look="mac"] .banner,
+[data-look="mac"] .error-summary {
+  background: var(--gw-color-group);
+  border-color: var(--gw-color-group-border);
 }
 
 .banner::before,
@@ -603,27 +705,39 @@ details p {
   margin: 0;
 }
 
-.banner > * + *,
-.error-summary > * + * {
-  margin-top: 2px;
+.banner__text {
+  flex: 1 1 20rem;
 }
 
-.banner__title,
-.banner h2,
-.banner h3 {
-  margin: 0;
-  font-size: var(--gw-text-body);
+.banner__title {
   font-weight: var(--gw-weight-semibold);
 }
 
-.banner .muted,
-.banner .section-hint {
+.banner__action {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--gw-space-2);
+}
+
+/* Details start on their own line below the message. */
+.banner__details {
+  flex: 1 1 100%;
+}
+
+.banner__details summary {
+  min-height: 20px;
+}
+
+.banner__details p {
+  max-width: var(--gw-size-measure);
   font-size: var(--gw-text-small);
   line-height: var(--gw-leading-small);
 }
 
-.banner .actions {
-  margin-top: var(--gw-space-2);
+.error-summary > p {
+  flex: 1 1 100%;
+  font-weight: var(--gw-weight-semibold);
 }
 
 .banner--success {
@@ -662,8 +776,34 @@ details p {
 }
 
 .error-summary ul {
+  flex: 1 1 100%;
   margin: 0;
   padding-inline-start: var(--gw-space-4);
+}
+
+/* Inline status text with a 16px symbol, no box (sign-in panel). */
+.notice {
+  position: relative;
+  margin: 0 0 var(--gw-space-3);
+  padding-inline-start: calc(16px + var(--gw-space-2));
+}
+
+.notice::before {
+  content: "";
+  position: absolute;
+  top: calc((1em * var(--gw-leading) - 16px) / 2);
+  left: 0;
+  width: 16px;
+  height: 16px;
+  background: var(--gw-color-success);
+  -webkit-mask: var(--gw-icon-success) center / contain no-repeat;
+  mask: var(--gw-icon-success) center / contain no-repeat;
+}
+
+.notice--warning::before {
+  background: var(--gw-color-warning);
+  -webkit-mask-image: var(--gw-icon-warning);
+  mask-image: var(--gw-icon-warning);
 }
 
 .error-summary a {
@@ -681,9 +821,6 @@ details p {
   padding: var(--gw-space-6) var(--gw-space-4);
   color: var(--gw-color-text-secondary);
   text-align: center;
-  background: var(--gw-color-group);
-  border: var(--gw-border-hairline) solid var(--gw-color-group-border);
-  border-radius: var(--gw-radius-group);
 }
 
 .empty-state > * {
@@ -748,7 +885,10 @@ dialog {
   overflow: auto;
 }
 
+/* macOS sheet: attached below the toolbar instead of centred over a dark scrim. */
 [data-look="mac"] dialog {
+  margin-top: var(--gw-size-toolbar);
+  margin-bottom: auto;
   background: var(--gw-color-content);
 }
 
@@ -904,6 +1044,12 @@ dialog::backdrop {
   cursor: progress;
 }
 
+/* Windows: keep the inner ring of the Fluent focus indicator on every button variant. */
+[data-look="windows"] .btn:focus-visible,
+:root:not([data-look]) .btn:focus-visible {
+  box-shadow: 0 0 0 var(--gw-focus-inner-width) var(--gw-color-focus-inner);
+}
+
 /* Action bar: DOM order equals visual order. */
 .actions {
   display: flex;
@@ -946,10 +1092,6 @@ label,
   color: var(--gw-color-text);
 }
 
-.req {
-  color: var(--gw-color-text-secondary);
-}
-
 .field__error {
   display: flex;
   align-items: flex-start;
@@ -987,10 +1129,14 @@ textarea {
   transition: border-color var(--gw-motion-fast) var(--gw-motion-ease);
 }
 
-/* Windows text fields: accent bottom edge on focus instead of the ring. */
+/*
+ * Windows text fields: accent bottom edge on focus instead of the ring. The transparent
+ * outline becomes a visible system-colour ring in forced colours (high contrast).
+ */
 :is(input:not([type="checkbox"]):not([type="radio"]), textarea):focus {
   background: var(--gw-color-field-focus);
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   box-shadow: inset 0 calc(-1 * var(--gw-field-focus-width)) 0 var(--gw-color-accent);
   border-bottom-color: var(--gw-color-accent);
 }
@@ -1024,9 +1170,17 @@ textarea {
 }
 
 /* Long values such as a one-time API key: monospace, never scrolls sideways. */
-.input--mono {
+input.input--mono,
+textarea.input--mono {
   font-family: var(--gw-font-mono);
   font-size: 0.95em;
+}
+
+textarea.input--wrap {
+  min-height: 0;
+  resize: none;
+  word-break: break-all;
+  field-sizing: content;
 }
 
 /* Select: pop-up button (macOS) or ComboBox (Windows) with a drawn chevron. */
@@ -1109,10 +1263,10 @@ input[type="radio"] {
   border-radius: var(--gw-radius-group);
 }
 
+/* Tabular figures only on .num cells: some fallback fonts widen hyphens with tnum. */
 table {
   width: 100%;
   border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
 }
 
 /* Captions name the table for assistive technology; the section title is visible. */
@@ -1225,19 +1379,6 @@ td .btn {
 .badge--block,
 .badge--error {
   color: var(--gw-color-danger);
-}
-
-/* Label first, then value: "Entscheidung: Geschwärzt". */
-.kv {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--gw-space-1) var(--gw-space-2);
-  margin: 0;
-}
-
-.kv__label {
-  color: var(--gw-color-text-secondary);
 }
 
 /* Category counts as a compact two-column list: "Finanzangaben   1". */
@@ -1392,9 +1533,6 @@ td .btn {
   color: var(--gw-color-text-secondary);
 }
 
-.login__panel .banner {
-  margin-bottom: var(--gw-space-3);
-}
 
 .login__about {
   width: min(100%, 360px);
@@ -1474,6 +1612,7 @@ td .btn {
   }
 
   .banner::before,
+  .notice::before,
   .demo-banner::before,
   details > summary::before {
     background: CanvasText;
@@ -1484,4 +1623,18 @@ td .btn {
     border-color: GrayText;
     color: GrayText;
   }
+}
+
+/* ---------------------------------------------------------------------------
+ * 15. Vertical rhythm. Last in the file on purpose: component rules above with the
+ *     same specificity (.field, .kv, .count-list, .text-output, .banner ...) must
+ *     not cancel the spacing between the children of a stack.
+ * ------------------------------------------------------------------------- */
+
+.stack > * {
+  margin-block: 0;
+}
+
+.stack > * + * {
+  margin-block-start: var(--gw-space-3);
 }

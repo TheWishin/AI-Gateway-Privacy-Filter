@@ -30,7 +30,7 @@ export function UsageSummary({ summary }: { summary: UsageSummaryData }) {
   const categoryRows = CATEGORY_ORDER.filter((key) => (summary.categories[key] ?? 0) > 0);
   return (
     <div className="stack">
-      <dl className="metrics">
+      <dl className="metrics group">
         <Metric label={de.overview.metrics.requests} value={formatNumber(summary.requests)} />
         <Metric
           label={de.overview.metrics.blocked}
@@ -46,87 +46,99 @@ export function UsageSummary({ summary }: { summary: UsageSummaryData }) {
           hint={de.overview.metrics.blockRateHint}
         />
         <Metric label={de.overview.metrics.tokensIn} value={formatNumber(summary.tokensIn)} />
-        <Metric label={de.overview.metrics.tokensOut} value={formatNumber(summary.tokensOut)} />
+        <Metric
+          label={de.overview.metrics.tokensOut}
+          value={formatNumber(summary.tokensOut)}
+          hint={de.overview.metrics.tokensHint}
+        />
       </dl>
-      <p className="field__hint">{de.overview.metrics.tokensHint}</p>
 
       {summary.decisions !== null && (
-        <div className="table-wrap" role="region" tabIndex={0} aria-label={de.overview.tableCaption}>
+        <div className="ov-block">
+          <h3>{de.overview.metrics.byDecision}</h3>
+          <div className="table-wrap" role="region" tabIndex={0} aria-label={de.overview.tableCaption}>
+            <table>
+              <caption>{de.overview.metrics.byDecision}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{de.decisions.heading}</th>
+                  <th scope="col" className="num">
+                    {de.overview.metrics.requests}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {DECISION_ORDER.map((key) => (
+                  <tr key={key}>
+                    <th scope="row">
+                      <DecisionBadge decision={key} />
+                    </th>
+                    <td className="num">{formatNumber(summary.decisions?.[key] ?? 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="ov-block">
+        <h3>{de.overview.categoriesTitle}</h3>
+        <p className="field__hint">{de.overview.categoriesHint}</p>
+        <div className="table-wrap" role="region" tabIndex={0} aria-label={de.overview.categoriesTitle}>
           <table>
-            <caption>{de.overview.metrics.byDecision}</caption>
+            <caption>{de.overview.categoriesTitle}</caption>
             <thead>
               <tr>
-                <th scope="col">{de.decisions.heading}</th>
+                <th scope="col">{de.categories.heading}</th>
                 <th scope="col" className="num">
-                  {de.overview.metrics.requests}
+                  {de.overview.categoriesCount}
                 </th>
               </tr>
             </thead>
             <tbody>
-              {DECISION_ORDER.map((key) => (
+              {categoryRows.length === 0 && (
+                <tr>
+                  <td colSpan={2}>{de.overview.categoriesEmpty}</td>
+                </tr>
+              )}
+              {categoryRows.map((key) => (
                 <tr key={key}>
-                  <th scope="row">
-                    <DecisionBadge decision={key} />
-                  </th>
-                  <td className="num">{formatNumber(summary.decisions?.[key] ?? 0)}</td>
+                  <th scope="row">{de.categories[key].label}</th>
+                  <td className="num">{formatNumber(summary.categories[key] ?? 0)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      )}
-
-      <div className="table-wrap" role="region" tabIndex={0} aria-label={de.overview.categoriesTitle}>
-        <table>
-          <caption>{de.overview.categoriesTitle}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{de.categories.heading}</th>
-              <th scope="col" className="num">
-                {de.overview.categoriesCount}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {categoryRows.length === 0 && (
-              <tr>
-                <td colSpan={2}>{de.overview.categoriesEmpty}</td>
-              </tr>
-            )}
-            {categoryRows.map((key) => (
-              <tr key={key}>
-                <th scope="row">{de.categories[key].label}</th>
-                <td className="num">{formatNumber(summary.categories[key] ?? 0)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
       </div>
-      <p className="field__hint">{de.overview.categoriesHint}</p>
 
       {summary.routes.length > 0 && (
-        <div className="table-wrap" role="region" tabIndex={0} aria-label={de.overview.metrics.byRoute}>
-          <table>
-            <caption>{de.overview.metrics.byRoute}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{de.audit.column.route}</th>
-                <th scope="col" className="num">
-                  {de.overview.metrics.requests}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {summary.routes.map((row) => (
-                <tr key={row.route}>
-                  <th scope="row" className="mono">
-                    {row.route}
+        <div className="ov-block">
+          <h3>{de.overview.metrics.byRoute}</h3>
+          <div className="table-wrap" role="region" tabIndex={0} aria-label={de.overview.metrics.byRoute}>
+            <table>
+              <caption>{de.overview.metrics.byRoute}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{de.audit.column.route}</th>
+                  <th scope="col" className="num">
+                    {de.overview.metrics.requests}
                   </th>
-                  <td className="num">{formatNumber(row.requests)}</td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {summary.routes.map((row) => (
+                  <tr key={row.route}>
+                    <th scope="row" className="mono">
+                      {row.route}
+                    </th>
+                    <td className="num">{formatNumber(row.requests)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

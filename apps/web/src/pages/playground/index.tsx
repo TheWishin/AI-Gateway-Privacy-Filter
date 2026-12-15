@@ -6,7 +6,10 @@ import type {
   Model,
   PrivacyPreviewResponse,
 } from "../../api/types";
+import { ToolbarActions } from "../../components/Toolbar";
 import { useSession } from "../../session";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { InfoBar } from "../shared/InfoBar";
 import { providerName } from "../shared/providers";
 import { de } from "../../texts/de";
 import { fmt } from "../../texts/format";
@@ -326,7 +329,13 @@ export default function PlaygroundPage() {
     <div className="page">
       <p className="page-intro">{t.intro}</p>
 
-      <div className="status-line" role="status" aria-live="polite" data-testid="status">
+      {/* Blocked and error outcomes repeat this text in their info bar: announce only. */}
+      <div
+        className={phase === "blocked" || phase === "error" ? "status-line vh" : "status-line"}
+        role="status"
+        aria-live="polite"
+        data-testid="status"
+      >
         {busy && <span className="spinner" aria-hidden="true" />}
         <span>{statusText}</span>
         {busy && (
@@ -336,126 +345,113 @@ export default function PlaygroundPage() {
         )}
       </div>
 
+      <ToolbarActions>
+        {history.length > 0 && !confirmClear && (
+          <button type="button" className="btn" onClick={() => setConfirmClear(true)}>
+            {t.history.clear}
+          </button>
+        )}
+      </ToolbarActions>
+
       <div className="pg-layout pg-layout--wide">
         <section className="section" aria-label={t.title}>
-
-          <div className="field">
-            <label htmlFor="pg-model">{t.model.label}</label>
-            {models.status === "loading" && <p className="field__hint">{t.model.loading}</p>}
-            {models.status === "failed" && (
-              <>
-                <p className="field__error" role="alert">
-                  {t.model.loadFailed}
+          <div className="group">
+            <div className="group__row">
+              <div className="group__label">
+                <label htmlFor="pg-model">{t.model.label}</label>
+                <p className="field__hint" id="pg-model-hint">
+                  {selectedModel !== undefined && modelHint(selectedModel)}
+                  {busy && ` ${t.input.busy}`}
                 </p>
-                <button
-                  type="button"
-                  className="btn btn--secondary"
-                  onClick={() => setReloadCount((n) => n + 1)}
-                >
-                  {t.model.reload}
-                </button>
-              </>
-            )}
+              </div>
+              <div className="group__control">
+                {models.status === "loading" && <p className="field__hint">{t.model.loading}</p>}
+                {models.status === "failed" && (
+                  <>
+                    <p className="field__error" role="alert">
+                      {t.model.loadFailed}
+                    </p>
+                    <button type="button" className="btn" onClick={() => setReloadCount((n) => n + 1)}>
+                      {t.model.reload}
+                    </button>
+                  </>
+                )}
+                {models.status === "ready" && !noModels && (
+                  <select
+                    id="pg-model"
+                    value={model}
+                    disabled={busy}
+                    aria-describedby="pg-model-hint"
+                    onChange={(event) => onModelChange(event.target.value)}
+                  >
+                    <option value="">{t.model.emptyOption}</option>
+                    {models.models.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {providerName(entry.id)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
             {noModels && (
-              <div className="empty-state">
-                <h3>{t.model.noneTitle}</h3>
-                <p>{t.model.noneBody}</p>
+              <div className="group__row group__row--stack">
+                <div className="empty-state">
+                  <h3>{t.model.noneTitle}</h3>
+                  <p>{t.model.noneBody}</p>
+                  <button type="button" className="btn" onClick={() => setReloadCount((n) => n + 1)}>
+                    {t.model.reload}
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="group__row group__row--stack pg-compose">
+              <div className="group__label">
+                <label htmlFor="pg-text">{t.input.label}</label>
+                <p className="field__hint" id="pg-text-hint">
+                  {t.input.keyboardHint}
+                </p>
+              </div>
+              <textarea
+                id="pg-text"
+                name="text"
+                value={text}
+                readOnly={busy}
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={fieldError !== null}
+                aria-describedby={fieldError !== null ? "pg-text-hint pg-text-error" : "pg-text-hint"}
+                onChange={(event) => onTextChange(event.target.value)}
+                onKeyDown={onKeyDown}
+              />
+              {busy && <p className="field__hint">{t.input.readonlyWhileRunning}</p>}
+              {fieldError !== null && (
+                <p className="field__error" id="pg-text-error" role="alert">
+                  {fieldError}
+                </p>
+              )}
+              <div className="actions actions--end">
                 <button
                   type="button"
-                  className="btn btn--secondary"
-                  onClick={() => setReloadCount((n) => n + 1)}
+                  className="btn"
+                  aria-busy={phase === "checking"}
+                  aria-disabled={busy}
+                  onClick={() => void onPreview()}
                 >
-                  {t.model.reload}
+                  {phase === "checking" ? t.actions.previewLoading : t.actions.preview}
                 </button>
-              </div>
-            )}
-            {models.status === "ready" && !noModels && (
-              <div className="select">
-                <select
-                  id="pg-model"
-                  value={model}
-                  disabled={busy}
-                  aria-describedby="pg-model-hint"
-                  onChange={(event) => onModelChange(event.target.value)}
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  aria-busy={phase === "processing"}
+                  aria-disabled={busy || blockedPreview}
+                  onClick={() => void onSend()}
                 >
-                  <option value="">{t.model.emptyOption}</option>
-                  {models.models.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {providerName(entry.id)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <p className="field__hint" id="pg-model-hint">
-              {selectedModel !== undefined && modelHint(selectedModel)}
-              {busy && ` ${t.input.busy}`}
-            </p>
-          </div>
-
-          {pendingModel !== null && (
-            <div className="banner banner--info" role="group" aria-labelledby="pg-switch-title">
-              <p className="banner__title" id="pg-switch-title">
-                {t.model.switchTitle}
-              </p>
-              <p>{t.model.switchBody}</p>
-              <div className="actions">
-                <button type="button" className="btn btn--primary" onClick={confirmModelSwitch}>
-                  {t.model.switchAction}
-                </button>
-                <button type="button" className="btn btn--secondary" onClick={() => setPendingModel(null)}>
-                  {t.model.switchKeep}
+                  {phase === "processing" ? t.actions.sendLoading : t.actions.send}
                 </button>
               </div>
             </div>
-          )}
-
-          <div className="field">
-            <label htmlFor="pg-text">{t.input.label}</label>
-            <p className="field__hint" id="pg-text-hint">
-              {t.input.hint} {t.input.keyboardHint}
-            </p>
-            <textarea
-              id="pg-text"
-              name="text"
-              value={text}
-              readOnly={busy}
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={fieldError !== null}
-              aria-describedby={fieldError !== null ? "pg-text-hint pg-text-error" : "pg-text-hint"}
-              onChange={(event) => onTextChange(event.target.value)}
-              onKeyDown={onKeyDown}
-            />
-            {busy && <p className="field__hint">{t.input.readonlyWhileRunning}</p>}
-            {fieldError !== null && (
-              <p className="field__error" id="pg-text-error" role="alert">
-                {fieldError}
-              </p>
-            )}
           </div>
-
-          <div className="actions">
-            <button
-              type="button"
-              className="btn btn--secondary"
-              aria-busy={phase === "checking"}
-              aria-disabled={busy}
-              onClick={() => void onPreview()}
-            >
-              {phase === "checking" ? t.actions.previewLoading : t.actions.preview}
-            </button>
-            <button
-              type="button"
-              className="btn btn--primary"
-              aria-busy={phase === "processing"}
-              aria-disabled={busy || blockedPreview}
-              onClick={() => void onSend()}
-            >
-              {phase === "processing" ? t.actions.sendLoading : t.actions.send}
-            </button>
-          </div>
-          <p className="field__hint">{t.actions.previewHint}</p>
         </section>
 
         <section className="section" aria-labelledby="pg-preview-title">
@@ -469,12 +465,14 @@ export default function PlaygroundPage() {
 
       <section className="section" aria-labelledby="pg-history-title">
         <h2 id="pg-history-title">{t.history.title}</h2>
-        <div className="banner banner--info" role="note" aria-label={t.history.noticeLabel}>
-          <p>{t.history.memoryOnly}</p>
+        <div className="section-note" role="note" aria-label={t.history.noticeLabel}>
+          <p className="section-hint">{t.history.memoryOnly}</p>
           <details>
             <summary>{de.common.button.showDetails}</summary>
             <p>{t.history.reloadClears}</p>
             <p>{t.history.deviceOriginals}</p>
+            <p>{t.response.plainText}</p>
+            <p>{t.summary.outputNote}</p>
           </details>
         </div>
         {history.length === 0 ? (
@@ -494,34 +492,32 @@ export default function PlaygroundPage() {
                 </li>
               ))}
             </ol>
-            <p className="field__hint">{t.response.plainText}</p>
             {summary !== null && <SummaryCard summary={summary} />}
-            <div className="actions">
-              {!confirmClear && (
-                <button type="button" className="btn" onClick={() => setConfirmClear(true)}>
-                  {t.history.clear}
-                </button>
-              )}
-            </div>
-            {confirmClear && (
-              <div className="banner banner--warning" role="group" aria-labelledby="pg-clear-title">
-                <p className="banner__title" id="pg-clear-title">
-                  {t.history.clearTitle}
-                </p>
-                <p>{t.history.clearBody}</p>
-                <div className="actions">
-                  <button type="button" className="btn" onClick={() => setConfirmClear(false)}>
-                    {de.errors.retryConfirm.cancel}
-                  </button>
-                  <button type="button" className="btn btn--destructive" onClick={clearHistory}>
-                    {t.history.clearAction}
-                  </button>
-                </div>
-              </div>
-            )}
           </>
         )}
       </section>
+
+      {pendingModel !== null && (
+        <ConfirmDialog
+          title={t.model.switchTitle}
+          body={t.model.switchBody}
+          confirmLabel={t.model.switchAction}
+          cancelLabel={t.model.switchKeep}
+          onConfirm={confirmModelSwitch}
+          onCancel={() => setPendingModel(null)}
+        />
+      )}
+      {confirmClear && (
+        <ConfirmDialog
+          title={t.history.clearTitle}
+          body={t.history.clearBody}
+          confirmLabel={t.history.clearAction}
+          cancelLabel={de.errors.retryConfirm.cancel}
+          danger
+          onConfirm={clearHistory}
+          onCancel={() => setConfirmClear(false)}
+        />
+      )}
     </div>
   );
 }
@@ -531,16 +527,14 @@ function PlaceholderExplanation() {
   return (
     <details className="pg-details">
       <summary>{p.explainButton}</summary>
-      <div className="stack">
-        <p>{p.what}</p>
-        <p>{p.numbering}</p>
-        <p>{p.perRequest}</p>
-        <p>
-          <strong>{p.noRestore}</strong> {p.noRestoreDetail}
-        </p>
-        <p>{p.redacted}</p>
-        <p>{p.unknown}</p>
-      </div>
+      <p>{p.what}</p>
+      <p>{p.numbering}</p>
+      <p>{p.perRequest}</p>
+      <p>
+        <strong>{p.noRestore}</strong> {p.noRestoreDetail}
+      </p>
+      <p>{p.redacted}</p>
+      <p>{p.unknown}</p>
     </details>
   );
 }
@@ -566,22 +560,30 @@ function PreviewPanel({ preview, stale }: { preview: PreviewState | null; stale:
   const counts = transformed !== undefined ? countPlaceholders(transformed) : null;
   return (
     <div className="stack">
-      <p className="section-hint">{t.preview.lead}</p>
-      <p className="kv">
-        <span className="kv__label">{de.decisions.heading}:</span>
-        <DecisionBadge decision={result.decision} />
-      </p>
-      <CategoryChips counts={result.category_counts} />
-      {result.decision === "block" || transformed === undefined ? (
-        <div className="banner banner--danger">
-          <p>
-            {entries.length > 0
-              ? fmt(t.preview.blocked, { categories: categoryList(result.category_counts) })
-              : t.preview.blockedNoCategories}
-          </p>
-          <p>{t.preview.blockedAction}</p>
-          <p className="muted">{t.preview.blockedHint}</p>
+      <div className="group">
+        <div className="group__row">
+          <span className="label">{de.decisions.heading}</span>
+          <DecisionBadge decision={result.decision} />
         </div>
+        <div className="group__row group__row--top">
+          <span className="label">{t.preview.categoriesTitle}</span>
+          <CategoryChips counts={result.category_counts} />
+        </div>
+      </div>
+      {result.decision === "block" || transformed === undefined ? (
+        <InfoBar
+          severity="danger"
+          details={
+            <>
+              <p>{t.preview.blockedAction}</p>
+              <p>{t.preview.blockedHint}</p>
+            </>
+          }
+        >
+          {entries.length > 0
+            ? fmt(t.preview.blocked, { categories: categoryList(result.category_counts) })
+            : t.preview.blockedNoCategories}
+        </InfoBar>
       ) : (
         <>
           <p className="text-output text-output--sent" data-testid="sent-text">
@@ -589,23 +591,18 @@ function PreviewPanel({ preview, stale }: { preview: PreviewState | null; stale:
           </p>
           {counts !== null && counts.numbered + counts.redacted > 0 ? (
             <>
-              <p>{t.preview.transformed}</p>
-              <ul className="pg-legend">
-                <li>{fmt(t.preview.legendReplaced, { count: counts.numbered })}</li>
-                <li>{fmt(t.preview.legendRedacted, { count: counts.redacted })}</li>
-              </ul>
+              <p className="pg-legend">
+                <span>{fmt(t.preview.legendReplaced, { count: counts.numbered })}</span>
+                <span>{fmt(t.preview.legendRedacted, { count: counts.redacted })}</span>
+              </p>
               <PlaceholderExplanation />
             </>
           ) : (
-            <>
-              <p>{t.preview.noHits}</p>
-              <p className="muted">{t.preview.noHitsHint}</p>
-            </>
+            <p>{t.preview.noHits}</p>
           )}
         </>
       )}
       <p className="section-hint">{t.preview.recheck}</p>
-      <p className="section-hint">{t.preview.detectionLimit}</p>
     </div>
   );
 }
@@ -613,57 +610,59 @@ function PreviewPanel({ preview, stale }: { preview: PreviewState | null; stale:
 function BlockedCard({ view }: { view: BlockedView }) {
   const output = view.stage === "output";
   const categories = categoryList(view.counts);
+  let body: string;
+  if (output) {
+    body = categories !== "" ? fmt(t.withheld.body, { categories }) : t.withheld.bodyNoCategories;
+  } else {
+    body = fmt(t.blocked.body, { categories: categories !== "" ? categories : de.categories.noneReported });
+  }
   return (
-    <section className="banner banner--danger" aria-labelledby="pg-blocked-title">
-      <h2 className="banner__title" id="pg-blocked-title">
+    <section className="pg-outcome" aria-labelledby="pg-blocked-title">
+      <h2 className="vh" id="pg-blocked-title">
         {t.blocked.heading}
       </h2>
-      <p>
-        <strong>{output ? t.withheld.title : t.blocked.title}</strong>
-      </p>
-      {output ? (
-        <p>
-          {categories !== ""
-            ? fmt(t.withheld.body, { categories })
-            : t.withheld.bodyNoCategories}
-        </p>
-      ) : (
-        <p>{fmt(t.blocked.body, { categories: categories !== "" ? categories : de.categories.noneReported })}</p>
-      )}
-      <p>{output ? t.withheld.action : t.blocked.action}</p>
-      {categories !== "" && (
-        <>
-          <p className="label">{t.blocked.categoriesTitle}</p>
-          <CategoryChips counts={view.counts} />
-        </>
-      )}
-      <p className="muted">{t.blocked.noValues}</p>
-      {!output && <p className="muted">{t.blocked.draftKept}</p>}
-      {!output && <p className="muted">{t.blocked.notInHistory}</p>}
-      {!output && <p className="muted">{t.blocked.detectionLimit}</p>}
-      {view.requestId !== null && (
-        <p className="muted">{fmt(t.result.reference, { request_id: view.requestId })}</p>
-      )}
+      <InfoBar
+        severity="danger"
+        title={output ? t.withheld.title : t.blocked.title}
+        details={
+          <>
+            <p>{output ? t.withheld.action : t.blocked.action}</p>
+            <p>{t.blocked.noValues}</p>
+            {!output && <p>{t.blocked.draftKept}</p>}
+            {!output && <p>{t.blocked.notInHistory}</p>}
+            {view.requestId !== null && <p>{fmt(t.result.reference, { request_id: view.requestId })}</p>}
+          </>
+        }
+      >
+        {body}
+      </InfoBar>
     </section>
   );
 }
 
 function ErrorCard({ view }: { view: ErrorView }) {
   return (
-    <section className="banner banner--danger" role="alert" aria-labelledby="pg-error-title">
-      <h2 className="banner__title" id="pg-error-title">
-        {view.title}
-      </h2>
-      <p>{view.body}</p>
-      <p>{view.action}</p>
-      {view.extra !== null && <p>{view.extra}</p>}
-      <p className="muted">
-        {view.requestId !== null
-          ? fmt(de.errors.reference, { request_id: view.requestId })
-          : de.errors.noReference}
-      </p>
-      {view.requestId !== null && <p className="muted">{de.errors.referenceHint}</p>}
-    </section>
+    <InfoBar
+      as="section"
+      severity="danger"
+      role="alert"
+      labelledBy="pg-error-title"
+      title={view.title}
+      titleId="pg-error-title"
+      details={
+        <>
+          <p>{view.action}</p>
+          <p>
+            {view.requestId !== null
+              ? fmt(de.errors.reference, { request_id: view.requestId })
+              : de.errors.noReference}
+          </p>
+          {view.requestId !== null && <p>{de.errors.referenceHint}</p>}
+        </>
+      }
+    >
+      {view.extra !== null ? `${view.body} ${view.extra}` : view.body}
+    </InfoBar>
   );
 }
 
@@ -685,16 +684,13 @@ function SummaryCard({ summary }: { summary: PrivacySummary }) {
             {categoryEntries(stage.category_counts).length > 0 ? (
               <CategoryChips counts={stage.category_counts} />
             ) : (
-              <p className="muted">{t.summary.none}</p>
+              <p className="field__hint">{t.summary.none}</p>
             )}
           </div>
         ))}
-        <div className="group__row group__row--stack">
-          <p>{t.summary.outputNote}</p>
-          <p>{t.response.placeholdersHint}</p>
-          <PlaceholderExplanation />
-        </div>
       </div>
+      <p className="section-hint">{t.response.placeholdersHint}</p>
+      <PlaceholderExplanation />
     </section>
   );
 }

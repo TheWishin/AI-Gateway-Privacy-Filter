@@ -405,11 +405,9 @@ export const de = {
   /** Area "Ausprobieren". */
   playground: {
     title: "Ausprobieren",
-    intro:
-      "Prüfen Sie, was mit einem erfundenen Text geschieht. Die Vorschau sendet nichts. Erst mit «Senden» geht der geprüfte Text an das gewählte Modell.",
+    intro: "Die Vorschau prüft den Text lokal. Erst «Senden» übermittelt ihn an das gewählte Modell.",
     input: {
       label: "Ihre Nachricht",
-      hint: "Verwenden Sie nur erfundene Testdaten.",
       keyboardHint: "Eingabetaste: neue Zeile. Strg+Eingabe oder Cmd+Eingabe: senden.",
       empty: "Schreiben Sie zuerst eine Nachricht.",
       sizeCounter: "{used} von {max} Zeichen belegt, Verlauf und Entwurf zusammen",
@@ -448,7 +446,6 @@ export const de = {
     actions: {
       preview: "Vorschau anzeigen",
       previewLoading: "Vorschau wird erstellt",
-      previewHint: "Die Prüfung läuft im Gateway. Es wird nichts an das Modell gesendet.",
       send: "Senden",
       sendLoading: "Wird gesendet",
       stopWaiting: "Warten beenden",
@@ -457,22 +454,17 @@ export const de = {
     /** Preview "Das geht an den Anbieter" (local check without provider call). */
     preview: {
       title: "Das geht an den Anbieter",
-      lead: "Stand dieser Vorschau. Es wurde nichts gesendet.",
       ownTextTitle: "Ihr Text",
       ownTextHint: "aus dem Eingabefeld, ohne Markierung",
       sentTextTitle: "Das geht an den Anbieter",
       emptyTitle: "Noch keine Vorschau",
-      emptyBody:
-        "Geben Sie einen Text ein und wählen Sie «Vorschau anzeigen». Der Text wird geprüft, aber nicht an das Modell gesendet.",
+      emptyBody: "Wählen Sie «Vorschau anzeigen», um den Text so zu sehen, wie ihn der Anbieter bekäme.",
       loading: "Die lokale Prüfung läuft. Es wird nichts an das Modell gesendet.",
       slow: "Die Prüfung dauert länger als üblich. Sie können warten oder das Warten beenden.",
       stopped: "Sie warten nicht mehr auf die Vorschau. Es wurde nichts an das Modell gesendet.",
       done: "Vorschau erstellt. Es wurde nichts gesendet.",
       noHits:
         "Die lokale Prüfung hat keine Angaben erkannt, die ersetzt oder geschwärzt würden. Der Text ginge unverändert an den Anbieter.",
-      noHitsHint:
-        "Das heisst nicht, dass der Text keine Personendaten enthält. Die Erkennung ist nicht lückenlos. Prüfen Sie den Text selbst, bevor Sie senden.",
-      transformed: "Erkannte Angaben würden vor dem Versand ersetzt oder geschwärzt.",
       blocked:
         "Dieser Text würde nicht gesendet, weil die Richtlinie diese Art von Inhalt sperrt. Erkannt: {categories}.",
       blockedNoCategories:
@@ -480,13 +472,10 @@ export const de = {
       blockedAction:
         "Entfernen oder verallgemeinern Sie die betroffenen Angaben und starten Sie die Vorschau erneut.",
       blockedHint: "Ein Text, der gesperrt würde, wird nicht in veränderter Form angezeigt.",
-      legendTitle: "Legende",
       legendReplaced: "Ersetzt durch einen nummerierten Platzhalter: {count}",
       legendRedacted: "Geschwärzt mit [REDACTED]: {count}",
       categoriesTitle: "Erkannt nach Kategorie",
       recheck: "Beim Senden wird der Text erneut geprüft. Das Ergebnis kann von dieser Vorschau abweichen.",
-      detectionLimit:
-        "Die Erkennung ist nicht lückenlos. Prüfen Sie den Text unter «Das geht an den Anbieter» selbst, bevor Sie senden.",
       staleText: "Sie haben den Text seit der Vorschau geändert. Das frühere Ergebnis wird nicht mehr angezeigt.",
       staleModel: "Sie haben das Modell seit der Vorschau gewechselt. Das frühere Ergebnis wird nicht mehr angezeigt.",
       restart: "Vorschau neu starten",
@@ -534,11 +523,9 @@ export const de = {
       title: "Nicht gesendet: Die Richtlinie sperrt diese Art von Inhalt.",
       body: "Die lokale Prüfung hat erkannt: {categories}. Es wurde nichts an das Modell übermittelt.",
       action: "Entfernen Sie die betroffenen Angaben und senden Sie den Text erneut.",
-      categoriesTitle: "Erkannte gesperrte Kategorien",
       noValues: "Diese Meldung nennt nur Kategorien und Anzahl, nie die erkannten Angaben selbst.",
       draftKept: "Ihr Text bleibt im Eingabefeld.",
       notInHistory: "Die gesperrte Nachricht wird bei der nächsten Anfrage nicht mitgesendet.",
-      detectionLimit: "Die Erkennung ist nicht lückenlos. Prüfen Sie Ihren Text vor dem Senden selbst.",
       statusAnnouncement: "Anfrage gesperrt. Es wurde nichts an das Modell übermittelt.",
     },
     /** Answer withheld because the response check blocked it (stage output). */
@@ -588,8 +575,7 @@ export const de = {
       deviceOriginals:
         "Originaltexte können trotzdem auf Ihrem Gerät vorhanden sein, zum Beispiel in der Zwischenablage oder in Ursprungsdateien.",
       emptyTitle: "Noch keine Nachricht",
-      emptyBody:
-        "Wählen Sie ein Modell, schreiben Sie einen erfundenen Text und wählen Sie «Vorschau anzeigen» oder «Senden».",
+      emptyBody: "Nach «Senden» erscheinen hier Ihre Nachricht und die Antwort.",
       clear: "Verlauf leeren",
       clearTitle: "Verlauf leeren?",
       clearBody:
@@ -641,8 +627,7 @@ export const de = {
   /** Area "Richtlinie": action per category, custom terms, versions. */
   policy: {
     title: "Richtlinie",
-    intro:
-      "Die Richtlinie legt fest, was mit erkannten Angaben geschieht. Jede Änderung wird als neue Version gespeichert. Aktiv ist immer genau eine Version.",
+    intro: "Die Richtlinie legt fest, was mit erkannten Angaben geschieht. Jede Änderung wird eine neue Version.",
     demoNote: "Änderungen gelten ab der nächsten Anfrage. Eine zweite Freigabe gibt es im Demo nicht.",
     activeVersion: "Aktive Version: {version}",
     activeSince: "Aktiv seit {datetime}",
@@ -685,9 +670,8 @@ export const de = {
       "Diese Version lockert {count} Einstellungen. Im Betrieb müsste eine zweite Person sie freigeben. Im Demo können Sie sie selbst aktivieren.",
     terms: {
       title: "Eigene Begriffe",
-      intro:
-        "Wörter, die das Gateway als vertrauliche Geschäftsinformation erkennt, zum Beispiel interne Projektnamen. Was bei einem Treffer geschieht, legt die Aktion der Kategorie «Vertrauliche Geschäftsinformationen» fest.",
-      testDataHint: "Tragen Sie im Demo nur erfundene Begriffe ein.",
+      intro: "Wörter, die das Gateway als vertrauliche Geschäftsinformation erkennt, zum Beispiel interne Projektnamen.",
+      action: "Was bei einem Treffer geschieht, legt die Aktion der Kategorie «Vertrauliche Geschäftsinformationen» fest.",
       fieldLabel: "Neuer Begriff",
       fieldHint: "Ein Wort oder eine Wortgruppe mit {min} bis {max} Zeichen.",
       limitHint: "Höchstens {max} eigene Begriffe pro Version.",
@@ -759,8 +743,7 @@ export const de = {
   /** Area "Anbieter". */
   providers: {
     title: "Anbieter",
-    intro:
-      "Hier sehen Sie, an welche Anbieter das Gateway geprüfte Anfragen senden kann. Standard im Demo ist der Demo-Anbieter.",
+    intro: "An diese Anbieter kann das Gateway geprüfte Anfragen senden. Standard im Demo ist der Demo-Anbieter.",
     coverage: "Die Web- und Handy-Apps der Anbieter laufen nicht über Gateway AI.",
     realTitle: "Echte Anbieter",
     enabledLabel: "{provider} aktivieren",
@@ -846,8 +829,7 @@ export const de = {
   /** Area "API-Schlüssel" (gateway keys for applications). */
   keys: {
     title: "API-Schlüssel",
-    intro:
-      "Mit einem API-Schlüssel nutzen Anwendungen das Gateway über die API. Der Schlüssel wird nur einmal angezeigt, direkt nach dem Erstellen.",
+    intro: "Mit einem API-Schlüssel nutzen Anwendungen das Gateway über die API. Er wird nur einmal angezeigt.",
     noteLabel: "Hinweis zu API-Schlüsseln",
     storageNote:
       "Das Gateway speichert von jedem Schlüssel nur die Kurzkennung und einen Prüfwert. Den vollständigen Schlüssel kann danach niemand mehr anzeigen.",
@@ -923,7 +905,6 @@ export const de = {
   /** Area "Protokoll": metadata only, never content. */
   audit: {
     title: "Protokoll",
-    intro: "Jede Anfrage über das Gateway erzeugt einen Eintrag mit Entscheidung, Modellroute und Richtlinienversion.",
     metadataOnly:
       "Das Protokoll enthält nur Metadaten. Texte aus Anfragen und Antworten und erkannte Angaben werden nicht gespeichert. Sie erscheinen deshalb hier nicht.",
     timezone: "Zeiten in Ortszeit ({timezone})",

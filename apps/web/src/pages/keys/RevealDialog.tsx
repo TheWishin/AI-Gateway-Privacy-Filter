@@ -51,35 +51,36 @@ export function RevealDialog({
       }
     >
       <div className="stack">
-        <p className="banner banner--warning" id={`${ids}-once`}>
+        <p id={`${ids}-once`}>
           <strong>{r.lead}</strong> {r.body}
         </p>
-        <p>{r.lost}</p>
         <div className="field">
           <label htmlFor={`${ids}-secret`}>{r.keyLabel}</label>
-          <input
+          {/* Read-only, monospace and wrapping: the whole key stays visible. */}
+          <textarea
             id={`${ids}-secret`}
-            className="input--mono"
-            type="text"
+            className="input--mono input--wrap"
+            rows={2}
             readOnly
             autoComplete="off"
             spellCheck={false}
             value={created.secret}
             onFocus={(event) => event.currentTarget.select()}
           />
+          <p className="field__hint">
+            {r.prefixLabel}: <span className="mono">{created.prefix}</span>. {fmt(r.validUntil, { date: formatDate(created.expires_at) })}
+          </p>
         </div>
-        <p className="field__hint">
-          {r.prefixLabel}: <span className="mono">{created.prefix}</span>. {fmt(r.validUntil, { date: formatDate(created.expires_at) })}
-        </p>
-        <div className="actions">
+        <div className="cluster">
           <button type="button" className="btn" onClick={() => void copySecret()}>
             {r.copy}
           </button>
+          <p role="status" className="field__hint">
+            {copy === "done" && `${r.copied} ${r.clipboardHint}`}
+            {copy === "failed" && de.common.notice.copyFailed}
+          </p>
         </div>
-        <p role="status" className="field__hint">
-          {copy === "done" && `${r.copied} ${r.clipboardHint}`}
-          {copy === "failed" && de.common.notice.copyFailed}
-        </p>
+        <p className="field__hint">{r.lost}</p>
         <label className="choice">
           <input
             type="checkbox"

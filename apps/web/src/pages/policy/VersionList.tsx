@@ -42,7 +42,7 @@ export function VersionList({
                 ) : (
                   <button
                     type="button"
-                    className="btn btn--secondary"
+                    className="btn"
                     aria-label={fmt(v.activateLabel, { version: version.version })}
                     onClick={() => onActivate(version)}
                   >

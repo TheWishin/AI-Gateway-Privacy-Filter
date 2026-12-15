@@ -60,9 +60,9 @@ Szenarien: `person-und-email` und `iban-mit-person`, als eine Nachricht hinterei
 3. Die Seite neu laden (Cmd+R) und sagen: «Der Verlauf liegt nur im Arbeitsspeicher dieses Browser-Tabs. Nach dem Neuladen ist er weg.»
 
 **Erwartung:**
-1. «Entscheidung: Geschwärzt». Kategorienliste: «Finanzangaben 1», «Kontaktangaben 1», «Personennamen 2».
+1. Zeile «Entscheidung» mit «Geschwärzt». Zeile «Erkannt nach Kategorie»: «Finanzangaben 1», «Kontaktangaben 1», «Personennamen 2».
 2. Vorschau «Das geht an den Anbieter»: `Bitte schreibe an Frau [PERSON_1] ([EMAIL_1]). Bitte überweisen Sie das Honorar an Herr [PERSON_2], IBAN [REDACTED].`
-3. Legende: «Ersetzt durch einen nummerierten Platzhalter: 3» und «Geschwärzt mit [REDACTED]: 1».
+3. Unter dem Text: «Ersetzt durch einen nummerierten Platzhalter: 3» und «Geschwärzt mit [REDACTED]: 1».
 4. Nach «Senden»: Statuszeile «Antwort erhalten.» Die Antwort trägt die Beschriftung «Modell demo» mit Uhrzeit und lautet: `Demo-Anbieter (Simulation im Gateway, keine echte KI): Ich habe Ihre Nachricht erhalten. Darin standen nur diese Platzhalter: [PERSON_1], [EMAIL_1], [PERSON_2], [REDACTED]. Die Originalwerte habe ich nie gesehen.`
 5. Unter «Prüfung dieser Anfrage» steht bei «Ihre Anfrage» «Geschwärzt» und bei «Antwort des Modells» «Unverändert». Hinweis: «Die Antwort enthält Platzhalter. Die Originalwerte werden nicht wieder eingesetzt.» Unter «Platzhalter erklären» steht «Platzhalter wie [PERSON_1] werden in der Antwort nicht zurückübersetzt.»
 6. Nach dem Neuladen: weiterhin angemeldet, Seite «Ausprobieren», unter «Verlauf» «Noch keine Nachricht». Der Browsertest prüft an dieser Stelle, dass kein eingegebener Wert im Browser-Speicher liegt.
@@ -93,10 +93,10 @@ Szenarien: `ahv-nummer-sperre`, danach `person-und-ahv-gemischt`
 3. Text aus `person-und-ahv-gemischt` einfügen und «Senden» wählen. Ein einziger Treffer sperrt die ganze Anfrage.
 
 **Erwartung:**
-1. Statuszeile: «Anfrage gesperrt. Es wurde nichts an das Modell übermittelt.»
-2. Meldung «Gesperrte Anfrage» mit «Nicht gesendet: Die Richtlinie sperrt diese Art von Inhalt.» und «Die lokale Prüfung hat erkannt: Behördliche Identifikatoren: 1. Es wurde nichts an das Modell übermittelt.» Die Meldung nennt die Nummer nicht. Es gibt keine Schaltfläche zum Umgehen. Der Verlauf bleibt leer («Noch keine Nachricht»), der Text bleibt im Eingabefeld.
+1. Unter dem Eingabebereich erscheint die Fehlerleiste «Nicht gesendet: Die Richtlinie sperrt diese Art von Inhalt.» mit «Die lokale Prüfung hat erkannt: Behördliche Identifikatoren: 1. Es wurde nichts an das Modell übermittelt.» Screenreader sagen «Anfrage gesperrt. Es wurde nichts an das Modell übermittelt.» an.
+2. Die Meldung nennt die Nummer nicht. Es gibt keine Schaltfläche zum Umgehen. Der Verlauf bleibt leer («Noch keine Nachricht»), der Text bleibt im Eingabefeld.
 3. Vorschau: Entscheidung «Gesperrt» und «Dieser Text würde nicht gesendet, weil die Richtlinie diese Art von Inhalt sperrt. Erkannt: Behördliche Identifikatoren: 1.» Kein Text unter «Das geht an den Anbieter». «Senden» ist inaktiv.
-4. Gemischter Text: wieder «Gesperrte Anfrage» mit «Behördliche Identifikatoren: 1», keine Antwort.
+4. Gemischter Text: wieder «Nicht gesendet: Die Richtlinie sperrt diese Art von Inhalt.» mit «Behördliche Identifikatoren: 1», keine Antwort.
 
 ### Schritt 5: API-Schlüssel erstellen, mit curl nutzen, widerrufen (rund 2 Minuten)
 
@@ -105,7 +105,7 @@ Szenarien: `person-und-email`, `schluessel-sperre`
 **Was sagen:** «Anwendungen sprechen nicht mit der Oberfläche, sondern mit der API. Dafür erstellen wir einen Gateway-Schlüssel. Er wird genau einmal angezeigt.»
 
 **Was zeigen:**
-1. «API-Schlüssel» öffnen, «Schlüssel erstellen» wählen. Im Dialog «Schlüssel erstellt» den Schlüssel mit «Schlüssel kopieren» kopieren. Im Terminal `read -s GW_KEY && export GW_KEY` eingeben und den Schlüssel einfügen (die Eingabe bleibt unsichtbar).
+1. «API-Schlüssel» öffnen, oben rechts «Schlüssel erstellen» wählen. Im Dialog «Schlüssel erstellt» den Schlüssel mit «Schlüssel kopieren» kopieren. Im Terminal `read -s GW_KEY && export GW_KEY` eingeben und den Schlüssel einfügen (die Eingabe bleibt unsichtbar).
 2. Im Dialog «Ich habe den Schlüssel an einem sicheren Ort abgelegt.» anhaken und «Schliessen» wählen.
 3. Modelle abfragen: `curl -s "$GW_URL/v1/models" -H "Authorization: Bearer $GW_KEY"`
 4. Anfrage mit dem Text aus `person-und-email`:
@@ -139,7 +139,7 @@ Szenario: `person-und-email`
 
 **Was zeigen:**
 1. «Richtlinie» öffnen. Bei «Aktion für E-Mail-Adresse» von «Ersetzen» auf «Schwärzen» stellen. In der Spalte «Änderung» steht «Verschärft».
-2. «Als neue Version speichern» wählen, dann «Version aktivieren» und im Dialog «Version 2 aktivieren?» nochmals «Version aktivieren».
+2. Oben rechts «Als neue Version speichern» wählen, dann in der Meldung «Version aktivieren» und im Dialog «Version 2 aktivieren?» nochmals «Version aktivieren».
 3. «Ausprobieren» öffnen, Text aus `person-und-email` einfügen, «Vorschau anzeigen».
 4. Zum Schluss «Richtlinie» öffnen und unter «Versionen» bei «Version 1» «Erneut aktivieren» wählen, im Dialog «Version aktivieren».
 
@@ -163,7 +163,7 @@ Szenario: `person-und-email`
 
 ### Schritt 9: Abmelden (rund 0,5 Minuten)
 
-**Was zeigen:** Oben rechts «Abmelden» wählen.
+**Was zeigen:** Unten in der Seitenleiste «Abmelden» wählen.
 
 **Erwartung:** Seite «Anmelden bei Gateway AI» mit «Sie sind abgemeldet. Der Verlauf ist gelöscht.» Auch mit «Zurück» im Browser erscheint kein früherer Text. Der Browsertest prüft hier zusätzlich localStorage, sessionStorage, IndexedDB, Cache Storage und Cookies: kein eingegebener Wert, kein Passwort, kein Gateway-Schlüssel.
 
@@ -216,7 +216,7 @@ Sagen Sie diese Punkte vor Schritt 1 und noch einmal am Schluss (`docs/backlog/r
 | Antwort kommt nicht | Echter Anbieter gewählt, aber nicht erreichbar | Im Feld «Modell» «Demo-Anbieter» wählen. |
 | Eine Entscheidung weicht vom Drehbuch ab | Richtlinie aus Schritt 7 nicht zurückgesetzt | «Richtlinie» öffnen, Version 1 wieder aktivieren. |
 | Ein Name wird nicht erkannt | Heuristik greift nur nach Anrede oder bei eingebauten Vornamen | Gehört zu den Grenzen. Offen sagen und den Text mit Anrede zeigen. |
-| Sperrmeldung nennt mehr Kategorien als erwartet | Der Verlauf aus früheren Schritten wird bei «Senden» mitgeprüft | «Verlauf leeren» wählen und bestätigen oder die Seite neu laden, dann wiederholen. |
+| Sperrmeldung nennt mehr Kategorien als erwartet | Der Verlauf aus früheren Schritten wird bei «Senden» mitgeprüft | Oben rechts «Verlauf leeren» wählen und im Dialog bestätigen oder die Seite neu laden, dann wiederholen. |
 | curl liefert 401 | Schlüssel falsch kopiert oder widerrufen | Neuen Schlüssel erstellen, `GW_KEY` neu setzen. |
 | curl liefert 403 bei einem erlaubten Text | Richtlinie sperrt die Art von Angabe | Aktive Version und Aktion unter «Richtlinie» prüfen. |
 | Gar nichts läuft mehr | Gesamtausfall | Die erwarteten Ergebnisse aus diesem Drehbuch und den Szenarienkatalog zeigen und sagen, dass die Demo heute nicht live läuft. Nichts erfinden. |

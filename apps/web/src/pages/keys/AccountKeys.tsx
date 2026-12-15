@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../../api/client";
 import type { ApiKey, ApiKeyCreated, ServiceAccount } from "../../api/types";
+import { ToolbarActions } from "../../components/Toolbar";
 import { de } from "../../texts/de";
 import { fmt } from "../../texts/format";
 import { describeError } from "../shared/errors";
@@ -30,15 +31,20 @@ export function parseExpiry(raw: string): number | null {
   return days >= EXPIRY_MIN && days <= EXPIRY_MAX ? days : null;
 }
 
-/** One service account: create form and key table (metadata only). */
+/**
+ * One service account: validity setting, key table (metadata only) and the create action.
+ * With `toolbarAction` the create button sits in the window toolbar (one account only).
+ */
 export function AccountKeys({
   account,
   keys,
+  toolbarAction,
   onCreated,
   onRevoke,
 }: {
   account: ServiceAccount;
   keys: ApiKey[];
+  toolbarAction: boolean;
   onCreated: (created: ApiKeyCreated) => void;
   onRevoke: (key: ApiKey) => void;
 }) {
@@ -78,40 +84,48 @@ export function AccountKeys({
     }
   }
 
-  return (
-    <section className="card stack" aria-labelledby={`${ids}-title`}>
-      <h2 id={`${ids}-title`}>{fmt(de.keys.serviceAccount, { name: account.name })}</h2>
-      <p className="field__hint">{de.keys.serviceAccountHint}</p>
+  const createButton = (
+    <button type="submit" form={`${ids}-form`} className="btn btn--primary" aria-busy={busy}>
+      {busy ? c.loading : c.button}
+    </button>
+  );
 
-      <form onSubmit={(event) => void create(event)} noValidate>
-        <div className="field">
-          <label htmlFor={`${ids}-days`}>{c.expiresLabel}</label>
-          <p className="field__hint" id={`${ids}-days-hint`}>
-            {fmt(c.expiresHint, { min: EXPIRY_MIN, max: EXPIRY_MAX })}
-          </p>
-          <input
-            id={`${ids}-days`}
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            className="keys__days"
-            value={days}
-            aria-invalid={error !== null}
-            aria-describedby={`${ids}-days-hint${error !== null ? ` ${ids}-days-error` : ""}`}
-            onChange={(event) => setDays(event.target.value)}
-          />
-          {error !== null && (
+  return (
+    <section className="section" aria-labelledby={`${ids}-title`}>
+      <h2 id={`${ids}-title`}>{fmt(de.keys.serviceAccount, { name: account.name })}</h2>
+
+      <form id={`${ids}-form`} className="group" onSubmit={(event) => void create(event)} noValidate>
+        <div className="group__row">
+          <div className="group__label">
+            <label htmlFor={`${ids}-days`}>{c.expiresLabel}</label>
+            <p className="field__hint" id={`${ids}-days-hint`}>
+              {fmt(c.expiresHint, { min: EXPIRY_MIN, max: EXPIRY_MAX })}
+            </p>
+          </div>
+          <div className="group__control">
+            <input
+              id={`${ids}-days`}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              className="keys__days"
+              value={days}
+              aria-invalid={error !== null}
+              aria-describedby={`${ids}-days-hint${error !== null ? ` ${ids}-days-error` : ""}`}
+              onChange={(event) => setDays(event.target.value)}
+            />
+            {!toolbarAction && createButton}
+          </div>
+        </div>
+        {error !== null && (
+          <div className="group__row">
             <p className="field__error" id={`${ids}-days-error`} role="alert">
               {error}
             </p>
-          )}
-        </div>
-        <div className="actions">
-          <button type="submit" className="btn btn--primary" aria-busy={busy}>
-            {busy ? c.loading : c.button}
-          </button>
-        </div>
+          </div>
+        )}
       </form>
+      {toolbarAction && <ToolbarActions>{createButton}</ToolbarActions>}
 
       {keys.length === 0 ? (
         <p className="muted">{de.keys.emptyBody}</p>

@@ -13,7 +13,10 @@ const NAV_PATHS: Record<RouteId, string> = {
   audit: "M5.75 4h7.5M5.75 8h7.5M5.75 12h7.5M2.75 4h.01M2.75 8h.01M2.75 12h.01",
 };
 
-export function NavIcon({ id }: { id: RouteId }) {
+/** Door with an arrow: sign out. */
+const SIGN_OUT_PATH = "M6.25 2.75h-3.5v10.5h3.5M10.25 5l3 3-3 3M13 8H6.25";
+
+function OutlineIcon({ d }: { d: string }) {
   return (
     <svg
       className="icon"
@@ -28,9 +31,17 @@ export function NavIcon({ id }: { id: RouteId }) {
       aria-hidden="true"
       focusable="false"
     >
-      <path d={NAV_PATHS[id]} />
+      <path d={d} />
     </svg>
   );
+}
+
+export function NavIcon({ id }: { id: RouteId }) {
+  return <OutlineIcon d={NAV_PATHS[id]} />;
+}
+
+export function SignOutIcon() {
+  return <OutlineIcon d={SIGN_OUT_PATH} />;
 }
 
 /** Square app mark: an arch (gateway) on the brand colour. Colours come from base.css. */

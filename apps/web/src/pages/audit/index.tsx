@@ -2,6 +2,7 @@ import "./audit.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { AuditEvent, AuditEventList } from "../../api/types";
+import { ToolbarActions } from "../../components/Toolbar";
 import { navigate } from "../../router";
 import { de } from "../../texts/de";
 import { fmt } from "../../texts/format";
@@ -100,25 +101,25 @@ export default function AuditPage() {
   const events = page?.events ?? [];
   return (
     <div className="page audit">
-      <p className="page-intro page-intro--tight">{de.audit.intro}</p>
-      <p className="section-hint section-hint--intro">{de.audit.metadataOnly}</p>
+      <p className="page-intro">{de.audit.metadataOnly}</p>
 
-      <div className="field audit__filter">
-        <label htmlFor="audit-decision">{de.audit.filter.decision}</label>
-        <select
-          id="audit-decision"
-          className="select"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value as Filter)}
-        >
-          <option value="">{de.audit.filter.allDecisions}</option>
-          {DECISIONS.map((key) => (
-            <option key={key} value={key}>
-              {decisionStatus(key)}
-            </option>
-          ))}
-        </select>
-      </div>
+      <ToolbarActions>
+        <div className="toolbar-field">
+          <label htmlFor="audit-decision">{de.audit.filter.decision}</label>
+          <select
+            id="audit-decision"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value as Filter)}
+          >
+            <option value="">{de.audit.filter.allDecisions}</option>
+            {DECISIONS.map((key) => (
+              <option key={key} value={key}>
+                {decisionStatus(key)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </ToolbarActions>
 
       {loading && <LoadingState text={de.audit.loading} />}
       {!loading && error !== null && page === null && (
@@ -137,7 +138,7 @@ export default function AuditPage() {
       )}
       {!loading && page !== null && events.length === 0 && filter !== "" && (
         <EmptyState title={de.states.emptyFilter.title} body={de.audit.emptyFilter}>
-          <button type="button" className="btn btn--secondary" onClick={() => setFilter("")}>
+          <button type="button" className="btn" onClick={() => setFilter("")}>
             {de.common.button.resetFilters}
           </button>
         </EmptyState>
@@ -151,7 +152,7 @@ export default function AuditPage() {
             <div className="actions">
               <button
                 type="button"
-                className="btn btn--secondary"
+                className="btn"
                 aria-busy={more}
                 onClick={() => void loadMore()}
               >

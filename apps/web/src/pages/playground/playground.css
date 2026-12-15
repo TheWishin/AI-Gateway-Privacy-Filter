@@ -18,12 +18,18 @@
   font-size: var(--gw-text-small);
 }
 
+/* Same width as the messages above it. */
 .pg-summary {
+  max-width: 80ch;
   margin-top: var(--gw-space-4);
 }
 
-.pg-summary .group__row--stack > * + * {
-  margin-top: var(--gw-space-2);
+.pg-summary .group {
+  margin-bottom: var(--gw-space-2);
+}
+
+.pg-summary .section-hint {
+  margin: 0 0 var(--gw-space-1);
 }
 
 .pg-summary__row {
@@ -39,13 +45,30 @@
   color: var(--gw-color-text-secondary);
 }
 
+/* Placeholder counts in one secondary line, two items side by side. */
 .pg-legend {
-  margin: 0;
-  padding-inline-start: var(--gw-space-5);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--gw-space-4);
   color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
 }
 
-.pg-legend li {
+/* Message field: full width below its label, actions bottom right. */
+.pg-compose textarea {
+  min-height: 7rem;
+}
+
+.pg-compose .actions {
+  margin-top: var(--gw-space-2);
+}
+
+/* Blocked or withheld request: the info bar spans the page width. */
+.pg-outcome {
+  margin: 0 0 var(--gw-space-6);
+}
+
+.pg-outcome .banner {
   margin: 0;
 }
 

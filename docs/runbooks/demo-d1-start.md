@@ -135,6 +135,6 @@ Erwartet ist «21 passed». Meldet der Lauf «9 skipped», fehlt im Stand der Re
 
 1. Gateway läuft, Anmeldung klappt.
 2. Der Text aus `person-und-email` zeigt in der Vorschau `[PERSON_1]` und `[EMAIL_1]`.
-3. Der Text aus `ahv-nummer-sperre` wird gesperrt («Gesperrte Anfrage»).
+3. Der Text aus `ahv-nummer-sperre` wird gesperrt («Nicht gesendet: Die Richtlinie sperrt diese Art von Inhalt.»).
 4. Bildschirm zeigt kein Passwort und keine Schlüssel.
 5. Ansage: Die Erkennung ist nicht lückenlos. Die Apps der Hersteller laufen am Gateway vorbei (siehe `docs/konzeption/desktop-apps-durchsetzung.md`).

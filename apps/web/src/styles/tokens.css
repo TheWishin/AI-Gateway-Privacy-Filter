@@ -104,7 +104,6 @@
 
   --gw-pad-control: 11px;
   --gw-pad-row: 12px;
-  --gw-pad-group: 16px;
 
   /* Fluent focus: 2px outer ring plus 1px inner ring in the inverse colour */
   --gw-focus-width: 2px;
@@ -139,7 +138,6 @@
 
   --gw-pad-control: 10px;
   --gw-pad-row: 10px;
-  --gw-pad-group: 12px;
 
   /* macOS focus: 3px accent ring around the control */
   --gw-focus-width: 3px;
@@ -228,6 +226,8 @@
 
 /* ---------------------------------------------------------------------------
  * 4. Colours: macOS light
+ *    Info bars and the demo bar have no tinted fill on macOS (neutral group box,
+ *    the coloured symbol carries the status), so the fill tokens are not set here.
  * ------------------------------------------------------------------------- */
 
 [data-look="mac"],
@@ -282,18 +282,10 @@
   --gw-color-danger-fill: #D70015;
   --gw-color-on-danger-fill: #FFFFFF;
 
-  --gw-color-info-fill: #EEF4FB;
-  --gw-color-info-border: #C3D8EF;
-  --gw-color-success-fill: #EAF6EC;
-  --gw-color-success-border: #BFE0C6;
-  --gw-color-warning-fill: #FFF4E6;
-  --gw-color-warning-border: #F2D3A9;
-  --gw-color-danger-surface: #FDEDED;
-  --gw-color-danger-border: #F2C1C1;
 
   --gw-color-focus: #0066CC;
   --gw-color-focus-inner: transparent;
-  --gw-color-backdrop: rgba(0, 0, 0, 0.25);
+  --gw-color-backdrop: rgba(0, 0, 0, 0.08);
 
   --gw-color-brand: #1F4633;
   --gw-color-on-brand: #FFFFFF;
@@ -414,7 +406,7 @@
     --gw-color-field-border: #8E8E93;
     --gw-color-field-border-bottom: #8E8E93;
 
-    --gw-color-row-hover: #333333;
+    --gw-color-row-hover: #2A2A2A;
     --gw-color-nav-hover: #2E2E2E;
     --gw-color-nav-selected: #0071E3;
     --gw-color-on-nav-selected: #FFFFFF;
@@ -432,18 +424,10 @@
     --gw-color-danger-fill: #D70015;
     --gw-color-on-danger-fill: #FFFFFF;
 
-    --gw-color-info-fill: #1C2A3A;
-    --gw-color-info-border: #2F4A66;
-    --gw-color-success-fill: #1E3324;
-    --gw-color-success-border: #2E5236;
-    --gw-color-warning-fill: #3A2C17;
-    --gw-color-warning-border: #5C4422;
-    --gw-color-danger-surface: #3D2222;
-    --gw-color-danger-border: #5E3333;
 
     --gw-color-focus: #0A84FF;
     --gw-color-focus-inner: transparent;
-    --gw-color-backdrop: rgba(0, 0, 0, 0.45);
+    --gw-color-backdrop: rgba(0, 0, 0, 0.24);
 
     --gw-color-brand: #1F4633;
     --gw-color-on-brand: #FFFFFF;
@@ -565,7 +549,7 @@
   --gw-color-field-border: #8E8E93;
   --gw-color-field-border-bottom: #8E8E93;
 
-  --gw-color-row-hover: #333333;
+  --gw-color-row-hover: #2A2A2A;
   --gw-color-nav-hover: #2E2E2E;
   --gw-color-nav-selected: #0071E3;
   --gw-color-on-nav-selected: #FFFFFF;
@@ -583,18 +567,10 @@
   --gw-color-danger-fill: #D70015;
   --gw-color-on-danger-fill: #FFFFFF;
 
-  --gw-color-info-fill: #1C2A3A;
-  --gw-color-info-border: #2F4A66;
-  --gw-color-success-fill: #1E3324;
-  --gw-color-success-border: #2E5236;
-  --gw-color-warning-fill: #3A2C17;
-  --gw-color-warning-border: #5C4422;
-  --gw-color-danger-surface: #3D2222;
-  --gw-color-danger-border: #5E3333;
 
   --gw-color-focus: #0A84FF;
   --gw-color-focus-inner: transparent;
-  --gw-color-backdrop: rgba(0, 0, 0, 0.45);
+  --gw-color-backdrop: rgba(0, 0, 0, 0.24);
 
   --gw-color-brand: #1F4633;
   --gw-color-on-brand: #FFFFFF;
