@@ -237,7 +237,7 @@ Die Platzhalter bleiben in der Antwort stehen; eine Rückersetzung gibt es im MV
 | AV-4 | Änderungsvorschlag | Denkblöcke verwerfen statt blockieren (6.2) |
 | A-1 | Annahme | Direkter HTTP-Aufruf ohne Anbieter-SDK (Abschnitt 2) |
 | A-2 | Annahme | `accept` und neutraler `user-agent` werden gesendet; vom Anbieter nicht verlangt |
-| A-3 | Annahme | Das Gateway setzt bei fehlendem `max_tokens` einen serverseitigen Standardwert innerhalb 1 bis 2048, bevor der Adapter aufgerufen wird. Der Wert ist im API-Vertrag festzulegen (GAP-B06). |
+| A-3 | Annahme | Das Gateway setzt bei fehlendem `max_tokens` einen serverseitigen Standardwert innerhalb 1 bis 2048, bevor der Adapter aufgerufen wird. Der Wert ist im API-Vertrag festzulegen (GAP-B06). D1: 2048, die Obergrenze, weil die Denkphase mitzählt (4.1). |
 | A-4 | Annahme | `metadata.user_id` wird nicht gesendet (Abschnitt 5) |
 | A-5 | Annahme | Eine Ablehnung des Modells ist eine gültige Antwort mit `finish_reason: content_filter`, kein `POLICY_BLOCKED` und kein Anbieterfehler |
 | A-6 | Annahme | Das Antwortfeld `model` entspricht bei festen Modell-IDs der gesendeten ID. Nicht ausdrücklich dokumentiert (UNVERIFIZIERT); im Verbindungstest der Route zu prüfen. |

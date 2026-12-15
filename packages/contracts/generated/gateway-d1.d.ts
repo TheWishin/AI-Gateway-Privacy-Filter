@@ -531,7 +531,7 @@ export interface components {
         ChatCompletionRequest: {
             model: components["schemas"]["ModelAlias"];
             messages: components["schemas"]["ChatMessage"][];
-            /** @description Upper bound of generated tokens. If omitted, the server applies the route default. */
+            /** @description Upper bound of generated tokens, including the reasoning tokens of models with a reasoning phase. If omitted, the server applies the route default (D1: 2048 for all routes). */
             max_tokens?: number;
             /**
              * @description Streaming is not supported. Only `false` is accepted.
