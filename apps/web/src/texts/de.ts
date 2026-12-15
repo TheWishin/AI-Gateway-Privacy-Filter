@@ -420,6 +420,10 @@ export const de = {
       externalProvider:
         "Anbieter: {provider}. Der geprüfte Text wird an diesen Anbieter übermittelt. Nur mit synthetischen Daten verwenden.",
       loading: "Die Modelle werden geladen.",
+      loadFailed: "Die Modelle konnten nicht geladen werden. Es wurde nichts verändert.",
+      routeExternal:
+        "Externe Route. Der geprüfte Text wird an einen externen Anbieter übermittelt. Nur mit synthetischen Daten verwenden.",
+      routeLocal: "Lokale Route. Der geprüfte Text bleibt auf dem Inferenzserver des Gateways.",
       noneTitle: "Kein Modell verfügbar",
       noneBody:
         "Ohne Modell können Sie keine Nachricht senden. Prüfen Sie im Bereich «Anbieter», ob der Demo-Anbieter aktiv ist.",
@@ -541,6 +545,15 @@ export const de = {
       reference: "Referenz: {request_id}",
       transformed: "Vor dem Versand ersetzt oder geschwärzt: {categories}.",
       transformedNone: "Vor dem Versand wurde nichts ersetzt oder geschwärzt. Die Erkennung ist nicht lückenlos.",
+    },
+    /** Privacy summary of a completed request (input and output check). */
+    summary: {
+      title: "Prüfung dieser Anfrage",
+      input: "Ihre Anfrage",
+      output: "Antwort des Modells",
+      none: "Keine Angaben erkannt",
+      outputNote:
+        "Auch die Antwort wird geprüft. Angaben, die die Richtlinie betreffen, werden ersetzt oder geschwärzt, bevor Sie sie sehen.",
     },
     response: {
       title: "Antwort",
