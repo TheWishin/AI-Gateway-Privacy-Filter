@@ -2194,7 +2194,8 @@ components:
           items:
             $ref: '#/components/schemas/ChatMessage'
         max_tokens:
-          description: Upper bound of generated tokens. If omitted, the server applies the route default.
+          description: 'Upper bound of generated tokens, including the reasoning tokens of models with a reasoning
+            phase. If omitted, the server applies the route default (D1: 2048 for all routes).'
           type: integer
           minimum: 1
           maximum: 2048
