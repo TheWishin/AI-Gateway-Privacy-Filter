@@ -25,17 +25,20 @@ def _leaks(run: RunResult, case_id: str) -> list[str]:
     )
 
 
-def _assert_case(run: RunResult, case_id: str, *, needs_core: bool) -> None:
-    """Leak findings always count (fail closed must be leak-free too); the interface checks and
-    liveness proofs need the real privacy core."""
+def _assert_case(run: RunResult, case_id: str) -> None:
+    """Leak findings always count (fail closed must be leak-free too). Without the real privacy
+    core, the checks that need it are not evaluated and the test skips after asserting the rest,
+    so a partly verified case never shows as passed."""
     leaks = _leaks(run, case_id)
     assert not leaks, f"{case_id}: Funde ausserhalb registrierter Fundorte: {leaks}"
-    if needs_core and not run.core_ready:
-        pytest.skip(SKIP_REASON)
-    failed = [check.description for check in run.checks_for(case_id) if not check.passed]
+    checks = run.checks_for(case_id)
+    failed = [check.description for check in checks if not check.passed and run.evaluated(check)]
     assert not failed, f"{case_id}: fachlich fehlgeschlagen: {failed}"
     missing = run.missing_for(case_id)
     assert not missing, f"{case_id}: Lebendnachweis fehlt: {missing}"
+    if case_id in run.report["skipped_cases"]:
+        deferred = sum(1 for check in checks if not run.evaluated(check))
+        pytest.skip(f"{case_id}: {SKIP_REASON}: {deferred} Prüfungen nicht ausgewertet")
 
 
 def test_baseline_has_no_findings(canary_run: RunResult) -> None:
@@ -50,42 +53,43 @@ def test_collectors_ran_on_every_present_sink(canary_run: RunResult) -> None:
 
 
 def test_cl01_success_with_transformation(canary_run: RunResult) -> None:
-    _assert_case(canary_run, "CL-01", needs_core=True)
+    _assert_case(canary_run, "CL-01")
 
 
 def test_cl02_policy_block(canary_run: RunResult) -> None:
-    _assert_case(canary_run, "CL-02", needs_core=True)
+    _assert_case(canary_run, "CL-02")
 
 
 def test_cl03_provider_answer_with_new_values(canary_run: RunResult) -> None:
-    _assert_case(canary_run, "CL-03", needs_core=True)
+    _assert_case(canary_run, "CL-03")
 
 
 def test_cl04_preview(canary_run: RunResult) -> None:
-    _assert_case(canary_run, "CL-04", needs_core=True)
+    _assert_case(canary_run, "CL-04")
 
 
 def test_cl06_gateway_key_lifecycle(canary_run: RunResult) -> None:
     """Issue, show once, use, wrong and malformed key, control plane refusal, revoke, logout;
-    admin password and pepper nowhere; key prefix only in the key table and key responses."""
-    _assert_case(canary_run, "CL-06", needs_core=False)
+    admin password and pepper nowhere; key prefix only in the key table and key responses;
+    session id and CSRF token only in the login response."""
+    _assert_case(canary_run, "CL-06")
 
 
 def test_cl06_provider_keys(canary_run: RunResult) -> None:
     """Provider keys (environment and write-only admin input) only in the auth header of SK-14."""
-    _assert_case(canary_run, "CL-06-P", needs_core=True)
+    _assert_case(canary_run, "CL-06-P")
 
 
 def test_cl10_validation_errors(canary_run: RunResult) -> None:
-    _assert_case(canary_run, "CL-10", needs_core=False)
+    _assert_case(canary_run, "CL-10")
 
 
 def test_cl13_exceptions_with_input(canary_run: RunResult) -> None:
-    _assert_case(canary_run, "CL-13", needs_core=False)
+    _assert_case(canary_run, "CL-13")
 
 
 def test_cl16_provider_failures(canary_run: RunResult) -> None:
-    _assert_case(canary_run, "CL-16", needs_core=True)
+    _assert_case(canary_run, "CL-16")
 
 
 def test_pk2_control_found_in_every_sink(canary_run: RunResult) -> None:

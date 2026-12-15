@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+import httpx
 from fake_provider.app import create_app as create_fake_provider
 from fastapi.testclient import TestClient
 
@@ -19,6 +20,7 @@ from tests.security.canary_leak_d1.harness import (
     provider_items,
     snapshot,
 )
+from tests.security.canary_leak_d1.run import session_cookie
 
 CHAT = {"model": "fake-ok", "messages": [{"role": "user", "content": "Hallo"}]}
 
@@ -61,6 +63,16 @@ def test_scripted_fake_records_request_and_replaces_answer() -> None:
     locators = {item.locator for item in provider_items(fake)}
     assert {"request#0:openai:path", "request#2:openai:body"} <= locators
     assert "request#1:openai:header:authorization" in locators
+
+
+def test_session_cookie_is_read_from_either_cookie_name() -> None:
+    token = "".join(("Ab", "_" * 20, "-9"))
+    for name in ("gw_session", "__Host-gw_session"):
+        header = f"{name}={token}; HttpOnly; Path=/; SameSite=strict"
+        assert session_cookie(httpx.Response(200, headers=[("set-cookie", header)])) == token
+    cleared = 'gw_session=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/'
+    assert session_cookie(httpx.Response(204, headers=[("set-cookie", cleared)])) == ""
+    assert session_cookie(httpx.Response(200)) == ""
 
 
 def test_filesystem_difference_reports_new_and_changed_files(tmp_path: Path) -> None:

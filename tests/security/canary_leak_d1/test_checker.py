@@ -141,9 +141,55 @@ def test_hash_only_targets_match_hashes_but_not_text() -> None:
 
 
 def test_patterns_respect_minimum_lengths() -> None:
+    """Rule 5 of 4.1; the only shorter pattern is the digit nonce, matched as a whole run."""
     for pattern in patterns_for(_canary(ahv_value(DIGITS), DIGITS, digits=True)):
+        if pattern.view == "digit-run":
+            assert (pattern.form, pattern.data) == ("F7", DIGITS.encode())
+            continue
         minimum = 12 if pattern.form == "F5" else 10
         assert len(pattern.data) >= minimum
+
+
+def test_pk1_digit_view_finds_normalised_and_stripped_forms() -> None:
+    """F7 hardening: case-folded digit view, digit tails without the fixed prefix, normalised
+    phone forms and the digit nonce as a whole digit run."""
+    register = Register(source=_Seeded(5))
+    iban, ahv, phone = register.iban("PK-1"), register.ahv("S", "PK-1"), register.phone("PK-1")
+    checker = Checker(register.canaries)
+
+    def found(text: str) -> set[str]:
+        items = [SinkItem("probe", text.encode())]
+        return {finding.canary_id for finding in checker.scan("SK-01", items, "P-TXT")}
+
+    compact_iban = iban.value.replace(" ", "")
+    samples = {
+        iban.canary_id: [
+            f"x {compact_iban.lower()} y",  # lowercase, no separators
+            f"bban={compact_iban[4:]}",  # without country code and check digits
+            f"konto {compact_iban[-12:]}",  # account number with its leading zeros
+            f"konto={iban.nonce};",  # account number without its leading zeros
+        ],
+        ahv.canary_id: [f"ahv {ahv.value[4:]} ende", f"ahv={ahv.value[4:].replace('.', '')}"],
+        phone.canary_id: [
+            "x 41790000000 y",
+            "x 0041 79 000 00 00 y",
+            "tel 079 000 00 00",
+            "tel 079-000-00-00",
+            "+41790000000",
+        ],
+    }
+    for canary_id, texts in samples.items():
+        for index, text in enumerate(texts):
+            assert canary_id in found(text), f"{canary_id}: Probe {index} nicht gefunden"
+
+
+def test_digit_nonce_inside_a_longer_digit_run_is_not_reported() -> None:
+    """No short-fragment false alarms: the bare nonce counts only as a whole digit run (L-05)."""
+    register = Register(source=_Seeded(5))
+    iban = register.iban("PK-1")
+    checker = Checker(register.canaries)
+    for text in (f"id 7{iban.nonce}3", f"t={iban.nonce}7", f"x9{iban.nonce}"):
+        assert checker.scan("SK-01", [SinkItem("probe", text.encode())], "P-TXT") == []
 
 
 # --- Automaton ------------------------------------------------------------------------------------

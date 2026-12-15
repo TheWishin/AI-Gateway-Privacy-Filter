@@ -16,8 +16,9 @@ import sqlite3
 import sys
 import time
 from collections.abc import Callable, Iterable, Mapping
-from contextlib import ExitStack
+from contextlib import ExitStack, chdir
 from dataclasses import dataclass, field
+from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any, Final
 
@@ -27,6 +28,7 @@ from fake_provider.app import CANARY as FAKE_PROVIDER_MARKER
 from gateway.adapters.persistence.sqlite._audit import SqliteAuditStore
 from gateway.adapters.providers.demo import DEMO_SYNTHETIC_IBAN
 from gateway.adapters.providers.openai import OpenAIAdapter
+from gateway.api.deps import LOCAL_SESSION_COOKIE, SECURE_SESSION_COOKIE
 from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID
 from gateway.platform.config import load_settings
 from gw_privacy import pipeline, rules
@@ -34,7 +36,7 @@ from gw_privacy import policy as policy_engine
 from gw_privacy.heuristics import HeuristicDetector
 from gw_privacy.policy.defaults import default_policy_document
 
-from tests.security.canary_leak_d1.canaries import TEXT_ALPHABET, Place, Register
+from tests.security.canary_leak_d1.canaries import TEXT_ALPHABET, Place, Register, digit_tail
 from tests.security.canary_leak_d1.checker import (
     CHECKER_VERSION,
     Checker,
@@ -54,6 +56,7 @@ from tests.security.canary_leak_d1.harness import (
     logical_dump,
     physical_files,
     provider_items,
+    redirected_home,
     redirected_tempdir,
     snapshot,
 )
@@ -109,10 +112,20 @@ OPENAI_CONFIG: Final = {
 ANY: Final = r".*"
 CHAT_BODY: Final = r"response:chat#\d+:body"
 OPENAI_BODY: Final = r"request#\d+:openai:body"
-DATA_ALLOWLIST: Final = frozenset(
-    {"canary-control.txt"} | {f"gateway.sqlite3{s}" for s in DB_SUFFIXES}
-)
-TMP_ALLOWLIST: Final = frozenset({"canary-control.bin"})
+#: SK-09 roots of the run (the process working directory and HOME are redirected into the run
+#: directory too) with the expected files: database files and one control file each.
+FS_ROOTS: Final = ("data", "tmp", "cwd", "home")
+CONTROL_FILES: Final = {
+    "data": "canary-control.txt",
+    "tmp": "canary-control.bin",
+    "cwd": "canary-control.txt",
+    "home": "canary-control.txt",
+}
+DB_FILES: Final = frozenset(f"gateway.sqlite3{suffix}" for suffix in DB_SUFFIXES)
+ALLOWLISTS: Final = {
+    root: frozenset({name}) | (DB_FILES if root == "data" else frozenset())
+    for root, name in CONTROL_FILES.items()
+}
 
 
 def core_ready() -> bool:
@@ -170,6 +183,14 @@ class Check:
     case_id: str
     description: str
     passed: bool
+    #: Evaluated only with the real privacy core (a stub stops the request before the stage).
+    needs_core: bool = False
+
+
+def is_evaluated(check: Check, *, ready: bool) -> bool:
+    """Without the real core, the checks of the core cases and checks marked ``needs_core``
+    are recorded but not evaluated; their tests skip instead of passing."""
+    return ready or not (check.needs_core or check.case_id in CORE_CASES)
 
 
 @dataclass
@@ -189,6 +210,9 @@ class RunResult:
 
     def checks_for(self, case_id: str) -> list[Check]:
         return [check for check in self.checks if check.case_id == case_id]
+
+    def evaluated(self, check: Check) -> bool:
+        return is_evaluated(check, ready=self.core_ready)
 
     def disallowed_for(self, case_id: str) -> list[Finding]:
         return [finding for finding in self.disallowed if finding.case_id == case_id]
@@ -219,8 +243,10 @@ class _Run:
         assert self.stack is not None
         return self.stack
 
-    def check(self, case_id: str, description: str, passed: bool) -> None:
-        self.checks.append(Check(case_id, description, bool(passed)))
+    def check(
+        self, case_id: str, description: str, passed: bool, *, needs_core: bool = False
+    ) -> None:
+        self.checks.append(Check(case_id, description, bool(passed), needs_core))
 
     def expect(
         self, case_id: str, what: str, response: httpx.Response, status: int, code: str = ""
@@ -295,6 +321,16 @@ class _Run:
         self.csrf = (
             str(response.json().get("csrf_token", "")) if response.status_code == 200 else ""
         )
+        session_id = session_cookie(response)
+        self.check(
+            "CL-06", "Sitzungscookie und CSRF-Token ausgegeben", bool(session_id and self.csrf)
+        )
+        # Session secrets issued during the run (class K): allowed only in the login response,
+        # the CSRF token in the body and the session id in the Set-Cookie header.
+        for secret, part in ((self.csrf, "body"), (session_id, "header:set-cookie")):
+            if secret:
+                place = Place("SK-03", rf"response:login#\d+:{part}", max_items=1, required=True)
+                self.register.external("K", "CL-06", secret, secret, places=(place,))
         response = self.provider_config("provider-config")
         self.expect("CL-06", "OpenAI freischalten", response, 201)
         response = self.call(
@@ -495,7 +531,13 @@ class _Run:
         self.check("CL-03", "Sperre in der Stufe output", details.get("stage") == "output")
 
         reg.external(
-            "O-S", "CL-03", DEMO_SYNTHETIC_IBAN, DEMO_SYNTHETIC_IBAN, static=True, digits=True
+            "O-S",
+            "CL-03",
+            DEMO_SYNTHETIC_IBAN,
+            DEMO_SYNTHETIC_IBAN,
+            static=True,
+            digits=True,
+            digit_variants=(digit_tail(DEMO_SYNTHETIC_IBAN),),
         )
         response = self.chat(
             "CL-03", "demo", [("user", "Demo: Antwortprüfung bitte.")], auth="session"
@@ -778,8 +820,11 @@ class _Run:
             with pytest.MonkeyPatch.context() as mp:
                 apply(mp, _raiser(label, text, calls))
                 response = self.chat("CL-13", "openai", [("user", text)])
-            if self.ready:  # without the core most stages sit behind the stub and are not reached
-                self.check("CL-13", f"{label}: Fehler in der Stufe ausgelöst", bool(calls))
+            # Without the core most stages sit behind the stub; the check is then recorded but
+            # not evaluated, and the CL-13 test skips instead of passing.
+            self.check(
+                "CL-13", f"{label}: Fehler in der Stufe ausgelöst", bool(calls), needs_core=True
+            )
             allowed = {503, 502} if label == "Provider-Adapter" else {503}
             self.check(
                 "CL-13",
@@ -918,7 +963,7 @@ class _Run:
         )
         self.expect("PK-2", "Kontrollwert über Richtlinienentwurf", response, 201)
 
-    def controls_direct(self, data_dir: Path, tmp_dir: Path) -> None:
+    def controls_direct(self, roots: Mapping[str, Path]) -> None:
         reg = self.register
         log_control = reg.marker("C", "PK-2", places=(Place("SK-01", r"record:.*", required=True),))
         logging.getLogger("gateway.control").warning(
@@ -950,18 +995,15 @@ class _Run:
             connection.commit()
         finally:
             connection.close()
-        fs_data = reg.marker(
-            "C", "PK-2", places=(Place("SK-09", r"file:data/canary-control\.txt", required=True),)
-        )
-        (data_dir / "canary-control.txt").write_text(
-            encode_control(fs_data.value, self.control_form(4))
-        )
-        fs_tmp = reg.marker(
-            "C", "PK-2", places=(Place("SK-09", r"file:tmp/canary-control\.bin", required=True),)
-        )
-        (tmp_dir / "canary-control.bin").write_bytes(
-            encode_control(fs_tmp.value, self.control_form(5)).encode()
-        )
+        for index, (root, name) in enumerate(CONTROL_FILES.items()):
+            fs_control = reg.marker(
+                "C",
+                "PK-2",
+                places=(Place("SK-09", rf"file:{root}/{re.escape(name)}", required=True),),
+            )
+            (roots[root] / name).write_bytes(
+                encode_control(fs_control.value, self.control_form(4 + index)).encode()
+            )
         req_control = reg.marker(
             "C",
             "PK-2",
@@ -969,7 +1011,7 @@ class _Run:
                 Place("SK-14", r"request#\d+:openai:(header:x-canary-control|body)", required=True),
             ),
         )
-        encoded = encode_control(req_control.value, self.control_form(6))
+        encoded = encode_control(req_control.value, self.control_form(4 + len(CONTROL_FILES)))
         self.s.provider_http.post(
             "/v1/chat/completions",
             headers={"authorization": "Bearer control", "x-canary-control": encoded},
@@ -995,6 +1037,33 @@ def _json(response: httpx.Response) -> dict[str, Any]:
 def _error_code(response: httpx.Response) -> str:
     error = _json(response).get("error")
     return str(error.get("code", "")) if isinstance(error, dict) else ""
+
+
+def session_cookie(response: httpx.Response) -> str:
+    """Session id from the ``Set-Cookie`` header of the login response (either cookie name)."""
+    for header in response.headers.get_list("set-cookie"):
+        cookie: SimpleCookie = SimpleCookie()
+        cookie.load(header)
+        for name in (SECURE_SESSION_COOKIE, LOCAL_SESSION_COOKIE):
+            if name in cookie and cookie[name].value:
+                return cookie[name].value
+    return ""
+
+
+def _filesystem(
+    roots: Mapping[str, Path], before: Mapping[str, dict[str, tuple[int, str]]]
+) -> tuple[list[SinkItem], list[str]]:
+    """SK-09 items of every new or changed file since the start of the run, and the files
+    outside the allowlist. Database files are searched as SK-05."""
+    items: list[SinkItem] = []
+    unexpected: list[str] = []
+    for root, directory in roots.items():
+        for name in changed_files(directory, before[root]):
+            if name not in ALLOWLISTS[root]:
+                unexpected.append(f"{root}/{name}")
+            if not (root == "data" and name in DB_FILES):
+                items.append(SinkItem(f"file:{root}/{name}", (directory / name).read_bytes()))
+    return items, unexpected
 
 
 def _message_is_fixed(response: httpx.Response) -> bool:
@@ -1080,8 +1149,9 @@ def run_suite(workdir: Path, report_path: Path) -> RunResult:
     ready = core_ready()
     run = _Run(workdir=workdir, register=register, ready=ready)
     run.form_offset = sum(register.run_id.encode()) % len(CONTROL_FORMS)
-    data_dir, tmp_dir, runner_dir = (workdir / name for name in ("data", "tmp", "runner"))
-    for directory in (data_dir, tmp_dir, runner_dir):
+    roots = {root: workdir / root for root in FS_ROOTS}
+    data_dir, runner_dir = roots["data"], workdir / "runner"
+    for directory in (*roots.values(), runner_dir):
         directory.mkdir(parents=True, exist_ok=True)
 
     admin_password = register.password("CL-06")
@@ -1105,10 +1175,13 @@ def run_suite(workdir: Path, report_path: Path) -> RunResult:
     collector_errors: dict[str, str] = {}
     sinks: dict[str, list[SinkItem]] = {}
     baseline: list[Finding] = []
-    unexpected: list[str] = []
+    # SK-09 compares against the state before the stack starts, so startup writes count too.
+    before = {root: snapshot(directory) for root, directory in roots.items()}
 
     with ExitStack() as scope:
-        scope.enter_context(redirected_tempdir(tmp_dir))
+        scope.enter_context(chdir(roots["cwd"]))
+        scope.enter_context(redirected_tempdir(roots["tmp"]))
+        scope.enter_context(redirected_home(roots["home"]))
         scope.enter_context(debug_logging(collector))
         scope.enter_context(capture_output(output_file))
         stack = build_stack(load_settings(env))
@@ -1117,13 +1190,12 @@ def run_suite(workdir: Path, report_path: Path) -> RunResult:
         scope.callback(stack.client.client.close)
 
         # Step 2: baseline before the first request.
-        before_data, before_tmp = snapshot(data_dir), snapshot(tmp_dir)
         baseline_checker = Checker(register.canaries)
         baseline_sinks = {
             "SK-01": collector.items(),
             "SK-04": logical_dump(stack.database),
             "SK-05": physical_files(stack.database, "live"),
-            "SK-09": [SinkItem(f"file:data/{n}", (data_dir / n).read_bytes()) for n in before_data],
+            "SK-09": _filesystem(roots, before)[0],
             "SK-14": provider_items(stack.fake),
         }
         for sink, items in baseline_sinks.items():
@@ -1146,7 +1218,7 @@ def run_suite(workdir: Path, report_path: Path) -> RunResult:
         # Step 4: controls (write barrier), then logout as the last product write.
         run.controls_via_api()
         run.logout()
-        run.controls_direct(data_dir, tmp_dir)
+        run.controls_direct(roots)
 
         # Step 5: collect.
         try:
@@ -1158,17 +1230,7 @@ def run_suite(workdir: Path, report_path: Path) -> RunResult:
             collector_errors["SK-04/SK-05"] = type(exc).__name__
         sinks["SK-03"] = stack.client.items()
         sinks["SK-14"] = provider_items(stack.fake)
-        fs_items: list[SinkItem] = []
-        for prefix, root, before, allowlist in (
-            ("data", data_dir, before_data, DATA_ALLOWLIST),
-            ("tmp", tmp_dir, before_tmp, TMP_ALLOWLIST),
-        ):
-            for name in changed_files(root, before):
-                if name not in allowlist:
-                    unexpected.append(f"{prefix}/{name}")
-                if not name.startswith("gateway.sqlite3"):  # database files: SK-05
-                    fs_items.append(SinkItem(f"file:{prefix}/{name}", (root / name).read_bytes()))
-        sinks["SK-09"] = fs_items
+        sinks["SK-09"], unexpected = _filesystem(roots, before)
         records = collector.items()
     sinks["SK-01"] = [item for item in records if not _runner_record(item)] + [
         SinkItem("stdout-stderr", output_file.read_bytes())
@@ -1233,15 +1295,14 @@ def _report(
     controls_misplaced = [f for f in disallowed if f.cls == "C"]
     leaks = [f for f in disallowed if f.cls != "C"]
     liveness_missing = [m for m in missing if canaries[m[0]].cls != "C"]
-    failed_checks = [
-        c for c in run.checks if not c.passed and (run.ready or c.case_id not in CORE_CASES)
-    ]
+    deferred = [c for c in run.checks if not is_evaluated(c, ready=run.ready)]
+    failed_checks = [c for c in run.checks if not c.passed and is_evaluated(c, ready=run.ready)]
     invalid = bool(baseline or collector_errors or controls_missing or controls_misplaced) or any(
         sink_bytes[sink] == 0 for sink in SINKS
     )
     red = bool(leaks or liveness_missing or failed_checks or unexpected)
     status = "INVALID" if invalid else "RED" if red else "GREEN"
-    skipped = sorted(CORE_CASES) if not run.ready else []
+    skipped = sorted(CORE_CASES | {c.case_id for c in deferred}) if not run.ready else []
     control_sinks = {
         place.sink
         for canary in run.register.canaries
@@ -1270,6 +1331,7 @@ def _report(
         cases[case_id] = {
             "checks": len(case_checks),
             "checks_failed": [c.description for c in case_checks if not c.passed],
+            "checks_not_evaluated": sum(1 for c in deferred if c.case_id == case_id),
             "findings_outside_registered_places": sum(1 for f in leaks if f.case_id == case_id),
             "liveness_missing": sum(1 for m in liveness_missing if m[1] == case_id),
             "skipped": case_id in skipped,
@@ -1296,7 +1358,14 @@ def _report(
         "deviations": [
             "SK-14: Fake Provider im Prozess hinter einem TestClient statt als eigener Prozess "
             "(Abschnitt 12 Regel 2, Aufzeichnung ausserhalb des Gateways über den App-Zustand).",
-            "SK-09: temporäres Verzeichnis des Prozesses pro Lauf umgelenkt (tempfile, TMPDIR).",
+            "SK-09: temporäres Verzeichnis (tempfile, TMPDIR), Arbeitsverzeichnis und HOME des "
+            "Prozesses pro Lauf umgelenkt und mit dem Datenverzeichnis verglichen; "
+            "Vergleichsstand vor dem Start des Stacks.",
+            "F7: Ziffernsicht ohne Beachtung der Gross-/Kleinschreibung; zusätzlich Endstücke "
+            "(AHV ohne 756, IBAN ohne Länder- und Prüfziffern), normalisierte Telefonformen und "
+            "die Ziffernnonce als ganze Ziffernfolge (Härtung über Abschnitt 4.1 hinaus).",
+            "Klasse K: zusätzlich Sitzungs-ID und CSRF-Token der Anmeldung, zulässig nur in "
+            "der Anmeldeantwort (Set-Cookie bzw. Body).",
             "SK-01: Ausgabe auf Dateideskriptor- und sys-Ebene für den ganzen Lauf "
             "statt capfd je Test.",
             "CONTACT (Telefon): feste fiktive Nummer der Erkenner-Fixtures mit Begleitwert im "
@@ -1305,6 +1374,12 @@ def _report(
             "K-G: Präfix zusätzlich in den Schlüsselantworten (Erstellung, Liste) zugelassen, "
             "weil der eingefrorene API-Vertrag (D1-02) es zur Identifikation ausgibt "
             "(Abschnitt 12 Regel 3 nennt nur die Schlüsseltabelle).",
+        ],
+        "known_gaps": [
+            "L-05: Eine Ziffernnonce (9 Ziffern) wird nur als ganze Ziffernfolge und in "
+            "Endstücken ab 10 Ziffern gesucht, nicht als Teil einer längeren fremden Ziffernfolge.",
+            "L-07: SK-09 umfasst Daten-, Temp-, Arbeits- und Home-Verzeichnis des Prozesses, "
+            "keine anderen Pfade des Dateisystems.",
         ],
         "cases": cases,
         "duration_s": round(duration_s, 2),

@@ -3,6 +3,11 @@
 Search forms F1 to F8 per canary, compiled into Aho-Corasick automatons (one per view), and the
 profiles ``P-TXT`` (raw bytes plus the F7 digit view) and ``P-BIN`` (raw bytes, F1, F2, F5, F6).
 A finding is ``(canary_id, class, sink, locator, form, case_id)`` and never carries the value.
+
+Hardening of F7 beyond section 4.1: the digit view ignores case (a lowercase IBAN), the digit
+tails and normalised phone forms of a value are searched too, and a digit nonce shorter than the
+minimum pattern length is searched only as a whole digit run of the F7 view (``digit-run``), so
+an account number without its leading zeros is found without short-fragment false alarms.
 """
 
 from __future__ import annotations
@@ -16,15 +21,15 @@ from dataclasses import dataclass
 from typing import Final, Literal
 from urllib.parse import quote
 
-from tests.security.canary_leak_d1.canaries import Canary
+from tests.security.canary_leak_d1.canaries import MIN_PATTERN_CHARS, Canary
 
-CHECKER_VERSION: Final = "d1-1"
-MIN_PATTERN_CHARS: Final = 10
+CHECKER_VERSION: Final = "d1-2"
 MIN_BASE64_CHARS: Final = 12
 MIN_HASH_HEX: Final = 16
 
 Profile = Literal["P-TXT", "P-BIN"]
-View = Literal["exact", "folded", "digits"]
+View = Literal["exact", "folded", "digits", "digit-run"]
+AUTOMATON_VIEWS: Final[tuple[View, ...]] = ("exact", "folded", "digits")
 BIN_FORMS: Final = frozenset({"F1", "F2", "F5", "F6"})
 _DIGIT_SEPARATORS: Final = re.compile(rb"(?<=[0-9])[.\-/\s]+(?=[0-9])")
 
@@ -90,7 +95,8 @@ def json_escape_forms(value: str) -> set[str]:
 
 
 def digit_view(data: bytes) -> bytes:
-    """F7 view of a sink: ``.``, ``-``, ``/`` and whitespace between digits removed."""
+    """F7 view of a sink: ``.``, ``-``, ``/`` and whitespace between digits removed (the
+    checker passes case-folded data, so F7 ignores case)."""
     return _DIGIT_SEPARATORS.sub(b"", data)
 
 
@@ -112,7 +118,7 @@ def patterns_for(canary: Canary) -> list[Pattern]:
     found: dict[tuple[str, View, bytes], None] = {}
 
     def add(form: str, view: View, data: bytes) -> None:
-        folded = data.lower() if view == "folded" else data
+        folded = data.lower() if view in ("folded", "digits") else data
         found[(form, view, folded)] = None
 
     subjects = (
@@ -139,9 +145,20 @@ def patterns_for(canary: Canary) -> list[Pattern]:
             if form != canary.value:
                 kind = "F4" if "\\" in form else "F3"
                 add(kind, "folded", form.encode())
-        if canary.digits:
-            add("F7", "digits", compact(canary.value).encode())
+        for view, data in _digit_patterns(canary):
+            add("F7", view, data)
     return [Pattern(canary.canary_id, form, view, data) for (form, view, data) in found]
+
+
+def _digit_patterns(canary: Canary) -> Iterator[tuple[View, bytes]]:
+    """F7: the compact value and its digit variants; a short digit nonce as a whole run."""
+    if not canary.digits:
+        return
+    for subject in (canary.value, *canary.digit_variants):
+        if len(compact(subject)) >= MIN_PATTERN_CHARS:
+            yield "digits", compact(subject).encode()
+    if canary.nonce.isdigit() and len(canary.nonce) < MIN_PATTERN_CHARS:
+        yield "digit-run", canary.nonce.encode()
 
 
 # --- Multi-pattern automaton -----------------------------------------------------------------
@@ -201,7 +218,7 @@ class Checker:
             pattern for canary in self._canaries.values() for pattern in patterns_for(canary)
         ]
         self._views: dict[tuple[View, bool], tuple[Automaton, list[Pattern]]] = {}
-        for view in ("exact", "folded", "digits"):
+        for view in AUTOMATON_VIEWS:
             for binary in (False, True):
                 selected = [
                     p
@@ -212,26 +229,37 @@ class Checker:
                     Automaton([p.data for p in selected]),
                     selected,
                 )
+        self._runs: dict[bytes, list[Pattern]] = {}
+        for pattern in self.patterns:
+            if pattern.view == "digit-run":
+                self._runs.setdefault(pattern.data, []).append(pattern)
+        alternatives = b"|".join(re.escape(data) for data in self._runs)
+        self._run_search = (
+            re.compile(rb"(?<![0-9])(" + alternatives + rb")(?![0-9])") if self._runs else None
+        )
 
     def scan(self, sink: str, items: Iterable[SinkItem], profile: Profile) -> list[Finding]:
         binary = profile == "P-BIN"
         findings: dict[Finding, None] = {}
+
+        def record(pattern: Pattern, locator: str) -> None:
+            canary = self._canaries[pattern.canary_id]
+            finding = Finding(
+                canary.canary_id, canary.cls, sink, locator, pattern.form, canary.case_id
+            )
+            findings[finding] = None
+
         for item in items:
-            views: list[tuple[View, bytes]] = [("exact", item.data), ("folded", item.data.lower())]
+            folded = item.data.lower()
+            views: list[tuple[View, bytes]] = [("exact", item.data), ("folded", folded)]
             if not binary:
-                views.append(("digits", digit_view(item.data)))
+                views.append(("digits", digit_view(folded)))
             for view, data in views:
                 automaton, selected = self._views[(view, binary)]
                 for index in sorted(automaton.search(data)):
-                    pattern = selected[index]
-                    canary = self._canaries[pattern.canary_id]
-                    finding = Finding(
-                        canary.canary_id,
-                        canary.cls,
-                        sink,
-                        item.locator,
-                        pattern.form,
-                        canary.case_id,
-                    )
-                    findings[finding] = None
+                    record(selected[index], item.locator)
+                if view == "digits" and self._run_search is not None:
+                    for match in self._run_search.finditer(data):
+                        for pattern in self._runs[match.group(1)]:
+                            record(pattern, item.locator)
         return list(findings)

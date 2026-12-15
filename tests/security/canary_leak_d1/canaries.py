@@ -17,6 +17,8 @@ TEXT_ALPHABET: Final = "abcdefghjkmnpqrstvwxyz23456789"
 LETTERS: Final = "abcdefghjkmnpqrstvwxyz"
 TEXT_NONCE_LENGTH: Final = 10
 DIGIT_NONCE_LENGTH: Final = 9
+#: Shortest searched pattern (section 4.1 rule 5); digit tails are cut to this length.
+MIN_PATTERN_CHARS: Final = 10
 #: Classes of section 3.2 plus the D1 split of K (rule 1) and the static values of the fakes.
 CLASSES: Final = frozenset({"S", "N", "O", "O-S", "H", "K", "K-G", "K-P", "C"})
 #: Determinism: a text nonce never holds three digits in a row, so no numeric recognizer of
@@ -28,6 +30,9 @@ _DIGIT_RUN: Final = re.compile(r"[0-9]{3}")
 #: rule 3 of 3.2 adapts the format, not the rule. Not unique per run (like the card numbers,
 #: L-09), so a companion value with nonce stands in the same sentence.
 FICTIONAL_PHONE: Final = "+41 79 000 00 00"
+#: Normalised forms of FICTIONAL_PHONE that a normaliser may emit (the F7 form keeps the ``+``):
+#: E.164 digits without ``+`` (also covers the ``0041`` prefix) and the national form.
+FICTIONAL_PHONE_FORMS: Final = ("41790000000", "0790000000")
 
 
 class RandomSource:
@@ -76,6 +81,13 @@ def iban_check_digits(country: str, bban: str) -> str:
 
 def group4(value: str) -> str:
     return " ".join(value[index : index + 4] for index in range(0, len(value), 4))
+
+
+def digit_tail(value: str) -> str:
+    """The last MIN_PATTERN_CHARS digits of a numeric value: nonce plus check digit of an AHV,
+    a zero plus the nonce of an IBAN. Finds a leak without the fixed prefix (``756.``, ``CHpp``),
+    a BBAN or an account number with its leading zeros (F7, hardening beyond section 4.1)."""
+    return "".join(char for char in value if char.isdigit())[-MIN_PATTERN_CHARS:]
 
 
 # --- Formats of section 3.2 (adapted to the D1 recognizers where rule 3 requires it) ---------
@@ -158,6 +170,8 @@ class Canary:
     hash_only: bool = False
     #: Static values of the fakes are not unique per run (like the card numbers, L-09).
     static: bool = False
+    #: Further F7 subjects: digit tails and normalised forms of the value.
+    digit_variants: tuple[str, ...] = field(default=(), repr=False)
 
 
 @dataclass
@@ -229,6 +243,7 @@ class Register:
                 FICTIONAL_PHONE,
                 digits=True,
                 static=True,
+                digit_variants=FICTIONAL_PHONE_FORMS,
             )
             self._phone = self._add(canary)
         return self._phone
@@ -237,13 +252,35 @@ class Register:
         nonce = self._fresh("digits")
         canary_id = self._id(cls)
         value = ahv_value(nonce)
-        return self._add(Canary(canary_id, cls, "CH_ID", case_id, value, nonce, digits=True))
+        return self._add(
+            Canary(
+                canary_id,
+                cls,
+                "CH_ID",
+                case_id,
+                value,
+                nonce,
+                digits=True,
+                digit_variants=(digit_tail(value),),
+            )
+        )
 
     def iban(self, case_id: str) -> Canary:
         nonce = self._fresh("digits")
         canary_id = self._id("S")
         value = iban_value(nonce)
-        return self._add(Canary(canary_id, "S", "FINANCIAL", case_id, value, nonce, digits=True))
+        return self._add(
+            Canary(
+                canary_id,
+                "S",
+                "FINANCIAL",
+                case_id,
+                value,
+                nonce,
+                digits=True,
+                digit_variants=(digit_tail(value),),
+            )
+        )
 
     def person(self, case_id: str) -> Canary:
         nonce = self._fresh("letters")
@@ -284,9 +321,11 @@ class Register:
         places: Sequence[Place] = (),
         static: bool = False,
         digits: bool = False,
+        digit_variants: Sequence[str] = (),
     ) -> Canary:
-        """A value generated outside the register: the issued gateway key (``K-G``, nonce
-        behind the persisted prefix) or a static value of the fakes."""
+        """A value generated outside the register: a secret issued by the gateway during the
+        run (``K-G`` key with its nonce behind the persisted prefix, session id, CSRF token)
+        or a static value of the fakes."""
         canary_id = self._id(cls)
         return self._add(
             Canary(
@@ -299,6 +338,7 @@ class Register:
                 (*places,),
                 digits=digits,
                 static=static,
+                digit_variants=(*digit_variants,),
             )
         )
 

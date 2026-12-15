@@ -269,21 +269,37 @@ def changed_files(root: Path, before: dict[str, tuple[int, str]]) -> list[str]:
 
 
 @contextmanager
+def _environ(name: str, value: str) -> Iterator[None]:
+    saved = os.environ.get(name)
+    os.environ[name] = value
+    try:
+        yield
+    finally:
+        if saved is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = saved
+
+
+@contextmanager
 def redirected_tempdir(path: Path) -> Iterator[None]:
     """The process temp directory of the run (``tempfile`` and ``TMPDIR``), so the difference
     is not disturbed by other processes on the machine."""
     saved_tempdir = tempfile.tempdir
-    saved_env = os.environ.get("TMPDIR")
     tempfile.tempdir = str(path)
-    os.environ["TMPDIR"] = str(path)
     try:
-        yield
+        with _environ("TMPDIR", str(path)):
+            yield
     finally:
         tempfile.tempdir = saved_tempdir
-        if saved_env is None:
-            os.environ.pop("TMPDIR", None)
-        else:
-            os.environ["TMPDIR"] = saved_env
+
+
+@contextmanager
+def redirected_home(path: Path) -> Iterator[None]:
+    """The home directory of the run (``HOME``, read by ``Path.home`` and ``expanduser``), so
+    files a component writes below ``~`` land in a directory the SK-09 difference covers."""
+    with _environ("HOME", str(path)):
+        yield
 
 
 # --- SK-04 and SK-05: SQLite ----------------------------------------------------------------------
