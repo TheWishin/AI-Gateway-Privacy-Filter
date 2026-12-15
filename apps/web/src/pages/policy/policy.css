@@ -1,0 +1,32 @@
+/* Policy page. Only tokens from tokens.css. */
+.policy .policy-actions th[scope="row"] {
+  min-width: 11rem;
+}
+
+.policy .policy-actions .field__hint {
+  display: block;
+  font-weight: var(--gw-weight-regular);
+}
+
+.policy .terms-list {
+  display: grid;
+  gap: var(--gw-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.policy .terms-list__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gw-space-3);
+  padding: var(--gw-space-1) var(--gw-space-3);
+  border: var(--gw-border-hairline) solid var(--gw-color-line);
+  border-radius: var(--gw-radius-control);
+  overflow-wrap: anywhere;
+}
+
+.policy .banner--demo {
+  margin-bottom: 0;
+}

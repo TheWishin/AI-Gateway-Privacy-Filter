@@ -1,0 +1,8 @@
+/* API keys page. Only tokens from tokens.css. */
+.keys .keys__days {
+  max-width: 8rem;
+}
+
+.keys .card > h2 {
+  margin-top: 0;
+}
