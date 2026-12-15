@@ -39,6 +39,12 @@ Das erste Starten dauert wegen der Installation einige Minuten. Das Passwort ste
 3. Den Text aus Szenario `person-und-email` in `tests/fixtures/demo/scenarios.json` in «Ihre Nachricht» einfügen: «Bitte schreibe an Frau Anna Beispiel (anna.beispiel@example.com).» und «Vorschau anzeigen» wählen. Die Vorschau zeigt die Entscheidung «Ersetzt» und `Bitte schreibe an Frau [PERSON_1] ([EMAIL_1]).`
 4. «Senden» wählen. Der **Demo-Anbieter** antwortet ohne Netzwerk und nennt nur die Platzhalter, die er erhalten hat. Es wird nichts versendet.
 
+Als eigenes App-Fenster ohne Adressleiste (optional, für die Vorführung empfohlen):
+
+- Safari (ab macOS Sonoma): `http://127.0.0.1:8080` öffnen, dann «Ablage > Zum Dock hinzufügen …». Die Konsole startet danach aus dem Dock als «Gateway AI». Das App-Fenster hat eigene Website-Daten, deshalb dort einmal neu anmelden.
+- Chrome: im Menü unter «Streamen, speichern und teilen» den Eintrag «Gateway AI installieren» wählen. Heisst er anders, «Verknüpfung erstellen» mit «Als Fenster öffnen» nehmen. Edge: Menü «Apps» > «Diese Website als App installieren».
+- Zurück zum Browser: das App-Fenster schliessen und die Adresse wieder im Browser öffnen. Entfernen wie jede andere App.
+
 Die Oberfläche zeigt die Demo-Grenzen (Infoleiste «Demo» oben im Fenster). Die Erkennung ist nicht lückenlos, das gehört zur Ansage in der Vorführung. Den Ablauf der Vorführung mit allen erwarteten Ergebnissen beschreibt das Drehbuch `docs/runbooks/demo-d1-drehbuch.md`.
 
 ## 4. Echte Anbieter (optional)
