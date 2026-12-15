@@ -1,0 +1,32 @@
+{
+  "description": "Ohne usage: Antwort gültig, Zähler 0",
+  "expect": {
+    "text": "Guten Tag [PERSON_1]\n\nGerne bestätige ich den Termin. Die Unterlagen sende ich an [EMAIL_1].",
+    "finish_reason": "stop",
+    "usage": [
+      0,
+      0
+    ]
+  },
+  "response": {
+    "id": "chatcmpl-synthetic-0001",
+    "object": "chat.completion",
+    "created": 1797249600,
+    "model": "test-model-a",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "Guten Tag [PERSON_1]\n\nGerne bestätige ich den Termin. Die Unterlagen sende ich an [EMAIL_1].",
+          "refusal": null,
+          "annotations": []
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "service_tier": "default",
+    "system_fingerprint": "fp_synthetic"
+  }
+}
