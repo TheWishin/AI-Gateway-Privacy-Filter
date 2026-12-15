@@ -13,11 +13,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, Literal
+from urllib.parse import urlsplit
 
 MIN_ADMIN_PASSWORD_LENGTH: Final = 12
 MIN_PEPPER_LENGTH: Final = 32
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
 _DIGEST = re.compile(r"[a-f0-9]{64}")
+DEFAULT_OLLAMA_URL: Final = "http://127.0.0.1:11434"
+#: Host names besides loopback addresses that may serve the classifier: the compose service.
+OLLAMA_INTERNAL_HOSTS: Final = frozenset({"ollama"})
 
 ClassifierKind = Literal["heuristic", "ollama"]
 
@@ -70,8 +74,10 @@ class Settings:
     providers: Mapping[str, ProviderEnv] = field(default_factory=dict, repr=False)
     provider_timeout_s: float = 30.0
     classifier: ClassifierKind = "heuristic"
-    ollama_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen3:4b-instruct"
+    ollama_url: str = DEFAULT_OLLAMA_URL
+    #: Pinned model name. Never defaulted in code: ``load_settings`` requires it, together with
+    #: ``ollama_digest``, when ``classifier`` is ``ollama``; empty otherwise.
+    ollama_model: str = ""
     ollama_digest: str | None = None
     ollama_timeout_s: float = 20.0
     #: ``Secure`` flag on cookies. Off only when bound to a loopback address (ADR-023 AB-2).
@@ -119,6 +125,32 @@ def _float(environ: Mapping[str, str], name: str, default: float, low: float, hi
     return value
 
 
+def _ollama_url(raw: str) -> str:
+    """Only an internal classifier runtime (INV-07, INV-11): http(s), a loopback address or the
+    compose service ``ollama``, no credentials, path, query or fragment. Returns the base URL
+    without a trailing slash."""
+    message = (
+        "GATEWAY_OLLAMA_URL muss auf den internen Klassifizierer zeigen, zum Beispiel "
+        f"{DEFAULT_OLLAMA_URL} oder http://ollama:11434 (ohne Zugangsdaten, Pfad und Parameter)."
+    )
+    try:
+        parts = urlsplit(raw)
+        _ = parts.port  # raises ValueError for an invalid port
+    except ValueError:
+        raise ConfigError(message) from None
+    host = parts.hostname or ""
+    if (
+        parts.scheme not in ("http", "https")
+        or "@" in parts.netloc
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+        or not (host in OLLAMA_INTERNAL_HOSTS or _is_loopback(host))
+    ):
+        raise ConfigError(message)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     """Read settings from ``environ`` (default ``os.environ``). Raises ``ConfigError``."""
     env = os.environ if environ is None else environ
@@ -153,9 +185,16 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     ollama_digest = env.get("GATEWAY_OLLAMA_DIGEST") or None
     if ollama_digest is not None and _DIGEST.fullmatch(ollama_digest) is None:
         raise ConfigError("GATEWAY_OLLAMA_DIGEST muss ein SHA-256-Wert (64 Hex-Zeichen) sein.")
-    ollama_model = env.get("GATEWAY_OLLAMA_MODEL", "qwen3:4b-instruct")
-    if _MODEL_ID.fullmatch(ollama_model) is None:
+    ollama_model = env.get("GATEWAY_OLLAMA_MODEL", "").strip()
+    if ollama_model and _MODEL_ID.fullmatch(ollama_model) is None:
         raise ConfigError("GATEWAY_OLLAMA_MODEL hat ein ungültiges Format.")
+    if classifier == "ollama" and not (ollama_model and ollama_digest):
+        # The model is pinned by name and digest (ADR-003); no model id is defaulted in code.
+        raise ConfigError(
+            "GATEWAY_CLASSIFIER=ollama braucht den gepinnten Modellnamen in "
+            "GATEWAY_OLLAMA_MODEL und dessen SHA-256-Digest in GATEWAY_OLLAMA_DIGEST."
+        )
+    ollama_url = _ollama_url(env.get("GATEWAY_OLLAMA_URL", "").strip() or DEFAULT_OLLAMA_URL)
 
     providers: dict[str, ProviderEnv] = {}
     for provider in REAL_PROVIDERS:
@@ -190,7 +229,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         providers=providers,
         provider_timeout_s=_float(env, "GATEWAY_PROVIDER_TIMEOUT_S", 30.0, 1.0, 120.0),
         classifier=classifier,  # type: ignore[arg-type]
-        ollama_url=env.get("GATEWAY_OLLAMA_URL", "http://127.0.0.1:11434"),
+        ollama_url=ollama_url,
         ollama_model=ollama_model,
         ollama_digest=ollama_digest,
         ollama_timeout_s=_float(env, "GATEWAY_OLLAMA_TIMEOUT_S", 20.0, 1.0, 120.0),

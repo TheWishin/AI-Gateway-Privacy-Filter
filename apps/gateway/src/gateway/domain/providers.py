@@ -2,6 +2,13 @@
 
 Detail design: docs/design/providers/ (canonical model, port and error classes). D1 cut:
 synchronous calls, no retry, no fallback, no streaming, no tools.
+
+Deliberate deviation of the D1-02 freeze from docs/backlog/release-d1-demo.md section 4 (I-3):
+the port is ``complete(request, *, timeout_s)`` instead of ``complete(payload, auth, deadline)``.
+The credential never travels through the API layer: ``build_provider_registry`` receives the
+``ProviderSecretStore`` and binds it to each port. The deadline is the total timeout in seconds.
+The ``ProviderAdapter`` split (``build_request``, ``send``, ``parse_response``) is the internal
+structure of each adapter in ticket D1-07, not a frozen contract.
 """
 
 from __future__ import annotations

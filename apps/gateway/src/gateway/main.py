@@ -14,6 +14,9 @@ from gateway.platform.config import ConfigError, load_settings
 
 def run() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # A failing log handler would print "--- Logging error ---" with the exception being handled,
+    # message included, and that message can carry request content (INV-13 to INV-15).
+    logging.raiseExceptions = False
     try:
         settings = load_settings()
     except ConfigError as exc:
