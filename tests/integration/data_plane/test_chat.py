@@ -537,6 +537,33 @@ def test_output_redaction_is_released_with_strongest_decision(plane: DataPlane) 
     _assert_no_raw_values(response.text)
 
 
+@pytest.mark.parametrize("released", ["", "  "], ids=["empty", "whitespace"])
+def test_answer_without_text_after_output_check_is_provider_error(
+    plane: DataPlane, released: str
+) -> None:
+    # A cut answer whose only word was unfinished has no text left after the output check.
+    plane.provider.respond = lambda request: CanonicalResponse(
+        text="Hal", finish_reason="length", usage=TokenUsage(input_tokens=3, output_tokens=4)
+    )
+    plane.core.output_override = lambda text: OutputCheckResult(
+        decision=Action.ALLOW, text=released
+    )
+    response = plane.chat("Hallo")
+
+    error = _error(response, ErrorCode.PROVIDER_ERROR, 502)
+    assert error["message"] == MESSAGES[ErrorCode.PROVIDER_ERROR]
+    assert error["details"] == {"provider_dispatched": True}
+    assert "Hal" not in response.text
+    [call] = plane.core.output_calls
+    assert call["truncated"] is True
+    [end] = plane.audit.finishes
+    assert (end.status, end.error_code, end.provider_dispatched) == (
+        "failed",
+        ErrorCode.PROVIDER_ERROR.value,
+        True,
+    )
+
+
 def test_output_block_withholds_answer_with_output_message(plane: DataPlane) -> None:
     plane.provider.respond = lambda request: CanonicalResponse(
         text=f"Die AHV lautet {AHV}.", finish_reason="stop"
