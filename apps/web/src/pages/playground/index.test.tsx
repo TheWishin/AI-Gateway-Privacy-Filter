@@ -195,6 +195,50 @@ describe("Playground send", () => {
     expect(second.messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
   });
 
+  it("marks an answer that reached the length limit right below the answer", async () => {
+    handlers["/v1/chat/completions"] = () =>
+      json(200, {
+        ...chatOk,
+        choices: [
+          { index: 0, finish_reason: "length", message: { role: "assistant", content: "Antwort bis zum" } },
+        ],
+      });
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const answer = await screen.findByText("Antwort bis zum");
+    const item = answer.closest("li") as HTMLElement;
+    const note = within(item).getByRole("note");
+    expect(note.textContent).toBe(t.response.truncated);
+    expect(answer.nextElementSibling).toBe(note);
+    expect(screen.getAllByText(t.response.truncated)).toHaveLength(1);
+
+    // The mark stays with its answer and never reaches the gateway; a complete answer has none.
+    handlers["/v1/chat/completions"] = () => json(200, chatOk);
+    await user.type(screen.getByLabelText(t.input.label), "Weiter");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    await screen.findByText(/<script>alert\(1\)<\/script>/);
+    expect(screen.getAllByText(t.response.truncated)).toHaveLength(1);
+    expect(within(item).getByRole("note").textContent).toBe(t.response.truncated);
+    const second = calls.filter((c) => c.path === "/v1/chat/completions")[1]?.body as {
+      messages: unknown[];
+    };
+    expect(second.messages).toEqual([
+      { role: "user", content: "Hallo" },
+      { role: "assistant", content: "Antwort bis zum" },
+      { role: "user", content: "Weiter" },
+    ]);
+  });
+
+  it("shows no length notice for a complete answer", async () => {
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const answer = await screen.findByText(/<script>alert\(1\)<\/script>/);
+    expect(within(answer.closest("li") as HTMLElement).queryByRole("note")).toBeNull();
+    expect(screen.queryByText(t.response.truncated)).toBeNull();
+  });
+
   it("clears the history on request", async () => {
     await renderPage();
     const user = await typeText("Hallo");
@@ -255,6 +299,8 @@ describe("Playground send", () => {
     await user.click(screen.getByRole("button", { name: t.actions.send }));
     const alert = await screen.findByRole("alert", { name: de.errors.codes[code].title });
     expect(alert.textContent).toContain(de.errors.codes[code].body);
+    // The next step sits behind «Details anzeigen»; for PROVIDER_ERROR it names the thinking phase.
+    expect(alert.textContent).toContain(de.errors.codes[code].action);
     expect(alert.textContent).toContain("req_err00001");
     if (code === "RATE_LIMITED") {
       expect(alert.textContent).toContain("7 Sekunden");

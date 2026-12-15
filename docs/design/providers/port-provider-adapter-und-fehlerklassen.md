@@ -215,7 +215,7 @@ Annahme A2: Die Bindung der Zieladresse an freigegebene Adressen (Schutz gegen D
 | `ProviderRejected` | Status 4xx ausser 429 | gesendet | nein | 502 `PROVIDER_ERROR` | `upstream_auth_failed` (401, 403), `upstream_rejected` (übrige) |
 | `ProviderRateLimited` | Status 429 | gesendet | nein | 502 `PROVIDER_ERROR` | `upstream_rate_limited` |
 | `ProviderUnavailable` | Status 5xx | gesendet | nein | 502 `PROVIDER_ERROR` | `upstream_unavailable` |
-| `ProviderInvalidResponse` | Status 2xx, aber Körper zu gross, abgeschnitten, kein JSON, falscher Inhaltstyp, Schemafehler, Toolaufruf, mehrere Antwortvarianten, unbekannter `finish_reason` | gesendet | nein | 502 `PROVIDER_ERROR` | `response_too_large`, `response_truncated`, `response_not_json`, `response_schema`, `response_unsupported` |
+| `ProviderInvalidResponse` | Status 2xx, aber Körper zu gross, abgeschnitten, kein JSON, falscher Inhaltstyp, Schemafehler, Antwort ohne Text bei `stop` oder `length`, Toolaufruf, mehrere Antwortvarianten, unbekannter `finish_reason` | gesendet | nein | 502 `PROVIDER_ERROR` | `response_too_large`, `response_truncated`, `response_not_json`, `response_schema`, `response_unsupported` |
 
 Regeln zur Tabelle:
 

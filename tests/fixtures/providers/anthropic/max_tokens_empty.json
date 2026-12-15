@@ -1,12 +1,7 @@
 {
-  "description": "Leer bei max_tokens ist gültig (6.3 Sonderfall 2)",
+  "description": "Leer bei max_tokens ist ein Schemafehler (6.3 Sonderfall 2)",
   "expect": {
-    "text": "",
-    "finish_reason": "length",
-    "usage": [
-      61,
-      27
-    ]
+    "reason": "response_schema"
   },
   "response": {
     "id": "msg_synthetic_0001",

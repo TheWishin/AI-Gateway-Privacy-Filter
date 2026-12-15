@@ -84,7 +84,7 @@ Sachstand laut Anbieter:
 - Tokens der Denkphase zählen zu `max_tokens` und werden als Ausgabe-Tokens abgerechnet, auch wenn ihr Text nicht zurückgegeben wird (Q6).
 - `thinking: {"type":"disabled"}` wird je nach Modell akzeptiert oder mit 400 abgewiesen. Bei Opus 5.5 und den Fable-Modellen lässt sich die Denkphase gar nicht abschalten. Sonnet 5.5 kennt stattdessen `{"type":"between_tools"}` (schaltet die vorgelagerte Denkphase ab; ohne Werkzeuge enthält die Antwort nur Text). Bei Opus 5 und Haiku 5.5 (`disabled`) sowie Sonnet 5.5 (`between_tools`) gilt das nur bei `effort` `high` oder tiefer; bei `xhigh` oder `max` folgt 400 (Q6). Die Models API zeigt die Unterstützung unter `capabilities.thinking.types.disabled.supported` bzw. `…between_tools.supported`; auch bei `true` kann eine unzulässige `effort`-Kombination abgewiesen werden (Q5).
 
-Folge: Mit der Obergrenze 2048 aus §06 kann die sichtbare Antwort deutlich kürzer ausfallen als vom Client erwartet oder ganz fehlen (`stop_reason: "max_tokens"` ohne Textblock).
+Folge: Mit der Obergrenze 2048 aus §06 kann die sichtbare Antwort deutlich kürzer ausfallen als vom Client erwartet oder ganz fehlen (`stop_reason: "max_tokens"` ohne Textblock). Fehlt sie ganz, meldet der Adapter einen Fehler (6.3, Sonderfall 2).
 
 | Option | Beschreibung | Bewertung |
 |---|---|---|
@@ -158,7 +158,7 @@ Zulässige kanonische Werte laut Vertrag: `stop`, `length`, `content_filter`.
 Sonderfälle:
 
 1. Kein Textblock oder leerer Gesamttext bei `end_turn`: siehe OP-3.
-2. Leerer Gesamttext bei `max_tokens`: kanonisch `content` = `""`, `finish_reason` = `length`. Die Nutzung wird trotzdem gezählt.
+2. Kein Textblock oder leerer Gesamttext bei `max_tokens` oder `model_context_window_exceeded`: ebenfalls blockieren, Grundcode `response_schema` (502 `PROVIDER_ERROR`). Das tritt vor allem auf, wenn ein Modell mit Denkphase das Limit schon beim Denken aufbraucht (4.1). Ein leerer Text mit `finish_reason` = `length` erschiene im Client als leere Antwort ohne Hinweis. Der OpenAI-Adapter verfährt gleich (dort 5.3, Fall F7).
 3. Abgeschnittene Antworten können angeschnittene Werte enthalten, die Prüfziffernregeln nicht mehr erkennen. Das ist Sache des Output-Filters (Gap-Analyse B, Szenario S6), nicht des Adapters.
 
 ### 6.4 Übrige Felder und Token-Nutzung

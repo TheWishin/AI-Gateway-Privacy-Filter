@@ -103,6 +103,39 @@ def test_anthropic_parser_only_raises_provider_errors(data: dict[str, Any]) -> N
     )
 
 
+@pytest.mark.parametrize(
+    "stop_reason", ["end_turn", "stop_sequence", "max_tokens", "model_context_window_exceeded"]
+)
+@pytest.mark.parametrize(
+    "content",
+    [
+        [],
+        [{"type": "thinking", "thinking": "", "signature": "sig-synthetic"}],
+        [{"type": "redacted_thinking", "data": "c3ludGhldGlj"}, {"type": "text", "text": ""}],
+    ],
+    ids=["no-block", "thinking-only", "empty-text"],
+)
+def test_anthropic_answer_without_text_is_schema_error(
+    stop_reason: str, content: list[dict[str, str]]
+) -> None:
+    """No text is never an answer, also not when the limit cut it off (same rule as OpenAI)."""
+    result = _run(parse_message, {**ANTHROPIC_OK, "content": content, "stop_reason": stop_reason})
+    assert isinstance(result, ProviderError)
+    assert result.reason is ProviderReason.RESPONSE_SCHEMA
+
+
+@pytest.mark.parametrize("finish_reason", ["stop", "length"])
+@pytest.mark.parametrize("content", ["", None], ids=["empty", "null"])
+def test_openai_answer_without_text_is_schema_error(
+    finish_reason: str, content: str | None
+) -> None:
+    choice = {**OPENAI_OK["choices"][0], "finish_reason": finish_reason}
+    choice["message"] = {**choice["message"], "content": content}
+    result = _run(parse_chat_completion, {**OPENAI_OK, "choices": [choice]})
+    assert isinstance(result, ProviderError)
+    assert result.reason is ProviderReason.RESPONSE_SCHEMA
+
+
 # --- Request building --------------------------------------------------------------------------
 
 
