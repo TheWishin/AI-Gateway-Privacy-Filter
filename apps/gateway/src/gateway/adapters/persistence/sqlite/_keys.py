@@ -1,0 +1,148 @@
+"""ApiKeyStore on SQLite: HMAC-SHA256 digests only, the secret is returned exactly once."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import re
+import secrets
+import uuid
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+from typing import Any, Final
+
+from sqlalchemy import insert, select, update
+
+from gateway.adapters.persistence.sqlite import _schema as s
+from gateway.adapters.persistence.sqlite._db import (
+    TENANT,
+    Db,
+    dec,
+    dec_opt,
+    enc,
+    invalid,
+    now,
+    req_text,
+)
+from gateway.domain.stores import ApiKeyRecord, IssuedApiKey, StoreError
+
+_ALPHABET: Final = "abcdefghijklmnopqrstuvwxyz0123456789"
+_SECRET = re.compile(r"gwk_([a-z0-9]{8})_[A-Za-z0-9_-]{43}")
+MAX_EXPIRY_DAYS: Final = 3650
+_PREFIX_RETRIES: Final = 5
+
+
+def _record(row: Any) -> ApiKeyRecord:
+    return ApiKeyRecord(
+        key_id=row.id,
+        service_account_id=row.service_account_id,
+        prefix=row.prefix,
+        created_at=dec(row.created_at),
+        expires_at=dec(row.expires_at),
+        revoked_at=dec_opt(row.revoked_at),
+    )
+
+
+class SqliteApiKeyStore:
+    def __init__(self, db: Db, pepper: bytes) -> None:
+        self._db = db
+        self._pepper = pepper
+
+    def _digest(self, secret: str) -> bytes:
+        return hmac.new(self._pepper, secret.encode("ascii"), hashlib.sha256).digest()
+
+    def issue(self, service_account_id: str, *, expires_in_days: int, actor: str) -> IssuedApiKey:
+        if not 1 <= expires_in_days <= MAX_EXPIRY_DAYS:
+            raise invalid()
+        req_text(actor)
+        created = now()
+        for _ in range(_PREFIX_RETRIES):
+            short = "".join(secrets.choice(_ALPHABET) for _ in range(8))
+            token = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode("ascii")
+            secret = f"gwk_{short}_{token}"
+            key_id = str(uuid.uuid4())
+            values = {
+                "tenant_id": TENANT,
+                "id": key_id,
+                "service_account_id": service_account_id,
+                "prefix": f"gwk_{short}",
+                "digest": self._digest(secret),
+                "created_at": enc(created),
+                "created_by": actor,
+                "expires_at": enc(created + timedelta(days=expires_in_days)),
+            }
+            try:
+                with self._db.tx() as conn:
+                    account = conn.execute(
+                        select(s.service_accounts.c.id).where(
+                            s.service_accounts.c.tenant_id == TENANT,
+                            s.service_accounts.c.id == service_account_id,
+                        )
+                    ).first()
+                    if account is None:
+                        raise KeyError(service_account_id)
+                    conn.execute(insert(s.api_keys).values(**values))
+                    row = conn.execute(
+                        select(s.api_keys).where(
+                            s.api_keys.c.tenant_id == TENANT, s.api_keys.c.id == key_id
+                        )
+                    ).one()
+            except StoreError:
+                # Prefix collision is the only expected unique violation: retry.
+                continue
+            return IssuedApiKey(record=_record(row), secret=secret)
+        raise StoreError()
+
+    def verify(self, presented: str, *, now: datetime) -> ApiKeyRecord | None:
+        if not isinstance(presented, str) or now.tzinfo is None:
+            return None
+        match = _SECRET.fullmatch(presented)
+        if match is None:
+            return None
+        prefix = f"gwk_{match.group(1)}"
+        candidate = self._digest(presented)
+        with self._db.tx() as conn:
+            row = conn.execute(
+                select(s.api_keys).where(
+                    s.api_keys.c.tenant_id == TENANT, s.api_keys.c.prefix == prefix
+                )
+            ).first()
+        # Compare against a dummy digest for unknown prefixes to keep timing uniform.
+        stored = bytes(row.digest) if row is not None else bytes(32)
+        equal = hmac.compare_digest(candidate, stored)
+        if row is None or not equal:
+            return None
+        if row.revoked_at is not None or dec(row.expires_at) <= now:
+            return None
+        return _record(row)
+
+    def revoke(self, key_id: str, *, actor: str) -> bool:
+        req_text(actor)
+        with self._db.tx() as conn:
+            row = conn.execute(
+                select(s.api_keys.c.id, s.api_keys.c.revoked_at).where(
+                    s.api_keys.c.tenant_id == TENANT, s.api_keys.c.id == key_id
+                )
+            ).first()
+            if row is None:
+                return False
+            if row.revoked_at is None:
+                conn.execute(
+                    update(s.api_keys)
+                    .where(s.api_keys.c.tenant_id == TENANT, s.api_keys.c.id == key_id)
+                    .values(revoked_at=enc(now()), revoked_by=actor)
+                )
+        return True
+
+    def list(self, service_account_id: str) -> Sequence[ApiKeyRecord]:
+        with self._db.tx() as conn:
+            rows = conn.execute(
+                select(s.api_keys)
+                .where(
+                    s.api_keys.c.tenant_id == TENANT,
+                    s.api_keys.c.service_account_id == service_account_id,
+                )
+                .order_by(s.api_keys.c.created_at.desc(), s.api_keys.c.id)
+            ).all()
+        return [_record(row) for row in rows]
