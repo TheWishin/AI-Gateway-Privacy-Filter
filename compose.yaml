@@ -71,4 +71,7 @@ networks:
 
 volumes:
   gateway-data:
+  # Fixed name, independent of the project folder: the model is pulled into it beforehand
+  # with a short-lived container (docs/runbooks/demo-d1-start.md section 5).
   ollama-models:
+    name: gateway-ai-ollama-models

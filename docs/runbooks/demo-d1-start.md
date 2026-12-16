@@ -149,15 +149,17 @@ docker compose up --build
 
 Das Compose-File veröffentlicht den Port nur auf `127.0.0.1:8080`, hält echte Anbieter standardmässig aus und bricht ohne `GATEWAY_ADMIN_PASSWORD` oder `GATEWAY_KEY_PEPPER` mit einer Meldung ab. Daten liegen im Volume `gateway-data`.
 
-Mit lokalem Klassifizierer (für die Demo nicht nötig): `GATEWAY_CLASSIFIER=ollama`, `GATEWAY_OLLAMA_MODEL` und `GATEWAY_OLLAMA_DIGEST` setzen, dann `docker compose --profile ollama up`. Der Container `ollama` hängt nur am internen Netz `classifier` (`10.213.89.0/28`, ohne Weg nach aussen) und lädt deshalb kein Modell herunter. Das Modell vorher einmal in das Volume laden, mit einem kurzlebigen Container am normalen Netz (der Volumename beginnt mit dem Namen des Projektordners):
+Mit lokalem Klassifizierer (für die Demo nicht nötig): `GATEWAY_CLASSIFIER=ollama`, `GATEWAY_OLLAMA_MODEL` und `GATEWAY_OLLAMA_DIGEST` setzen, dann `docker compose --profile ollama up`. Der Container `ollama` hängt nur am internen Netz `classifier` (`10.213.89.0/28`, ohne Weg nach aussen) und lädt deshalb kein Modell herunter. Das Modell vorher einmal in das Volume `gateway-ai-ollama-models` laden (fester Name, unabhängig vom Projektordner; ein früheres Volume `<projektordner>_ollama-models` wird nicht mehr verwendet), mit einem kurzlebigen Container am normalen Netz:
 
 ```bash
 docker run -d --rm --name gw-ollama-pull -e OLLAMA_NO_CLOUD=1 \
-  -v "$(basename "$PWD")_ollama-models:/root/.ollama" ollama/ollama:0.40.22
+  -v gateway-ai-ollama-models:/root/.ollama ollama/ollama:0.40.22
 docker exec gw-ollama-pull ollama pull "$GATEWAY_OLLAMA_MODEL"
-docker exec gw-ollama-pull ollama list   # Digest mit GATEWAY_OLLAMA_DIGEST vergleichen
+docker exec gw-ollama-pull ollama list   # Spalte ID = die ersten 12 Zeichen des Digests
 docker stop gw-ollama-pull
 ```
+
+`ollama list` zeigt vom Digest nur die ersten 12 Zeichen: mit dem Anfang von `GATEWAY_OLLAMA_DIGEST` vergleichen. Den vollen Digest prüft das Gateway selbst (siehe unten). Weil das Volume zuerst ausserhalb von Compose entsteht, kann Compose beim nächsten Start warnen, das Volume bestehe schon; das ist erwartet.
 
 Das Gateway löst `ollama` statisch auf (`extra_hosts`) und verbindet nur zu Loopback oder zu Adressen in `GATEWAY_OLLAMA_ALLOWED_CIDRS` (Standard `10.213.89.0/28`). Läuft der Container nicht, fragt das Gateway keinen anderen Rechner: Anfragen enden mit 503 `PRIVACY_UNAVAILABLE`. Beim Start und in `/health/ready` prüft das Gateway Modell und Digest (ohne Text); `/health/ready` meldet 503, bis die Prüfung gelingt, und fragt den Klassifizierer höchstens alle 10 Sekunden.
 

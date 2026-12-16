@@ -53,3 +53,13 @@ def test_gateway_resolves_ollama_statically_and_allows_only_that_network() -> No
     assert tuple(allowed.split(",")) == DEFAULT_OLLAMA_ALLOWED_CIDRS
     networks = [ipaddress.ip_network(value) for value in DEFAULT_OLLAMA_ALLOWED_CIDRS]
     assert any(ipaddress.ip_address(ollama_address) in network for network in networks)
+
+
+def test_model_volume_has_the_fixed_name_the_start_guide_pulls_into() -> None:
+    """Compose would derive the name from the lower-cased project folder; the start guide loads
+    the model with a separate container and must hit the same volume."""
+    compose = _compose()
+    assert "ollama-models:/root/.ollama" in compose["services"]["ollama"]["volumes"]
+    name = compose["volumes"]["ollama-models"]["name"]
+    guide = (REPO_ROOT / "docs" / "runbooks" / "demo-d1-start.md").read_text()
+    assert f"-v {name}:/root/.ollama" in guide

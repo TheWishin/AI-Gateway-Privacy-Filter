@@ -1,7 +1,9 @@
 """Egress limits of the Ollama adapter over real sockets (egress-providers-01 and -02).
 
 A scripted runtime on 127.0.0.1 answers ``/api/tags`` and ``/api/chat``. Name resolution is
-simulated by wrapping ``socket.getaddrinfo``; no external network is used.
+simulated by wrapping ``socket.getaddrinfo``; no external network is used. Spies on httpcore's
+socket backend and on httpx's decoders show what never happens: no connection to a refused
+address, no decompression of an answer.
 """
 
 from __future__ import annotations
@@ -10,14 +12,17 @@ import gzip
 import json
 import socket
 import time
+import zlib
 from collections.abc import Callable, Iterator
 from typing import Any
 
+import httpcore
 import httpx
 import pytest
 from gw_inference import transport
 from gw_inference.ollama import OllamaClassifier, OllamaSettings
 from gw_privacy.types import ClassificationContext, DetectionResult, DetectionStatus
+from httpx._decoders import DeflateDecoder, GZipDecoder
 
 from tests.scripted_server import Connection, json_response, lan_address, scripted_server
 from tests.unit.inference.conftest import DIGEST, MODEL, chat_envelope, model_output, tags_body
@@ -76,7 +81,40 @@ def resolver(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, list[str]]]:
     yield answers
 
 
-def test_name_answered_by_a_lan_host_gets_no_text(resolver: dict[str, list[str]]) -> None:
+@pytest.fixture
+def connects(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Host argument of every TCP connect attempt of httpcore's socket backend."""
+    attempts: list[str] = []
+    original = httpcore.SyncBackend.connect_tcp
+
+    def spy(
+        self: httpcore.SyncBackend, host: str, port: int, *args: Any, **kwargs: Any
+    ) -> httpcore.NetworkStream:
+        attempts.append(host)
+        return original(self, host, port, *args, **kwargs)
+
+    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", spy)
+    return attempts
+
+
+@pytest.fixture
+def decoded(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Name of the decoder for every chunk httpx's gzip or deflate decoder is given."""
+    calls: list[str] = []
+    for decoder in (GZipDecoder, DeflateDecoder):
+
+        def spy(self: Any, data: bytes, _original: Any = decoder.decode) -> bytes:
+            calls.append(type(self).__name__)
+            result: bytes = _original(self, data)
+            return result
+
+        monkeypatch.setattr(decoder, "decode", spy)
+    return calls
+
+
+def test_name_answered_by_a_lan_host_gets_no_text(
+    resolver: dict[str, list[str]], connects: list[str]
+) -> None:
     """The finding: with the container down, "ollama" resolves to a LAN host that claims the
     pinned model and digest. That stand-in listens here and must receive nothing."""
     address = lan_address()
@@ -90,17 +128,26 @@ def test_name_answered_by_a_lan_host_gets_no_text(resolver: dict[str, list[str]]
         assert _classifier("ollama", server.port).check_ready() is False
     assert server.connections == 0
     assert requests == []
+    assert connects == []
 
 
-def test_private_lan_address_outside_the_allowed_networks_is_refused(
-    resolver: dict[str, list[str]],
+@pytest.mark.parametrize(
+    "answer", ["192.168.178.20", "10.213.89.16", "8.8.8.8", "169.254.169.254", "::ffff:8.8.8.8"]
+)
+def test_address_outside_the_allowed_networks_is_never_connected(
+    resolver: dict[str, list[str]], connects: list[str], answer: str
 ) -> None:
-    resolver["ollama"] = ["192.168.178.20"]
+    """Holds on every machine: the address is refused before any connection attempt."""
+    resolver["ollama"] = [answer]
     classifier = _classifier("ollama", 9, allowed_networks=("10.213.89.0/28",))
     assert _classify(classifier).reason == "UNAVAILABLE"
+    assert classifier.check_ready() is False
+    assert connects == []
 
 
-def test_loopback_answer_is_used_and_resolved_once(resolver: dict[str, list[str]]) -> None:
+def test_loopback_answer_is_used_and_resolved_once(
+    resolver: dict[str, list[str]], connects: list[str]
+) -> None:
     requests: list[tuple[str, bytes]] = []
     with scripted_server(_runtime(requests)) as server:
         resolver["ollama"] = ["127.0.0.1"]
@@ -110,13 +157,17 @@ def test_loopback_answer_is_used_and_resolved_once(resolver: dict[str, list[str]
     # One lookup, one connection for pin check and chat; the checked address is connected.
     assert resolver["lookups"] == ["ollama"]
     assert server.connections == 1
+    assert connects == ["127.0.0.1"]
 
 
-def test_only_allowed_addresses_of_an_answer_are_connected(resolver: dict[str, list[str]]) -> None:
+def test_only_allowed_addresses_of_an_answer_are_connected(
+    resolver: dict[str, list[str]], connects: list[str]
+) -> None:
     requests: list[tuple[str, bytes]] = []
     with scripted_server(_runtime(requests)) as server:
         resolver["ollama"] = ["192.0.2.10", "127.0.0.1"]
         assert _classify(_classifier("ollama", server.port)).status is DetectionStatus.COMPLETE
+    assert connects == ["127.0.0.1"]
 
 
 def test_requests_ask_for_identity_encoding() -> None:
@@ -132,20 +183,33 @@ def test_requests_ask_for_identity_encoding() -> None:
         assert request.headers["user-agent"] == "gateway-ai"
 
 
-def test_compressed_answer_is_refused_without_decompressing() -> None:
-    bomb = gzip.compress(b" " * (8 * 1024 * 1024))
+@pytest.mark.parametrize(
+    ("encoding", "compress"),
+    [
+        ("Content-Encoding: gzip\r\n", gzip.compress),
+        ("Content-Encoding: deflate\r\n", zlib.compress),
+        ("Content-Encoding: GZIP\r\n", gzip.compress),
+        ("Content-Encoding: identity\r\nContent-Encoding: gzip\r\n", gzip.compress),
+    ],
+    ids=["gzip", "deflate", "upper-case", "two-headers"],
+)
+def test_compressed_answer_is_refused_without_decompressing(
+    decoded: list[str], encoding: str, compress: Callable[[bytes], bytes]
+) -> None:
+    body = compress(b" " * (8 * 1024 * 1024))
 
     def script(connection: Connection) -> None:
         connection.read_request()
         head = (
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\n"
-            f"Content-Length: {len(bomb)}\r\n\r\n"
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+            f"{encoding}Content-Length: {len(body)}\r\n\r\n"
         )
-        connection.send(head.encode() + bomb)
+        connection.send(head.encode() + body)
 
     with scripted_server(script) as server:
         result = _classify(_classifier("127.0.0.1", server.port))
     assert (result.status, result.reason) == (DetectionStatus.INCOMPLETE, "RESPONSE_INVALID")
+    assert decoded == []
 
 
 def test_declared_length_over_the_cap_is_refused_before_reading() -> None:

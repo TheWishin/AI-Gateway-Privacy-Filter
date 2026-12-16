@@ -5,8 +5,9 @@ that drips header or body bytes, sends endless ``1xx`` interim answers or stalls
 headers can hold a call far beyond its deadline. ``DeadlineTransport`` gives httpcore a network
 backend that bounds every connect, TLS handshake, write and read by the time left until the
 deadline of the current call (``deadline_scope``) and stops after ``MAX_INTERIM_RESPONSES``
-interim answers. An overrun raises an httpcore timeout; httpcore then closes the connection and
-httpx raises its own timeout exception.
+interim answers. A write is bounded as a whole, also over plain TCP, where httpcore would set
+the timeout again before every partial ``send()``. An overrun raises an httpcore timeout;
+httpcore then closes the connection and httpx raises its own timeout exception.
 
 The backend resolves the host once and connects to exactly the resolved address (no second
 lookup inside ``socket.create_connection``). With ``address_allowed`` it connects only to
@@ -132,11 +133,29 @@ class _DeadlineStream(httpcore.NetworkStream):
         self._head, self._scanned, self._interim = bytearray(), 0, 0
         bounded, limiting = _bounded(timeout, httpcore.WriteTimeout)
         try:
-            self._inner.write(buffer, bounded)
+            self._write(buffer, bounded)
         except httpcore.TimeoutException:
             if limiting is not None:
                 limiting.overrun = True
             raise
+
+    def _write(self, buffer: bytes, timeout: float | None) -> None:
+        """Write ``buffer`` within ``timeout`` as a whole (security review egress-providers-03)."""
+        sock = self._inner.get_extra_info("socket")
+        if type(sock) is not socket.socket or self._inner.get_extra_info("ssl_object") is not None:
+            # TLS: CPython bounds a whole SSL write by the socket timeout.
+            self._inner.write(buffer, timeout)
+            return
+        # Plain TCP: httpcore sets the timeout again before every partial send(), so a peer
+        # that drains in bursts could stretch one write far past the deadline. CPython bounds
+        # sendall as a whole by the socket timeout.
+        try:
+            sock.settimeout(timeout)
+            sock.sendall(buffer)
+        except TimeoutError:
+            raise httpcore.WriteTimeout("write timed out") from None
+        except OSError:
+            raise httpcore.WriteError("write failed") from None
 
     def close(self) -> None:
         self._inner.close()
