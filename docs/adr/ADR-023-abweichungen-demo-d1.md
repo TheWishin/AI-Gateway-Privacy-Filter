@@ -126,6 +126,6 @@ Master v0.2 §02, §04, §05, §06, §08, §11; Team Charter §13; `docs/securit
 
 - D1-01, D1-09, D1-10 setzen AB-1 bis AB-6 und AB-9 bis AB-10 um.
 - R0: DB-02 bereitet AB-1 und AB-3 vor (Migrationen mit `tenant_id`, Standardmandant).
-- R1: ROUTE-01 löst AB-4 ab, PRIV-01 AB-7 und AB-8, COST-01 AB-9 für einen Mandanten. Für AB-11 fehlt ein Ticket in `backlog.json` (Vorschlag: Abnahmekriterium in PRIV-01).
+- R1: ROUTE-01 löst AB-4 ab, PRIV-01 AB-7 und AB-8, COST-01 AB-9 für einen Mandanten. Für AB-11 fehlt ein Ticket in `backlog.json` (Vorschlag: Abnahmekriterium in PRIV-01), ebenso für AB-12 (Vorschlag: eigenes Ticket bei den Regel-Tickets ST-RULE).
 - R2: IAM-01 und DB-01 lösen AB-1 bis AB-3 ab, POL-02 AB-5, COST-02 den Rest von AB-9.
 - PILOT: OPS-01 und OPS-03 lösen AB-10 ab; AB-6 endet mit GP-19 und der Providerprüfung (LEG-01).
