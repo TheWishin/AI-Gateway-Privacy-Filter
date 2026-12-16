@@ -410,7 +410,8 @@ def test_reason_code_set_covers_every_adapter_code() -> None:
     from gw_inference import ollama
     from gw_privacy import heuristics
 
-    codes = set(re.findall(r'_Incomplete\("([A-Z_]+)"\)', pyinspect.getsource(ollama)))
+    ollama_source = pyinspect.getsource(ollama)
+    codes = set(re.findall(r'(?:_Incomplete|incomplete)\("([A-Z_]+)"', ollama_source))
     codes |= set(re.findall(r'incomplete\("([A-Z_]+)"', pyinspect.getsource(heuristics)))
     contract = _contract_codes()
     assert {
@@ -421,9 +422,9 @@ def test_reason_code_set_covers_every_adapter_code() -> None:
     } <= contract
     assert {"VALIDATOR_FAULT"} <= contract
     codes |= contract
-    assert {"CLASSIFIER_BUSY", "TIMEOUT", "HEURISTIC_FAULT"} <= codes
-    assert codes <= common.DETECTION_REASON_CODES
-    assert {"BUDGET_EXHAUSTED", "SKIPPED"} <= common.DETECTION_REASON_CODES
+    assert {"CLASSIFIER_BUSY", "TIMEOUT", "ADAPTER_FAULT", "HEURISTIC_FAULT"} <= codes
+    # Both ways: no produced code is missing, and no listed code is produced by nothing.
+    assert codes | {"BUDGET_EXHAUSTED", "SKIPPED"} == common.DETECTION_REASON_CODES
 
 
 def _unavailable_lines(caplog: pytest.LogCaptureFixture) -> list[tuple[str, object, object]]:

@@ -284,7 +284,13 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
 
     bind_host = env.get("GATEWAY_BIND_HOST", "127.0.0.1").strip() or "127.0.0.1"
     port_raw = env.get("GATEWAY_PORT", "8080")
-    if not port_raw.isdigit() or not 1 <= int(port_raw) <= 65535:
+    # ASCII digits only and at most 5 of them: str.isdigit() also accepts superscripts and
+    # other scripts, and int() of a very long digit string raises a plain ValueError.
+    if (
+        not (port_raw.isascii() and port_raw.isdigit())
+        or len(port_raw) > 5
+        or not 1 <= int(port_raw) <= 65535
+    ):
         raise ConfigError("GATEWAY_PORT muss eine Portnummer zwischen 1 und 65535 sein.")
 
     classifier = env.get("GATEWAY_CLASSIFIER", "heuristic").strip() or "heuristic"
