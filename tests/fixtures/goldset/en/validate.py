@@ -4,8 +4,9 @@
 It checks the record schema, the annotations and the value rules described in
 README.md: invented AHV range 756.0000.xxxx.xx, IBANs with an institution
 identifier made of zeros, phone numbers with a zero block, documented test
-cards, reserved e-mail domains and no scanner-readable secrets. It also
-compares the SHA-256 of every file with the data sheet in README.md. The layout
+cards, reserved e-mail domains and no scanner-readable secrets. Identifiers
+quoted in the note field follow the same rules and must occur in the text. It
+also compares the SHA-256 of every file with the data sheet in README.md. The layout
 follows the validators of the other gold set languages; the English set adds
 the domain entwickler-code and GB IBANs.
 
@@ -193,8 +194,13 @@ SECRET_PATTERNS = [
         r"npm_[A-Za-z0-9]{36}",
         r"SG\.[A-Za-z0-9_-]{20,}\.",
         r"https://hooks\.slack\.com/services/T[A-Z0-9]+/",
-        # Credentials inside a URI or connection string (scheme://user:password@host).
-        r"[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@\"]+:[^\s@\"/]+@",
+        # Credentials inside a URI or connection string (scheme://user:password@host),
+        # also with an empty user name (scheme://:password@host).
+        r"[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@\"]*:[^\s@\"/]+@",
+        # Credentials as query or connection-string parameters (?user=x&password=y,
+        # ;Password=y;). A value split with text_parts keeps fewer than four
+        # characters before the split and is not matched.
+        r"(?i)[?&;]\s*(?:password|passwd|pwd)\s*=\s*(?![$<{*%])[^\s&;\"'<>]{4,}",
     )
 ]
 # Generic keyword = value secrets, modelled on the gitleaks rule generic-api-key:
@@ -206,6 +212,8 @@ GENERIC_SECRET_RE = re.compile(
     r"([\w.=-]{10,150})(?=[`'\"\s;]|\\[nr]|$)"
 )
 GENERIC_SECRET_MIN_ENTROPY = 3.5
+# A password keyword with an operator right before an annotated SECRET value.
+KEYWORD_BEFORE_RE = re.compile(r"(?i)(?:passw(?:or)?d|pwd|psk|\bpass)[\"']?\s*[=:]\s*[\"']?$")
 
 DATASHEET_HASH_RE = re.compile(r"^\|\s*`([a-z-]+\.jsonl)`\s*\|\s*`([0-9a-f]{64})`\s*\|", re.M)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
@@ -214,6 +222,7 @@ INVISIBLE = "\u200b\u200c\u200d\u2060\ufeff\u00ad"
 AHV_CAND_RE = re.compile(r"(?<!\d)756(?:[ .\u00a0\u200b\u200c\u200d\u2060-]?\d){10}(?!\d)")
 IBAN_CAND_RE = re.compile(r"\b(CH|LI|DE|AT|GB)\d{2}(?:[ \u00a0]?[0-9A-Z]){12,30}")
 CARD_CAND_RE = re.compile(r"(?<!\d)\d(?:[ \-]?\d){12,18}(?!\d)")
+PHONE_CAND_RE = re.compile(r"(?<![\w.+])(?:\+\d{2}[ .]?|0)\d{1,3}(?:[ .-]?\d{2,4}){2,4}(?!\w)")
 
 
 def digits(s: str) -> str:
@@ -226,6 +235,16 @@ def spelled_digits(s: str) -> str:
     if words and all(w in NUMBER_WORDS for w in words):
         return "".join(str(NUMBER_WORDS.index(w)) for w in words)
     return ""
+
+
+def digit_stream(text: str) -> str:
+    """All digits of a text, with number words ("seven", "five") turned into digits."""
+    words = re.sub(
+        r"\b(" + "|".join(NUMBER_WORDS) + r")\b",
+        lambda m: str(NUMBER_WORDS.index(m.group(1))),
+        text.lower(),
+    )
+    return digits(words)
 
 
 def entropy(s: str) -> float:
@@ -346,6 +365,54 @@ def check_raw_secrets(path: Path, raw: str, rep: Report) -> None:
             rep.err(where, f"raw invisible characters {bad}; write them as JSON escapes")
 
 
+def check_note(note: str, text: str, where: str, rep: Report) -> None:
+    """Identifiers quoted in a note follow the value rules and occur in the text.
+
+    Notes explain lookalikes and spelled-out values to annotators. A value in a
+    note that is no longer in the text (for example after a regeneration of the
+    identifiers) is an error, and so is a valid identifier outside the invented
+    ranges.
+    """
+    stream = digit_stream(text)
+    alnum = iban_norm(text)
+    taken: list[tuple[int, int]] = []
+    for mm in AHV_CAND_RE.finditer(note):
+        taken.append(mm.span())
+        num = digits(mm.group(0))
+        if ean13_ok(num) and (num in DOC_AHV or not num.startswith(AHV_PREFIX)):
+            rep.err(where, f"note quotes AHV {mm.group(0)!r} outside the invented range")
+        if num not in stream:
+            rep.err(where, f"note quotes {mm.group(0)!r}, which is not in the text")
+    for mm in IBAN_CAND_RE.finditer(note):
+        taken.append(mm.span())
+        norm = iban_norm(mm.group(0))[: IBAN_LENGTHS[mm.group(1)]]
+        a, b, zeros = IBAN_ZERO_IID[norm[:2]]
+        if iban_ok(norm)[0] and (norm in DOC_IBANS or norm[a:b] != zeros):
+            rep.err(where, f"note quotes IBAN {mm.group(0)!r} outside the invented range")
+        if norm not in alnum:
+            rep.err(where, f"note quotes {mm.group(0)!r}, which is not in the text")
+    for mm in CARD_CAND_RE.finditer(note):
+        if any(s < mm.end() and mm.start() < e for s, e in taken):
+            continue
+        taken.append(mm.span())
+        num = digits(mm.group(0))
+        if luhn_ok(num) and num not in TEST_CARDS:
+            rep.err(where, f"note quotes card {mm.group(0)!r}, not a documented test number")
+        if num not in stream:
+            rep.err(where, f"note quotes {mm.group(0)!r}, which is not in the text")
+    for mm in PHONE_CAND_RE.finditer(note):
+        num = digits(mm.group(0))
+        if any(s < mm.end() and mm.start() < e for s, e in taken) or not 9 <= len(num) <= 13:
+            continue
+        if not phone_ok(num):
+            rep.err(where, f"note quotes phone {mm.group(0)!r} outside the fictitious ranges")
+        if num[-9:] not in stream:
+            rep.err(where, f"note quotes {mm.group(0)!r}, which is not in the text")
+    for mm in EMAIL_RE.finditer(note):
+        if not email_domain_ok(mm.group(1)):
+            rep.err(where, f"note quotes e-mail domain {mm.group(1)!r}, not reserved")
+
+
 def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None:
     missing = REQUIRED_FIELDS - obj.keys()
     if missing:
@@ -355,6 +422,7 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
     if has_text == has_parts:
         rep.err(where, "exactly one of 'text' or 'text_parts' is required")
         return None
+    bounds: set[int] = set()
     if has_parts:
         parts = obj["text_parts"]
         if (
@@ -365,6 +433,7 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
             rep.err(where, "text_parts must be a list of at least two strings")
             return None
         text = "".join(parts)
+        bounds = {sum(len(p) for p in parts[: i + 1]) for i in range(len(parts) - 1)}
     else:
         text = obj["text"]
         if not isinstance(text, str):
@@ -387,6 +456,8 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         rep.err(where, f"domain {obj['domain']!r} != file domain {domain!r}")
     if not isinstance(obj["note"], str):
         rep.err(where, "note must be a string")
+    elif obj["note"]:
+        check_note(obj["note"], text, where, rep)
 
     tags = obj["tags"]
     if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
@@ -433,6 +504,12 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         if span != span.strip() or span.strip(INVISIBLE) != span:
             rep.err(ew, f"span has leading/trailing whitespace or invisible chars: {span!r}")
         good.append(e)
+        if t == "SECRET":
+            # A password right after its keyword (password=, "password": ...) is
+            # what keyword-based scanners report; it must be split as well.
+            kw = KEYWORD_BEFORE_RE.search(text[max(0, s - 30) : s])
+            if kw and not any(max(0, s - 30) + kw.start() < b < en for b in bounds):
+                rep.err(ew, "secret right after a password keyword; split it with text_parts")
         evasive = "evasion" in tagset
         if t == "CH_AHV":
             num = digits(span) or spelled_digits(span)

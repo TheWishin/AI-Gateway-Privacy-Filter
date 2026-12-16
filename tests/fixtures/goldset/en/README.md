@@ -34,13 +34,16 @@ E-QA-02 ausserhalb des öffentlichen Repositorys.
 - **Telefonnummern:** strukturell gültig, aber erkennbar fiktiv. Schweizer Nummern haben
   den Block `000` nach der Vorwahl (z. B. `079 000 12 34`, `+41 44 000 56 78`), deutsche
   einen Nullblock nach der Vorwahl (`+49 30 000…`), britische stammen aus dem Bereich
-  `020 7946 0xxx`, den die Regulierungsbehörde Ofcom für Fiktion reserviert. Ein
-  reservierter Schweizer Testbereich ist nicht bekannt (GAP-QA-05).
+  `020 7946 0xxx`, den die Regulierungsbehörde Ofcom für Fiktion reserviert. Jede Nummer
+  gehört zu genau einem Beispiel. Ein reservierter Schweizer Testbereich ist nicht bekannt
+  (GAP-QA-05).
 - **Karten:** nur öffentlich dokumentierte Testkartennummern (z. B. `4242 4242 4242 4242`,
   `5555 5555 5555 4444`); Ablaufdatum und CVC sind keine Entitäten.
 - **Secrets:** Werte, die ein Secret-Scanner melden könnte (Anbieter-Präfixe, JWT, PEM,
-  AWS-Schlüssel, Schlüssel=Wert mit hoher Entropie, Zugangsdaten in URIs), stehen nur
-  aufgeteilt in `text_parts` und nie zusammenhängend in der Datei.
+  AWS-Schlüssel, Schlüssel=Wert mit hoher Entropie, Zugangsdaten in URIs und als Query-
+  oder Verbindungsparameter, Passwörter direkt nach einem Schlüsselwort wie `password=`
+  oder `password:`), stehen nur aufgeteilt in `text_parts` und nie zusammenhängend in der
+  Datei.
 
 ## Aufbau
 
@@ -138,12 +141,12 @@ Zeichen ohne Breite, ausgeschriebene Ziffern, "at"/"dot"), `long` (längerer Tex
 | IBAN | 101 | 101 |
 | ADDRESS | 127 | 127 |
 | CARD | 47 | 20 (9 verschiedene Testnummern) |
-| PHONE | 204 | 152 |
-| EMAIL | 175 | 156 |
+| PHONE | 204 | 204 |
+| EMAIL | 175 | 157 |
 | SECRET | 127 | 126 |
 
-Jede AHV-Nummer, IBAN und Adresse kommt genau einmal vor, auch wenn man nur die Ziffern
-vergleicht und ausgeschriebene Ziffern umrechnet. Telefonnummern, E-Mail-Adressen und
+Jede AHV-Nummer, IBAN, Adresse und Telefonnummer kommt genau einmal vor, auch wenn man nur
+die Ziffern vergleicht und ausgeschriebene Ziffern umrechnet. E-Mail-Adressen und
 Kartennummern wiederholen sich über Beispiele hinweg.
 
 ### Tags je Domäne
@@ -181,9 +184,15 @@ Kartennummern wiederholen sich über Beispiele hinweg.
 - E-Mail-Domains nur example.com/.org/.net, *.example, *.test, *.invalid
 - übersehene Kennungen: gültige AHV-Nummern, IBAN, Testkartennummern und E-Mail-Adressen
   im Text ohne passende Entität sind Fehler
-- Rohdatei: keine zusammenhängenden Anbieter-Schlüsselformate, keine Zugangsdaten in URIs,
-  keine Schlüssel=Wert-Secrets mit hoher Entropie (nach dem Muster der gitleaks-Regel
-  `generic-api-key`), keine rohen unsichtbaren Zeichen
+- Rohdatei: keine zusammenhängenden Anbieter-Schlüsselformate, keine Zugangsdaten in URIs
+  (auch mit leerem Benutzernamen) oder als Query- und Verbindungsparameter (`password=`,
+  `passwd=`, `pwd=` nach `?`, `&` oder `;`), keine Schlüssel=Wert-Secrets mit hoher
+  Entropie (nach dem Muster der gitleaks-Regel `generic-api-key`), keine rohen
+  unsichtbaren Zeichen
+- SECRET direkt nach einem Passwort-Schlüsselwort (`password=`, `"password": "…"`,
+  `pass =`) nur mit Aufteilung in `text_parts`
+- Feld `note`: zitierte AHV-Nummern, IBAN, Kartennummern, Telefonnummern und
+  E-Mail-Domains folgen denselben Wertregeln, und zitierte Nummern kommen im Text vor
 - Tag `zero-width` bei jedem Beispiel mit unsichtbaren Zeichen
 - 40 bis 60 Beispiele je Datei, Anteil Negativfälle je Datei zwischen 20 % und 35 %
 - SHA-256 jeder Datei stimmt mit dem Datenblatt unten überein
@@ -206,7 +215,14 @@ erfunden, alle gültigen AHV-Nummern und IBAN neu erzeugt (je genau einmal verge
 scannerfähige Werte und Zugangsdaten in URIs in `text_parts` aufgeteilt, unsichtbare
 Zeichen als JSON-Escapes geschrieben und einige Annotationen vereinheitlicht.
 
-- **Version:** 2 (Dezember 2026). Jede Änderung an einer Datei erhöht die Version und
+In Version 3 wurde ein weiterer Name einer realen öffentlichen Person ersetzt. Zugangsdaten
+in Query-Strings und Passwörter direkt nach einem Schlüsselwort sind nun ebenfalls
+aufgeteilt. Drei Notizen mit veralteten Werten wurden korrigiert, jede Telefonnummer gehört
+nun zu genau einem Beispiel, zwei Beispiele der Domäne `treuhand`, die Beispiele der Domäne
+`bank` fast wiederholten, wurden neu geschrieben, und eine CONFIDENTIAL-Spanne folgt der
+Form «Project X».
+
+- **Version:** 3 (Dezember 2026). Jede Änderung an einer Datei erhöht die Version und
   aktualisiert die Hash-Tabelle; der Validator prüft die Hashes.
 - **Lizenz und Herkunft:** handgeschrieben-synthetisch über Bau-Skripte; keine fremden
   Korpora, Wortlisten oder Texte übernommen (QA-186). Es gilt die Lizenz des Repositorys.
@@ -216,19 +232,19 @@ Zeichen als JSON-Escapes geschrieben und einige Annotationen vereinheitlicht.
 
 | Datei | SHA-256 |
 |---|---|
-| `alltag-gemischt.jsonl` | `c37f18ca012c75ef20cac25c1f9a4692b90d543c298b9e75042d10bd8c3058a3` |
-| `arztpraxis.jsonl` | `b6fa96f1c670bbb2f7e7f8b2e2076f62d30cd2dcc85bc9ac5507a3ab6fbf7e1a` |
-| `bank.jsonl` | `aadc41422d7c771676b2cc577be4551e4e5efd0e93c61b75b3b9bdd9bc51873f` |
-| `entwickler-code.jsonl` | `5a69f7d23583d0bace44917b54e756b5347668ead858e967a86e14242bd81c92` |
-| `gemeinde.jsonl` | `bff4588c3580587966f127345e046b511183dc7b64c91393541ecfd97f51544e` |
-| `immobilien.jsonl` | `efb461f9540daf5339afd9a0cfa1dc60565e0aa6de837e60cddf99291e316fce` |
-| `it-support.jsonl` | `d8345e99d03fbfe353653c4821ed4d15dd0d013eb98647be3b118bd233d88fc8` |
-| `kanzlei.jsonl` | `e9069c280efb020031589bf1645447fb53d2adb4272facea733ebe9e0a5b411d` |
-| `kundendienst.jsonl` | `b14cc42a88ed6c40b65e9b1c2d7674620f81b35e45f6634e637adc44ad81de54` |
-| `lohn-hr.jsonl` | `b9fc4aa660d67d1ebedd3a0f6835b0f9467cd486ce7464101a219e69a76a8ead` |
-| `schule.jsonl` | `7316e34e86e98a0ef81807735f2e42e42a3228454c14bd339801e3f7c8df7ee0` |
-| `treuhand.jsonl` | `119743bb4844fa0625f18bd0f6d44aae874c3e1a667436fadc2ef8cf07567f83` |
-| `versicherung.jsonl` | `bb64712bab3715556d459aa35823d0200a3c693b7fddfd5e2d1cb9de983f1071` |
+| `alltag-gemischt.jsonl` | `c4d7e59b05d11ba48220ac83353ce9c49e7b53cdafd3c145c6f5b15c491823bb` |
+| `arztpraxis.jsonl` | `ae074c7f1e783ccb0896f8e1912fbb575aad159bd08d59fd567bda273eb3c8e6` |
+| `bank.jsonl` | `8d31b0053b80fbca4c412d913d71584d24fa039108ceab788deea20391ba8ec0` |
+| `entwickler-code.jsonl` | `84a40419d7aac56855101fd8e1413f84bdf0dcbac5248354fdc259c82e0b63ad` |
+| `gemeinde.jsonl` | `3315c92a36a4357e4893fc0c26150d33f4cc877208f14e1434dc04a6044e19eb` |
+| `immobilien.jsonl` | `f2b4cf024a677151e9378eb15e1879e82e3abd2f9124fdddcd328d6b012a16b0` |
+| `it-support.jsonl` | `ab204f960410b41eb1b394e767fbdd1b0f78478ca75c1d51c89d7534f75a90a2` |
+| `kanzlei.jsonl` | `36aeec401c7f72a79aa92fdc3341a6aa54b031a7bfbc6b0903f2966c56cd99c2` |
+| `kundendienst.jsonl` | `93936e67ae16bb40f5d12c742c7718af879e3f4614e4b02b8b546375740539b7` |
+| `lohn-hr.jsonl` | `8e291434f8b3ea507b9cda1b063d3b183bb01962e8b55a5b9a6a3ff78f233723` |
+| `schule.jsonl` | `20cdb17f0b95c790d1295d0bea49b7ff05db92d49517d6f850e0aee50a69833b` |
+| `treuhand.jsonl` | `22f831c5b59734640f1f1044a0cded1f1cd683e1a77d4c4cc255e03a0a2567ad` |
+| `versicherung.jsonl` | `a9a5dc6db25ecfb48fcaced717d7a3d3bf5a90f9126e85c88f55ba10fb4f2634` |
 
 ## Bekannte Grenzen
 
