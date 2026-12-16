@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from functools import lru_cache
 from typing import Final
 
 from gw_privacy.rules._common import Candidate, ean13_valid, luhn_valid, mod97
@@ -212,10 +211,14 @@ def find_ahv(view: str) -> list[Candidate]:
         found.append(
             Candidate(match.start(), match.end(), EntityType.CH_AHV, certainty, RECOGNIZER_AHV)
         )
-    covered = [(item.start, item.end) for item in found]
+    # View positions of the strict matches: a loose match that overlaps one is skipped. One
+    # lookup per match instead of a scan over all strict matches (linear, dos-limits-01).
+    covered = bytearray(len(view))
+    for item in found:
+        covered[item.start : item.end] = b"\x01" * (item.end - item.start)
     for match in _AHV_LOOSE.finditer(view):
         start, end = match.span()
-        if any(start < other_end and other_start < end for other_start, other_end in covered):
+        if covered.find(1, start, end) != -1:
             continue
         digits = "".join(char for char in match.group() if char.isdigit())
         if ean13_valid(digits):
@@ -256,19 +259,38 @@ _IIN_RANGES: Final[tuple[tuple[int, int, frozenset[int]], ...]] = (
 )
 
 
+#: Issuer prefixes have at most this many digits.
+_IIN_DIGITS: Final = 4
+
+
+def _card_length_tables() -> tuple[tuple[frozenset[int], ...], ...]:
+    """``tables[n][value]``: card lengths of the issuer ranges that an ``n``-digit head with the
+    integer ``value`` belongs to (n = 0 to 4). The privacy core keeps no cache keyed by request
+    text (INV-13, threat model LP-20): this static table replaces one."""
+    shared: dict[frozenset[int], frozenset[int]] = {}
+    tables: list[tuple[frozenset[int], ...]] = []
+    for size in range(_IIN_DIGITS + 1):
+        lengths: list[set[int]] = [set() for _ in range(10**size)]
+        for low, high, allowed in _IIN_RANGES:
+            width = len(str(low))
+            if width > size:
+                continue
+            scale = 10 ** (size - width)
+            for value in range(low * scale, (high + 1) * scale):
+                lengths[value] |= allowed
+        tables.append(
+            tuple(shared.setdefault(frozenset(item), frozenset(item)) for item in lengths)
+        )
+    return tuple(tables)
+
+
+_CARD_LENGTHS: Final = _card_length_tables()
+
+
 def card_lengths(digits: str) -> frozenset[int]:
-    """Card lengths of the issuer ranges that the leading ``digits`` belong to."""
-    return _card_lengths(digits[:4])
-
-
-@lru_cache(maxsize=4096)
-def _card_lengths(head: str) -> frozenset[int]:
-    lengths: set[int] = set()
-    for low, high, allowed in _IIN_RANGES:
-        width = len(str(low))
-        if len(head) >= width and low <= int(head[:width]) <= high:
-            lengths |= allowed
-    return frozenset(lengths)
+    """Card lengths of the issuer ranges that the leading ``digits`` (ASCII) belong to."""
+    head = digits[:_IIN_DIGITS]
+    return _CARD_LENGTHS[len(head)][int(head) if head else 0]
 
 
 def _known_iin(digits: str) -> bool:

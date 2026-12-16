@@ -45,7 +45,10 @@ target-version = "py312"
 extend-exclude = ["spikes", "apps/web", "docs"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PL", "T20", "LOG", "G", "BLE", "ASYNC"]
+select = [
+    "E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PL", "T20", "LOG", "G", "BLE", "ASYNC",
+    "TID251",  # banned APIs, see flake8-tidy-imports below
+]
 ignore = [
     "PLR0913",  # explicit keyword parameters are preferred over parameter objects in ports
     "PLR2004",  # limits are named where they matter; tests use literals
@@ -60,6 +63,14 @@ ignore = [
 "tests/**" = ["S101", "S105", "S106", "PLR0915", "PLC0415"]
 "scripts/**" = ["T201", "S603", "S607", "E501"]
 "tests/fixtures/goldset/**/validate.py" = ["E501", "T201", "PLR0912", "PLW2901", "SIM102", "PLE2515"]
+# The memoization ban (TID251) applies to the privacy core and the inference adapter only.
+"!packages/{privacy,inference}/src/**" = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# INV-13 and threat model LP-20: no cache with request text as key or value, no reuse
+# across requests. tests/architecture/test_core_purity.py checks the same without ruff.
+"functools.lru_cache".msg = "No memoization in packages/privacy or packages/inference: a cache keeps request text across requests (INV-13, LP-20). Use a static table or an uncached call."
+"functools.cache".msg = "No memoization in packages/privacy or packages/inference: a cache keeps request text across requests (INV-13, LP-20). Use a static table or an uncached call."
 
 [tool.mypy]
 python_version = "3.12"

@@ -147,3 +147,25 @@ def composition_seconds() -> frozenset[int]:
             if len(parts) == 2:
                 seconds.add(int(parts[1], 16))
     return frozenset(seconds)
+
+
+def cut_blockers(seconds: frozenset[int]) -> frozenset[int]:
+    """Code points before which NFKC can reorder or compose, so no segment may start there.
+
+    These are non-starters (combining class not 0), possible second parts of a canonical
+    composition (``seconds``) and characters whose NFKC form starts with one of them. Only a
+    character with a decomposition mapping changes under NFKC; all of these, like all
+    non-starters, lie below U+30000. Built once from the Unicode data, never from a text.
+    """
+    blockers = set(seconds)
+    for code_point in range(0x30000):
+        if 0xD800 <= code_point <= 0xDFFF:
+            continue
+        char = chr(code_point)
+        if unicodedata.combining(char):
+            blockers.add(code_point)
+        elif unicodedata.decomposition(char):
+            head = unicodedata.normalize("NFKC", char)[:1]
+            if not head or unicodedata.combining(head) or ord(head) in seconds:
+                blockers.add(code_point)
+    return frozenset(blockers)

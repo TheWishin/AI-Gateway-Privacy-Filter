@@ -22,13 +22,13 @@ import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from functools import lru_cache
 from typing import Final
 
 from gw_privacy.normalize._chars import (
     REMOVABLE_PATTERN,
     SEGMENT_FLOOD_PATTERN,
     composition_seconds,
+    cut_blockers,
     has_blocked_characters,
 )
 
@@ -44,7 +44,9 @@ _MIN_EXPANSION_BUDGET: Final = 256
 
 _ASCII_REMOVABLE: Final = re.compile(r"[\x00-\x08\x0e-\x1b\x7f]")
 _SURROGATE: Final = re.compile("[\ud800-\udfff]")
-_SECONDS: Final = composition_seconds()
+#: Static table from the Unicode data. The privacy core keeps no cache keyed by request text
+#: (INV-13, threat model LP-20): no ``functools.lru_cache`` or ``functools.cache``.
+_NO_CUT_BEFORE: Final = cut_blockers(composition_seconds())
 
 
 class NormalizationError(Exception):
@@ -167,10 +169,7 @@ def _normalize_segments(kept: str, kept_index: Sequence[int]) -> tuple[str, list
     for position in range(1, count + 1):
         if position < count and not _cut_before(kept[position]):
             continue
-        if position - segment_start == 1:
-            normalized = _nfkc_char(kept[segment_start])
-        else:
-            normalized = unicodedata.normalize("NFKC", kept[segment_start:position])
+        normalized = unicodedata.normalize("NFKC", kept[segment_start:position])
         if not normalized:
             raise NormalizationError("MAPPING_INCONSISTENT")
         parts.append(normalized)
@@ -183,19 +182,11 @@ def _normalize_segments(kept: str, kept_index: Sequence[int]) -> tuple[str, list
     return analysis, offsets
 
 
-@lru_cache(maxsize=4096)
-def _nfkc_char(char: str) -> str:
-    return unicodedata.normalize("NFKC", char)
-
-
-@lru_cache(maxsize=4096)
 def _cut_before(char: str) -> bool:
     """True if NFKC cannot reorder or compose across a cut directly before ``char``.
 
     That holds when ``char`` and the first character of its NFKC form are starters
-    (combining class 0) that never occur as the second part of a canonical composition.
+    (combining class 0) that never occur as the second part of a canonical composition
+    (table ``_NO_CUT_BEFORE``).
     """
-    if unicodedata.combining(char) != 0 or ord(char) in _SECONDS:
-        return False
-    head = _nfkc_char(char)[:1]
-    return bool(head) and unicodedata.combining(head) == 0 and ord(head) not in _SECONDS
+    return ord(char) not in _NO_CUT_BEFORE
