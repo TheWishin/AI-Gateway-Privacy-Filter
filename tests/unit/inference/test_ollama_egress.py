@@ -121,7 +121,7 @@ def test_name_answered_by_a_lan_host_gets_no_text(
     if address is None:
         pytest.skip("no non-loopback address on this machine")
     requests: list[tuple[str, bytes]] = []
-    with scripted_server(_runtime(requests), host="0.0.0.0") as server:  # noqa: S104
+    with scripted_server(_runtime(requests), host="0.0.0.0") as server:  # noqa: S104 - stand-in LAN host for the test
         resolver["ollama"] = [address]
         result = _classify(_classifier("ollama", server.port))
         assert (result.status, result.reason) == (DetectionStatus.INCOMPLETE, "UNAVAILABLE")
