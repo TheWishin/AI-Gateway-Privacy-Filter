@@ -5,11 +5,12 @@ The CI generates CycloneDX SBOMs for the Python and the web dependencies. This s
 compares every third-party component with the policy file:
 
 * a licence expression that the allowlist satisfies passes;
-* a missing or unknown licence, a licence outside the allowlist and a denied licence
-  (copyleft and similar) fail;
-* such a component passes only with a documented exception for exactly this package,
-  licence and scope. Exceptions for denied licences may cover development tools, never
-  shipped (runtime) code.
+* every other licence fails unless a documented exception covers exactly this package,
+  licence and scope;
+* only a licence that the policy marks as needing a review (``review_required_prefixes``,
+  for example MPL-2.0) can be excepted for shipped (runtime) code. A missing or unknown
+  licence, any other licence outside the allowlist and a denied licence (copyleft and
+  similar) can be excepted for development tools only.
 
 Every component of a ``--runtime-sbom`` has the scope ``runtime`` unless npm marks it as
 a development dependency; components that appear only in a ``--dev-sbom`` have the scope
@@ -30,7 +31,7 @@ import re
 import sys
 import tomllib
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 from pathlib import Path
 from typing import Any
@@ -50,8 +51,9 @@ class Verdict(IntEnum):
     """Result of a licence expression against the policy, ordered from best to worst."""
 
     ALLOWED = 0
-    NOT_LISTED = 1
-    DENIED = 2
+    REVIEW_REQUIRED = 1
+    NOT_LISTED = 2
+    DENIED = 3
 
 
 # --- SPDX licence expressions --------------------------------------------------------
@@ -218,6 +220,7 @@ class Policy:
     allowed: frozenset[str]
     allowed_exceptions: frozenset[str]
     denied_prefixes: tuple[str, ...]
+    review_prefixes: tuple[str, ...]
     license_names: Mapping[str, str]
     first_party: frozenset[str]
     exceptions: tuple[LicenseException, ...]
@@ -228,6 +231,8 @@ class Policy:
             return Verdict.ALLOWED
         if key.startswith(self.denied_prefixes):
             return Verdict.DENIED
+        if key.startswith(self.review_prefixes):
+            return Verdict.REVIEW_REQUIRED
         return Verdict.NOT_LISTED
 
     def evaluate(self, expression: Expr | None) -> Verdict:
@@ -299,6 +304,11 @@ def _load_exception(raw: object, index: int, policy: Policy) -> LicenseException
         raise InputError(f"{where}: licence {license_text} is allowed, no exception needed")
     if verdict is Verdict.DENIED and "runtime" in scopes:
         raise InputError(f"{where}: a denied licence can never be excepted for runtime code")
+    if verdict is Verdict.NOT_LISTED and "runtime" in scopes:
+        raise InputError(
+            f"{where}: a missing, unknown or unlisted licence can never be excepted for "
+            "runtime code; only licences in review_required_prefixes can"
+        )
     return LicenseException(
         ecosystem=ecosystem,
         packages=frozenset(normalize_name(ecosystem, name) for name in packages),
@@ -334,6 +344,10 @@ def load_policy(path: Path) -> Policy:
         denied_prefixes=tuple(
             item.casefold() for item in _string_list(licenses, "denied_prefixes", "licenses")
         ),
+        review_prefixes=tuple(
+            item.casefold()
+            for item in _string_list(licenses, "review_required_prefixes", "licenses")
+        ),
         license_names={key.strip(): value for key, value in names.items()},
         first_party=frozenset(_string_list(first_party, "names", "first_party")),
         exceptions=(),
@@ -344,14 +358,7 @@ def load_policy(path: Path) -> Policy:
     exceptions = tuple(
         _load_exception(raw, index, policy) for index, raw in enumerate(raw_exceptions)
     )
-    return Policy(
-        allowed=policy.allowed,
-        allowed_exceptions=policy.allowed_exceptions,
-        denied_prefixes=policy.denied_prefixes,
-        license_names=policy.license_names,
-        first_party=policy.first_party,
-        exceptions=exceptions,
-    )
+    return replace(policy, exceptions=exceptions)
 
 
 # --- SBOM components ----------------------------------------------------------------
@@ -405,22 +412,19 @@ def _entry_expression(entry: Mapping[str, Any], names: Mapping[str, str]) -> Exp
 
 
 def component_expression(raw: Mapping[str, Any], names: Mapping[str, str]) -> Expr | None:
-    """Combine the licence entries of a component (AND); precise SPDX entries win.
+    """Combine all licence entries of a component (AND).
 
-    cyclonedx-py lists SPDX ids and expressions from the package metadata next to licence
-    names taken from trove classifiers. Following PEP 639, the classifiers only count when
-    a package declares no SPDX licence at all.
+    cyclonedx-py already applies PEP 639: for a package with a ``License-Expression`` it
+    writes that expression alone and ignores the deprecated ``License`` field and the trove
+    classifiers. Several entries therefore come from the deprecated metadata, where an SPDX
+    id from the ``License`` field and a classifier are equally binding: ``License: MIT``
+    next to a GPL classifier is a conflict and must not pass as MIT. A classifier name
+    counts as the licence that ``license_names`` maps it to, so a classifier that names the
+    licence of another entry adds nothing; an unmapped name stays unrecognised and fails.
     """
     entries = [entry for entry in raw.get("licenses") or [] if isinstance(entry, Mapping)]
-    precise = [
-        entry
-        for entry in entries
-        if "expression" in entry
-        or (isinstance(entry.get("license"), Mapping) and "id" in entry["license"])
-    ]
-    chosen = precise or entries
     expressions: dict[str, Expr] = {}
-    for entry in chosen:
+    for entry in entries:
         expression = _entry_expression(entry, names)
         expressions.setdefault(canonical(expression).casefold(), expression)
     if not expressions:
@@ -519,6 +523,8 @@ class Outcome:
 def _verdict_note(component: Component, verdict: Verdict) -> str:
     if component.expression is None:
         return "no licence information"
+    if verdict is Verdict.REVIEW_REQUIRED:
+        return "licence needs a review, allowed only with a documented exception"
     if verdict is Verdict.NOT_LISTED:
         return "licence not on the allowlist"
     if component.scope == "runtime":

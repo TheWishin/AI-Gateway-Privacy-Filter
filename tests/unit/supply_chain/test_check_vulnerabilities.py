@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +87,35 @@ MODERATE = {
 }
 
 
+# Stand-in for pip-audit: like the real tool it refuses a package listed twice, and it
+# reports one synthetic advisory for numpy 2.2.6.
+FAKE_PIP_AUDIT = """\
+import json
+import sys
+
+args = sys.argv[1:]
+requirements = args[args.index("--requirement") + 1]
+output = args[args.index("--output") + 1]
+dependencies = []
+with open(requirements, encoding="utf-8") as handle:
+    for line in handle.read().split():
+        name, version = line.split("==")
+        if any(item["name"] == name for item in dependencies):
+            sys.exit(f"package {name} has duplicate requirements")
+        vulns = []
+        if (name, version) == ("numpy", "2.2.6"):
+            vulns = [{"id": "PYSEC-2099-7", "aliases": [], "fix_versions": ["2.3.5"]}]
+        dependencies.append({"name": name, "version": version, "vulns": vulns})
+with open(output, "w", encoding="utf-8") as handle:
+    json.dump({"dependencies": dependencies}, handle)
+"""
+MARKER_SPLIT = (
+    "numpy==2.3.5 ; python_full_version >= '3.12'\n"
+    "numpy==2.2.6 ; python_full_version < '3.12'\n"
+    "Idna==3.10\n"
+)
+
+
 def npm_report(vulnerabilities: dict[str, Any], total: int = 12) -> dict[str, Any]:
     return {
         "auditReportVersion": 2,
@@ -151,13 +181,31 @@ class TestIgnoreList:
 class TestRequirements:
     def test_markers_are_removed_so_platform_packages_count(self) -> None:
         text = 'colorama==0.4.6 ; sys_platform == "win32"\n# comment\n\nidna==3.10\n'
-        stripped = sca.strip_markers(text)
-        assert stripped == "colorama==0.4.6\nidna==3.10\n"
-        assert sca.parse_requirements(stripped) == {"colorama": "0.4.6", "idna": "3.10"}
+        assert sca.pinned_requirements(text) == [("colorama", "0.4.6"), ("idna", "3.10")]
+
+    def test_every_version_of_a_marker_split_package_counts(self) -> None:
+        pins = sca.pinned_requirements(MARKER_SPLIT)
+        assert pins == [("numpy", "2.3.5"), ("numpy", "2.2.6"), ("idna", "3.10")]
+        assert sca.requirement_files(pins) == [
+            {"numpy": "2.3.5", "idna": "3.10"},
+            {"numpy": "2.2.6"},
+        ]
+
+    def test_one_version_under_two_markers_counts_once(self) -> None:
+        text = "tzdata==2026.1 ; sys_platform == 'win32'\ntzdata==2026.1 ; os_name == 'nt'\n"
+        assert sca.pinned_requirements(text) == [("tzdata", "2026.1")]
+
+    @pytest.mark.parametrize(
+        "text",
+        ["requests>=2\n", "-e ./packages/privacy\n", "demo @ https://example.test/demo.whl\n"],
+    )
+    def test_lines_without_a_pin_are_rejected(self, text: str) -> None:
+        with pytest.raises(sca.InputError, match="expected name==version"):
+            sca.pinned_requirements(text)
 
     def test_requirements_without_pins_are_rejected(self) -> None:
         with pytest.raises(sca.InputError, match="no pinned requirements"):
-            sca.parse_requirements("requests>=2\n")
+            sca.pinned_requirements("# only a comment\n\n")
 
 
 class TestPipAudit:
@@ -318,6 +366,28 @@ class TestMain:
         report_path = write(tmp_path, "npm-audit.json", "not json")
         arguments = ["npm", "--report", str(report_path), "--ignores", str(IGNORES)]
         assert sca.main(arguments) == 2
+
+    def test_marker_split_versions_are_audited_in_separate_runs(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        script = write(tmp_path, "fake_pip_audit.py", FAKE_PIP_AUDIT)
+        wrapper = write(
+            tmp_path, "pip-audit", f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n'
+        )
+        wrapper.chmod(0o755)
+        requirements = write(tmp_path, "requirements.txt", MARKER_SPLIT)
+        arguments = ["python", "--requirements", str(requirements), "--pip-audit", str(wrapper)]
+        code = sca.main([*arguments, "--ignores", str(IGNORES), "--today", TODAY.isoformat()])
+        output = capsys.readouterr().out
+        assert code == 1
+        assert "packages audited: 3" in output
+        assert "  - pypi numpy 2.2.6: PYSEC-2099-7" in output
+
+    def test_saved_report_cannot_cover_marker_split_versions(self, tmp_path: Path) -> None:
+        requirements = write(tmp_path, "requirements.txt", MARKER_SPLIT)
+        report_path = write(tmp_path, "pip-audit.json", json.dumps(PYYAML_REPORT))
+        arguments = ["python", "--requirements", str(requirements), "--report", str(report_path)]
+        assert sca.main([*arguments, "--ignores", str(IGNORES)]) == 2
 
     def test_missing_scanner_exits_with_2(self, tmp_path: Path) -> None:
         requirements = write(tmp_path, "requirements.txt", "idna==3.10\n")

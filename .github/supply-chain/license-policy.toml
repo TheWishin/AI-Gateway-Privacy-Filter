@@ -28,9 +28,7 @@ allowed = [
 # SPDX licence exceptions that do not add obligations; none are needed yet.
 allowed_exceptions = []
 # Licences that can never be excepted for shipped (runtime) code: strong copyleft,
-# source-available and non-commercial licences (class X in section 6). Prefix match.
-# Everything else outside the allowlist (for example MPL-2.0, LGPL, BlueOak) needs an
-# exception below, and so does a missing or unknown licence.
+# source-available and non-commercial licences (denylist in section 6). Prefix match.
 denied_prefixes = [
     "GPL-",
     "AGPL-",
@@ -39,6 +37,16 @@ denied_prefixes = [
     "CC-BY-NC-",
     "CC-BY-ND-",
     "CC-BY-SA-",
+]
+# Licences that need a review ("Review-pflichtig" in section 6). Prefix match. Only these
+# can be excepted for shipped (runtime) code, each with an exception below. Every other
+# licence outside the allowlist (for example BlueOak-1.0.0, EUPL-1.2, RSAL, a Commons
+# Clause), and a missing or unknown licence, is never allowed in shipped code; an exception
+# can cover it for development tools only.
+review_required_prefixes = [
+    "MPL-2.0",
+    "LGPL-",
+    "CC-BY-4.0",
 ]
 
 [license_names]

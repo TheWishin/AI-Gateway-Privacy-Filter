@@ -2,21 +2,33 @@
 """Secret scan with gitleaks for the CI gate (SEC-01).
 
 ``scan --target history`` scans every commit reachable from HEAD (on a pull request the
-merge commit, so the branch and main); ``scan --target worktree`` scans the files of the
-checkout that can reach the repository: tracked files and new files that git does not
-ignore. Both run the pinned gitleaks binary with the repository configuration
-``.gitleaks.toml``. Secrets are redacted, inline ``gitleaks:allow`` comments are ignored
-and a ``.gitleaksignore`` file is refused, so every exception is a reviewed entry in
-``.gitleaks.toml``. A shallow checkout is refused for the history scan.
+merge commit, so the branch and main), merge commits included: for a merge, gitleaks sees
+what it adds beyond an automatic merge (``git log --diff-merges=remerge``).
+``scan --target worktree`` scans the files of the checkout that can reach the repository:
+tracked files and new files that git does not ignore. Both run the pinned gitleaks binary
+with the repository configuration ``.gitleaks.toml``. Secrets are redacted, inline
+``gitleaks:allow`` comments are ignored and a ``.gitleaksignore`` file is refused, so
+every exception is a reviewed entry in ``.gitleaks.toml``. A shallow checkout is refused
+for the history scan.
+
+The rules are the default rules of the pinned gitleaks release, vendored in
+``.github/supply-chain/gitleaks-default-rules.toml`` without the global path allowlist of
+the embedded default, which skips lockfiles, SVG files, archives, vendored packages and
+more. Only binary image and font formats stay skipped. Before every run the script checks
+that the vendored rules are the ones embedded in the gitleaks binary it runs, and that
+``.gitleaks.toml`` adds no global or rule-wide exception.
 
 ``selftest`` proves that the gate blocks: it plants fake secrets, generated at runtime,
-in the working tree and in the history of temporary git repositories, and requires
-gitleaks to report them with the repository configuration. The cleaned working tree of
-the second repository must pass.
+in the working tree and in the history of temporary git repositories (also in a lockfile,
+an SVG file and a merge commit) and requires gitleaks to report each of them with the
+repository configuration. The cleaned working tree of the second repository must pass.
+
+``vendor-rules`` writes the vendored default rules from the upstream configuration of a
+gitleaks release (``config/gitleaks.toml``); use it when the pinned version changes.
 
 The output names rule, file, line and commit, never a secret value.
 Exit codes: 0 no findings or self-test passed, 1 findings or self-test failed,
-2 gitleaks missing or failing, or unusable checkout.
+2 gitleaks missing or failing, unusable checkout or configuration.
 """
 
 from __future__ import annotations
@@ -24,24 +36,57 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import shutil
 import string
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONFIG = REPO_ROOT / ".gitleaks.toml"
+DEFAULT_RULES = REPO_ROOT / ".github" / "supply-chain" / "gitleaks-default-rules.toml"
 IGNORE_FILE = ".gitleaksignore"
 # gitleaks exits with 1 on errors; a distinct code for findings keeps both apart.
 LEAKS_EXIT_CODE = 42
 # Commits reachable from HEAD; other branches of the clone are not part of the change.
-HISTORY_LOG_OPTS = "--full-history HEAD"
+# git log -p shows no diff for merge commits by default; remerge shows what a merge adds
+# beyond the automatic merge (an "evil merge" or a conflict resolution).
+HISTORY_LOG_OPTS = "--full-history --diff-merges=remerge HEAD"
 TARGETS = ("history", "worktree")
+# The global path allowlist of the vendored default rules: binary images (SVG is text and
+# is scanned) and fonts. Every other path of the upstream allowlist is scanned.
+KEPT_GLOBAL_PATHS = (
+    r"(?i)\.(?:bmp|gif|jpe?g|png|tiff?)$",
+    r"(?i)\.(?:eot|[ot]tf|woff2?)$",
+)
+DEFAULT_RULES_HEADER = """\
+# Default rules of gitleaks {version}, vendored for the CI secret scan (SEC-01).
+#
+# Source: config/gitleaks.toml of the gitleaks release v{version}, the configuration that
+# the release binary embeds. .gitleaks.toml loads this file with [extend] path instead of
+# [extend] useDefault: the embedded default also brings a global allowlist that skips
+# lockfiles (package-lock.json, poetry.lock and others), SVG files, archives and document
+# formats, vendored and installed packages (node_modules/, vendor/, virtual environments,
+# *.dist-info/) and every path that contains "gitleaks.toml". Here the global allowlist
+# keeps only binary image and font formats. Apart from this header and the global "paths"
+# list, the file is the upstream text byte for byte; scripts/secret_scan.py refuses to run
+# if that text is not embedded in the gitleaks binary it runs.
+#
+# Do not edit by hand. To update for another gitleaks release, run
+#   python3 scripts/secret_scan.py vendor-rules --version <version> \\
+#     --upstream <config/gitleaks.toml of that release>
+# Documentation: docs/infrastructure/lieferketten-gate.md, section 3.
+"""
+_VERSION = re.compile(r"\A# Default rules of gitleaks (\d+\.\d+\.\d+),")
+_EXTEND_PATH = re.compile(
+    r"""^path\s*=\s*(?P<quote>['"])(?P<path>[^'"\n]*)(?P=quote)[ \t]*$""", re.M
+)
 # Rules the self-test must see: one default rule and the repository's own rule.
 SELFTEST_RULES = frozenset({"github-pat", "gateway-ai-api-key"})
 SELFTEST_GIT = (
@@ -56,11 +101,176 @@ SELFTEST_GIT = (
     "commit.gpgsign=false",
     "-c",
     "core.hooksPath=/dev/null",
+    "-c",
+    "merge.ff=false",
 )
 
 
 class SetupError(Exception):
-    """gitleaks or the checkout is unusable; the check exits with code 2."""
+    """gitleaks, the checkout or the configuration is unusable; the check exits with 2."""
+
+
+# --- Vendored default rules ------------------------------------------------------------
+
+
+def split_default_rules(text: str) -> tuple[str, str, str]:
+    """Split a gitleaks default configuration around the global allowlist ``paths`` list.
+
+    Returns the text from ``title`` up to the list, the list and the text after it. The
+    first and the last part are the upstream text; the header before ``title`` and the
+    list are not. Raises ValueError if the layout differs from the known one.
+    """
+    title = re.search(r"^title = ", text, re.M)
+    allowlist = re.search(r"^\[allowlist\]\n", text, re.M)
+    if title is None or allowlist is None or allowlist.start() < title.start():
+        raise ValueError("expected 'title' followed by the global [allowlist] table")
+    paths = re.compile(r"^paths = \[\n", re.M).search(text, allowlist.end())
+    if paths is None:
+        raise ValueError("the global [allowlist] has no 'paths' list")
+    end = re.compile(r"^\]\n", re.M).search(text, paths.end())
+    if end is None:
+        raise ValueError("the global 'paths' list is not closed")
+    if re.search(r"^\[", text[allowlist.end() : paths.start()], re.M):
+        raise ValueError("the 'paths' list does not belong to the global [allowlist]")
+    tail = text[end.end() :]
+    if not tail.startswith("regexes = [\n") or "\n[[rules]]\n" not in tail:
+        raise ValueError("expected the global 'regexes' list and the rules after 'paths'")
+    return text[title.start() : paths.start()], text[paths.start() : end.end()], tail
+
+
+def vendor_default_rules(upstream: str, version: str) -> str:
+    """The vendored default rules: upstream text with only the kept global paths."""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError(f"version {version!r} is not of the form X.Y.Z")
+    head, _, tail = split_default_rules(upstream)
+    paths = "".join(f"    '''{pattern}''',\n" for pattern in KEPT_GLOBAL_PATHS)
+    vendored = f"{DEFAULT_RULES_HEADER.format(version=version)}\n{head}paths = [\n{paths}]\n{tail}"
+    original, result = tomllib.loads(upstream), tomllib.loads(vendored)
+    if result["rules"] != original["rules"] or result["allowlist"]["paths"] != list(
+        KEPT_GLOBAL_PATHS
+    ):
+        raise ValueError("the vendored rules differ from upstream beyond the global paths")
+    return vendored
+
+
+def vendored_version(text: str) -> str:
+    match = _VERSION.match(text)
+    if match is None:
+        raise ValueError("the vendored default rules have no version header")
+    return match.group(1)
+
+
+def verify_default_rules(gitleaks: str, rules: Path = DEFAULT_RULES) -> None:
+    """Require the vendored default rules to be the ones embedded in the gitleaks binary.
+
+    The check needs no version output: the upstream parts of the vendored file must occur
+    byte for byte in the executable, which embeds its default configuration as text.
+    """
+    executable = shutil.which(gitleaks)
+    if executable is None:
+        raise SetupError(f"gitleaks executable not found: {gitleaks}")
+    try:
+        text = rules.read_text(encoding="utf-8")
+        head, _, tail = split_default_rules(text)
+        version = vendored_version(text)
+        binary = Path(executable).read_bytes()
+    except (OSError, ValueError) as error:
+        raise SetupError(f"vendored default rules {rules.name}: {error}") from error
+    if head.encode() not in binary or tail.encode() not in binary:
+        raise SetupError(
+            f"{rules.name} does not hold the default rules embedded in {executable}. "
+            f"The file names gitleaks {version}: run that version, or regenerate the file "
+            "for the pinned version with 'vendor-rules'; never edit it by hand."
+        )
+
+
+# --- Repository configuration ---------------------------------------------------------
+
+
+def _allowlist_problem(allowlist: object) -> str | None:
+    if not isinstance(allowlist, Mapping):
+        return "is not a table"
+    if not allowlist.get("targetRules"):
+        return "has no 'targetRules' (it would apply to every rule)"
+    if not allowlist.get("paths"):
+        return "has no 'paths' (it would apply to every file)"
+    criteria = [key for key in ("commits", "regexes", "stopwords") if allowlist.get(key)]
+    if criteria and str(allowlist.get("condition", "OR")).upper() != "AND":
+        # With the default condition OR, each criterion alone would allow a finding.
+        return f"combines 'paths' with {', '.join(criteria)} without condition = \"AND\""
+    return None
+
+
+def _config_problems(data: Mapping[str, Any]) -> list[str]:
+    """Settings that would weaken the scan beyond narrow, reviewed exceptions.
+
+    Every exception names the rules and the files it applies to; the vendored default
+    rules are used in full, with no rule switched off.
+    """
+    problems: list[str] = []
+    extend = data.get("extend")
+    if not isinstance(extend, Mapping) or set(extend) != {"path"}:
+        problems.append(
+            "[extend] must hold only 'path' (the vendored default rules); 'useDefault' would "
+            "bring back the global allowlist of the embedded default, 'disabledRules' would "
+            "switch rules off"
+        )
+    elif not isinstance(extend["path"], str) or Path(extend["path"]).is_absolute():
+        problems.append("[extend] path must be relative to the repository root")
+    if "allowlist" in data:
+        problems.append("a global [allowlist] table is not allowed")
+    raw_allowlists = data.get("allowlists", [])
+    allowlists = raw_allowlists if isinstance(raw_allowlists, list) else [raw_allowlists]
+    for index, allowlist in enumerate(allowlists):
+        problem = _allowlist_problem(allowlist)
+        if problem:
+            problems.append(f"allowlists[{index}] {problem}")
+    for rule in data.get("rules", []):
+        if isinstance(rule, Mapping) and ("allowlist" in rule or "allowlists" in rule):
+            problems.append(
+                f"rule {rule.get('id', '?')} has its own allowlist; exceptions belong in "
+                "[[allowlists]] with targetRules and paths"
+            )
+    return problems
+
+
+def resolved_config(config: Path, workdir: Path) -> Path:
+    """Write ``config`` with an absolute [extend] path into ``workdir`` and return the copy.
+
+    gitleaks resolves [extend] path against its working directory, and the scans run in
+    other directories (a copy of the worktree, temporary self-test repositories). In the
+    repository configuration the path is relative to the directory of the file. The copy
+    is refused if the configuration would weaken the scan (see ``_config_problems``).
+    """
+    try:
+        text = config.read_text(encoding="utf-8")
+        data = tomllib.loads(text)
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise SetupError(f"configuration {config.name}: {error}") from error
+    problems = _config_problems(data)
+    if problems:
+        raise SetupError(f"configuration {config.name}: {'; '.join(problems)}")
+    relative = data["extend"]["path"]
+    base = (config.parent / relative).resolve()
+    if not base.is_file():
+        raise SetupError(f"configuration {config.name}: [extend] path {relative} not found")
+    matches = [match for match in _EXTEND_PATH.finditer(text) if match["path"] == relative]
+    if len(matches) != 1:
+        raise SetupError(
+            f'configuration {config.name}: write [extend] path as path = "..." on a line of '
+            "its own, without a comment"
+        )
+    match = matches[0]
+    resolved_text = f"{text[: match.start()]}path = {json.dumps(str(base))}{text[match.end() :]}"
+    expected = {**data, "extend": {"path": str(base)}}
+    if tomllib.loads(resolved_text) != expected:
+        raise SetupError(f"configuration {config.name}: cannot resolve [extend] path")
+    resolved = workdir / "gitleaks.toml"
+    resolved.write_text(resolved_text, encoding="utf-8")
+    return resolved
+
+
+# --- Scans -----------------------------------------------------------------------------
 
 
 def gitleaks_command(
@@ -110,7 +320,8 @@ def run_gitleaks(
         report = Path(workdir) / "report.json"
         ignore_dir = Path(workdir) / "no-ignore-file"
         ignore_dir.mkdir()
-        command = gitleaks_command(gitleaks, target, config, report, ignore_dir)
+        resolved = resolved_config(config, Path(workdir))
+        command = gitleaks_command(gitleaks, target, resolved, report, ignore_dir)
         try:
             result = subprocess.run(
                 command, cwd=source, capture_output=quiet, text=True, check=False
@@ -260,6 +471,26 @@ def fake_gateway_key() -> str:
     return "gw" + "k_" + public + "_" + secret
 
 
+def fake_lockfile(credential: str) -> str:
+    """An npm lockfile whose ``resolved`` URL carries registry credentials."""
+    package = "node_modules/left-pad"
+    document = {
+        "name": "selftest",
+        "lockfileVersion": 3,
+        "packages": {
+            package: {
+                "version": "1.3.0",
+                "resolved": f"https://ci:{credential}@registry.example.test/left-pad-1.3.0.tgz",
+            }
+        },
+    }
+    return json.dumps(document, indent=2) + "\n"
+
+
+def fake_svg(token: str) -> str:
+    return f'<svg xmlns="http://www.w3.org/2000/svg"><!-- deploy token {token} --></svg>\n'
+
+
 def _git(repository: Path, *args: str) -> None:
     environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     try:
@@ -276,18 +507,81 @@ def _git(repository: Path, *args: str) -> None:
         raise SetupError(f"git {args[0]} failed in the self-test repository")
 
 
-def _rules(findings: Sequence[Mapping[str, Any]]) -> set[str]:
-    return {str(finding.get("RuleID")) for finding in findings}
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def _expect_rules(label: str, findings: Sequence[Mapping[str, Any]], rules: frozenset[str]) -> bool:
-    found = _rules(findings)
-    if rules <= found:
-        print(f"  ok: {label}: reported ({', '.join(sorted(rules))})")
+def _found(findings: Sequence[Mapping[str, Any]]) -> set[tuple[str, str]]:
+    return {(str(finding.get("RuleID")), str(finding.get("File"))) for finding in findings}
+
+
+def _expect(
+    label: str, findings: Sequence[Mapping[str, Any]], expected: set[tuple[str, str]]
+) -> bool:
+    found = _found(findings)
+    missing = expected - found
+    if not missing:
+        print(f"  ok: {label}: reported ({len(expected)} planted)")
         return True
-    missing = ", ".join(sorted(rules - found))
-    print(f"  FAILED: {label}: not reported: {missing} (reported: {sorted(found)})")
+    names = ", ".join(f"{rule} in {path}" for rule, path in sorted(missing))
+    print(f"  FAILED: {label}: not reported: {names} (reported: {sorted(found)})")
     return False
+
+
+def _plant_worktree(repository: Path) -> set[tuple[str, str]]:
+    """Fake secrets in the working tree; returns the expected (rule, file) findings."""
+    repository.mkdir(parents=True)
+    _git(repository, "init", "-q")
+    # An ignore pattern must not hide a tracked file.
+    _write(repository / ".gitignore", "*.env\n")
+    _write(repository / "config/settings.env", f"GITHUB_TOKEN={fake_github_token()}\n")
+    # Lockfiles and SVG files are skipped by the default allowlist of gitleaks, not here.
+    _write(repository / "web/package-lock.json", fake_lockfile(fake_github_token()))
+    _write(repository / "web/public/logo.svg", fake_svg(fake_github_token()))
+    tracked = ["config/settings.env", "web/package-lock.json", "web/public/logo.svg"]
+    _git(repository, "add", "--force", ".gitignore", *tracked)
+    # A new file counts before it is added, and the inline allow comment must not hide
+    # the key: the scan ignores such comments.
+    _write(repository / "app/client.py", f'API_KEY = "{fake_gateway_key()}"  # gitleaks:allow\n')
+    return {("github-pat", path) for path in tracked} | {("gateway-ai-api-key", "app/client.py")}
+
+
+def _plant_history(repository: Path) -> set[tuple[str, str]]:
+    """Fake secrets that later commits delete, one added by a merge commit only."""
+    repository.mkdir(parents=True)
+    _git(repository, "init", "-q")
+    _write(repository / "README.txt", "Self-test repository.\n")
+    _write(
+        repository / "deploy.env",
+        f"GITHUB_TOKEN={fake_github_token()}\nGATEWAY_KEY={fake_gateway_key()}\n",
+    )
+    _write(repository / "package-lock.json", fake_lockfile(fake_gateway_key()))
+    _git(repository, "add", "README.txt", "deploy.env", "package-lock.json")
+    _git(repository, "commit", "-q", "-m", "add deployment settings")
+    _git(repository, "rm", "-q", "deploy.env", "package-lock.json")
+    _git(repository, "commit", "-q", "-m", "remove deployment settings")
+    # A merge that adds a file beyond the automatic merge ("evil merge").
+    _git(repository, "checkout", "-q", "-b", "feature")
+    _write(repository / "feature.txt", "Feature branch.\n")
+    _git(repository, "add", "feature.txt")
+    _git(repository, "commit", "-q", "-m", "add feature")
+    _git(repository, "checkout", "-q", "main")
+    _write(repository / "main.txt", "Main branch.\n")
+    _git(repository, "add", "main.txt")
+    _git(repository, "commit", "-q", "-m", "add main")
+    _git(repository, "merge", "-q", "--no-commit", "feature")
+    _write(repository / "merge-notes.txt", f"token: {fake_github_token()}\n")
+    _git(repository, "add", "merge-notes.txt")
+    _git(repository, "commit", "-q", "-m", "merge feature")
+    _git(repository, "rm", "-q", "merge-notes.txt")
+    _git(repository, "commit", "-q", "-m", "remove merge notes")
+    return {
+        ("github-pat", "deploy.env"),
+        ("gateway-ai-api-key", "deploy.env"),
+        ("gateway-ai-api-key", "package-lock.json"),
+        ("github-pat", "merge-notes.txt"),
+    }
 
 
 def selftest(gitleaks: str, config: Path = CONFIG) -> int:
@@ -295,53 +589,47 @@ def selftest(gitleaks: str, config: Path = CONFIG) -> int:
     ok = True
     with tempfile.TemporaryDirectory(prefix="secret-selftest-") as workdir:
         planted = Path(workdir) / "planted"
-        (planted / "config").mkdir(parents=True)
-        (planted / "app").mkdir()
-        _git(planted, "init", "-q")
-        # An ignore pattern must not hide a tracked file.
-        (planted / ".gitignore").write_text("*.env\n", encoding="utf-8")
-        (planted / "config" / "settings.env").write_text(
-            f"GITHUB_TOKEN={fake_github_token()}\n", encoding="utf-8"
-        )
-        _git(planted, "add", "--force", ".gitignore", "config/settings.env")
-        # A new file counts before it is added, and the inline allow comment must not hide
-        # the key: the scan ignores such comments.
-        (planted / "app" / "client.py").write_text(
-            f'API_KEY = "{fake_gateway_key()}"  # gitleaks:allow\n', encoding="utf-8"
-        )
+        expected = _plant_worktree(planted)
         findings = scan_worktree(gitleaks, planted, config, quiet=True)
-        ok &= _expect_rules(
-            "working tree (tracked file under an ignore pattern, new file)",
+        ok &= _expect(
+            "working tree (tracked file under an ignore pattern, lockfile, SVG, new file)",
             findings,
-            SELFTEST_RULES,
+            expected,
         )
 
         repository = Path(workdir) / "repository"
-        repository.mkdir()
-        _git(repository, "init", "-q")
-        (repository / "README.txt").write_text("Self-test repository.\n", encoding="utf-8")
-        leaked = repository / "deploy.env"
-        leaked.write_text(
-            f"GITHUB_TOKEN={fake_github_token()}\nGATEWAY_KEY={fake_gateway_key()}\n",
-            encoding="utf-8",
-        )
-        _git(repository, "add", "README.txt", "deploy.env")
-        _git(repository, "commit", "-q", "-m", "add deployment settings")
-        _git(repository, "rm", "-q", "deploy.env")
-        _git(repository, "commit", "-q", "-m", "remove deployment settings")
+        expected = _plant_history(repository)
         findings = run_gitleaks(gitleaks, "history", repository, config, quiet=True)
-        ok &= _expect_rules("secrets removed in a later commit (history)", findings, SELFTEST_RULES)
+        ok &= _expect(
+            "history (secrets removed in later commits, lockfile, merge commit)",
+            findings,
+            expected,
+        )
 
         findings = scan_worktree(gitleaks, repository, config, quiet=True)
         if findings:
             print(
-                f"  FAILED: cleaned working tree: unexpected findings: {sorted(_rules(findings))}"
+                f"  FAILED: cleaned working tree: unexpected findings: {sorted(_found(findings))}"
             )
             ok = False
         else:
             print("  ok: cleaned working tree: no findings")
     print("Secret scan self-test passed." if ok else "Secret scan self-test FAILED.")
     return 0 if ok else 1
+
+
+# --- Command line ---------------------------------------------------------------------
+
+
+def write_vendored_rules(upstream: Path, version: str, output: Path = DEFAULT_RULES) -> int:
+    try:
+        text = vendor_default_rules(upstream.read_text(encoding="utf-8"), version)
+    except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
+        print(f"Cannot vendor the default rules: {error}")
+        return 2
+    output.write_text(text, encoding="utf-8")
+    print(f"Wrote {output.relative_to(REPO_ROOT) if output.is_relative_to(REPO_ROOT) else output}.")
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -351,8 +639,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     scan_parser = sub.add_parser("scan", help="scan this repository")
     scan_parser.add_argument("--target", choices=TARGETS, required=True)
     sub.add_parser("selftest", help="prove that planted fake secrets are reported")
+    vendor = sub.add_parser("vendor-rules", help="write the vendored default rules")
+    vendor.add_argument("--upstream", type=Path, required=True, help="config/gitleaks.toml")
+    vendor.add_argument("--version", required=True, help="gitleaks version, X.Y.Z")
     args = parser.parse_args(argv)
+    if args.command == "vendor-rules":
+        return write_vendored_rules(args.upstream, args.version)
     try:
+        verify_default_rules(args.gitleaks)
         if args.command == "scan":
             return scan(args.gitleaks, args.target)
         return selftest(args.gitleaks)

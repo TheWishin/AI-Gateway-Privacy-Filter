@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Suppressions of the Python security rules name a reason (SEC-01, SAST gate).
+
+ruff honours ``# noqa: S...`` on a line and ``# ruff: noqa: S...`` for a whole file, with
+or without an explanation. The gate requires:
+
+* a line suppression of a security rule (``S`` followed by digits) names the rule and a
+  reason after the codes: ``# noqa: S105 - recognizer id, not a secret``;
+* no file-level suppression of a security rule and no file-level suppression without
+  rule codes; a file-wide exception belongs in the reviewed per-file-ignores of
+  pyproject.toml.
+
+Blanket ``# noqa`` comments without rule codes are refused by ruff itself (rule PGH004,
+selected in the SAST job). Only comments count, never text in strings. Default scope:
+the tracked Python files and new ones that git does not ignore; explicit paths replace it
+(used by the self-test). The output names file, line and rule codes only.
+Exit codes: 0 compliant, 1 violations, 2 the files cannot be listed or there are none.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import re
+import subprocess
+import sys
+import tokenize
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+MIN_REASON_LENGTH = 10
+_CODE = r"[A-Z]+[0-9]+"
+_CODES = rf"{_CODE}(?:\s*,\s*{_CODE}|\s+{_CODE})*"
+FILE_LEVEL = re.compile(rf"#\s*(?:ruff|flake8)\s*:\s*noqa\b(?:\s*:\s*(?P<codes>{_CODES}))?", re.I)
+LINE_LEVEL = re.compile(rf"#\s*noqa\s*:\s*(?P<codes>{_CODES})(?P<rest>.*)$", re.I)
+REASON = re.compile(r"^\s*[-:]\s*(?P<reason>\S.*?)\s*$")
+SECURITY_CODE = re.compile(r"S[0-9]+")
+
+
+class SetupError(Exception):
+    """The files to check cannot be listed; exit code 2."""
+
+
+def repository_python_files() -> list[Path]:
+    """Tracked Python files and new ones that git does not ignore, as present on disk."""
+    command = ["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--cached", "--others"]
+    command += ["--exclude-standard", "--", "*.py"]
+    try:
+        result = subprocess.run(command, capture_output=True, check=False)
+    except OSError as error:
+        raise SetupError(f"cannot run git ({error})") from error
+    if result.returncode != 0:
+        raise SetupError(f"git ls-files failed with exit code {result.returncode}")
+    names = sorted({name for name in result.stdout.decode().split("\0") if name})
+    # A tracked file deleted in the checkout has nothing left to check.
+    return [REPO_ROOT / name for name in names if (REPO_ROOT / name).is_file()]
+
+
+def _comments(text: str) -> Iterator[tuple[int, str]]:
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.COMMENT:
+            yield token.start[0], token.string
+
+
+def _security_codes(codes: str | None) -> list[str]:
+    return [code for code in re.split(r"[\s,]+", codes or "") if SECURITY_CODE.fullmatch(code)]
+
+
+def check_text(name: str, text: str) -> list[str]:
+    """Violations in one file as ``name:line: message`` (no comment text is echoed)."""
+    problems: list[str] = []
+    try:
+        comments = list(_comments(text))
+    except (tokenize.TokenError, SyntaxError) as error:
+        return [f"{name}: cannot read the comments ({type(error).__name__})"]
+    for line, comment in comments:
+        file_level = FILE_LEVEL.search(comment)
+        if file_level:
+            security = _security_codes(file_level["codes"])
+            if file_level["codes"] is None or security:
+                rules = ", ".join(security) or "all rules"
+                problems.append(
+                    f"{name}:{line}: file-level suppression of {rules}; use a line "
+                    "suppression with a reason or the reviewed per-file-ignores"
+                )
+            continue
+        line_level = LINE_LEVEL.search(comment)
+        if line_level is None:
+            continue
+        security = _security_codes(line_level["codes"])
+        reason = REASON.match(line_level["rest"])
+        if security and (reason is None or len(reason["reason"]) < MIN_REASON_LENGTH):
+            problems.append(
+                f"{name}:{line}: suppression of {', '.join(security)} without a reason; "
+                f'write "# noqa: {security[0]} - <reason of at least {MIN_REASON_LENGTH} '
+                'characters>"'
+            )
+    return problems
+
+
+def check_files(paths: Sequence[Path]) -> list[str]:
+    problems: list[str] = []
+    for path in paths:
+        name = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            problems.append(f"{name}: cannot read ({type(error).__name__})")
+            continue
+        problems.extend(check_text(str(name), text))
+    return problems
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("paths", nargs="*", type=Path, help="files (default: the repository)")
+    args = parser.parse_args(argv)
+    try:
+        paths = [path.resolve() for path in args.paths] or repository_python_files()
+    except SetupError as error:
+        print(f"Suppression check could not run: {error}")
+        return 2
+    if not paths:
+        print("Suppression check could not run: no Python files.")
+        return 2
+    problems = check_files(paths)
+    if problems:
+        print(f"Suppression check: {len(problems)} violation(s) in {len(paths)} files:")
+        for problem in problems:
+            print(f"  - {problem}")
+        print("Docs: docs/infrastructure/lieferketten-gate.md, section 7.")
+        return 1
+    print(f"Suppression check: {len(paths)} files; every security suppression names a reason.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

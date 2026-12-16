@@ -145,7 +145,7 @@ jobs:
           echo "${GITLEAKS_SHA256}  $dir/gitleaks.tar.gz" | sha256sum --check --strict
           tar -xzf "$dir/gitleaks.tar.gz" -C "$dir" gitleaks
           "$dir/gitleaks" version
-      - name: Scan git history (every commit reachable from HEAD)
+      - name: Scan git history (every commit reachable from HEAD, merge commits included)
         if: ${{ !cancelled() && steps.gitleaks.outcome == 'success' }}
         run: python3 scripts/secret_scan.py --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" scan --target history
       - name: Scan working tree
@@ -172,7 +172,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "22"
+          # Exact release, so that npm audit is pinned too (npm 10.9.9).
+          node-version: "22.23.5"
           # No dependency cache in the gate jobs (cache poisoning, zizmor).
           package-manager-cache: false
       - name: Install audit tools (locked dependency group supply-chain)
@@ -212,7 +213,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "22"
+          # Exact release, so that npm sbom is pinned too (npm 10.9.9).
+          node-version: "22.23.5"
           # No dependency cache in the gate jobs (cache poisoning, zizmor).
           package-manager-cache: false
       - name: Install SBOM tools (locked dependency group supply-chain)
@@ -237,7 +239,7 @@ jobs:
           --runtime-sbom "$RUNNER_TEMP/sbom/web.cdx.json"
           --dev-sbom "$RUNNER_TEMP/sbom/python-dev.cdx.json"
           --dev-sbom "$RUNNER_TEMP/sbom/python-ci-tools.cdx.json"
-      - name: Self-test (planted copyleft and unlicensed dependencies must fail)
+      - name: Self-test (planted licence violations must fail)
         if: ${{ !cancelled() }}
         run: python3 scripts/supply_chain_selftest.py licenses
 
@@ -258,11 +260,15 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "22"
+          # Exact release (npm 10.9.9); the web rules need Node 22.18 or newer.
+          node-version: "22.23.5"
           # No dependency cache in the gate jobs (cache poisoning, zizmor).
           package-manager-cache: false
-      - name: Python (ruff rule group S, derived from bandit)
-        run: uv run --locked --only-dev ruff check --select S .
+      - name: Python (ruff rule group S, derived from bandit; blanket noqa refused)
+        run: uv run --locked --only-dev ruff check --select S,PGH004 .
+      - name: Python suppressions (every security noqa names a reason)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check_sast_suppressions.py
       - name: Install locked web dependencies
         if: ${{ !cancelled() }}
         working-directory: apps/web
@@ -271,3 +277,6 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: apps/web
         run: npm run sast
+      - name: Self-test (planted findings must be reported)
+        if: ${{ !cancelled() }}
+        run: uv run --locked --only-dev python3 scripts/supply_chain_selftest.py sast

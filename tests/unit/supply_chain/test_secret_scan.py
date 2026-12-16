@@ -92,7 +92,9 @@ def test_command_sets_the_gate_options() -> None:
     command = scan.gitleaks_command(
         "gitleaks", "history", Path("/cfg.toml"), Path("/report.json"), Path("/empty")
     )
-    assert command[:3] == ["gitleaks", "git", "--log-opts=--full-history HEAD"]
+    # Merge commits are scanned with what they add beyond the automatic merge.
+    log_opts = "--log-opts=--full-history --diff-merges=remerge HEAD"
+    assert command[:3] == ["gitleaks", "git", log_opts]
     for flag in ("--redact", "--ignore-gitleaks-allow", "--no-banner"):
         assert flag in command
     assert command[command.index("--exit-code") + 1] == str(scan.LEAKS_EXIT_CODE)
@@ -218,3 +220,202 @@ def test_fake_secrets_match_the_rules_the_selftest_expects() -> None:
     assert re.fullmatch("gh" + r"p_[0-9A-Za-z]{36}", scan.fake_github_token())
     assert scan.fake_gateway_key() != scan.fake_gateway_key()
     assert {"github-pat", rule["id"]} == scan.SELFTEST_RULES
+
+
+# --- Vendored default rules -----------------------------------------------------------
+
+UPSTREAM = r"""# upstream header
+title = "gitleaks config"
+minVersion = "v8.25.0"
+
+[allowlist]
+description = "global allow lists"
+paths = [
+    '''gitleaks\.toml''',
+    '''(?:^|/)(?:package-lock\.json|yarn\.lock)$''',
+    '''(?i)\.(?:bmp|gif|jpe?g|png|svg|tiff?)$''',
+]
+regexes = [
+    '''^\$(?:[A-Z_]+|[a-z_]+)$''',
+]
+
+[[rules]]
+id = "example-token"
+regex = '''exmpl_[a-z0-9]{20}'''
+keywords = ["exmpl_"]
+"""
+
+
+def test_vendored_rules_are_exactly_the_generator_output() -> None:
+    text = scan.DEFAULT_RULES.read_text(encoding="utf-8")
+    assert scan.vendor_default_rules(text, scan.vendored_version(text)) == text
+
+
+def test_vendored_rules_skip_only_binary_images_and_fonts() -> None:
+    data = tomllib.loads(scan.DEFAULT_RULES.read_text(encoding="utf-8"))
+    patterns = data["allowlist"]["paths"]
+    assert patterns == list(scan.KEPT_GLOBAL_PATHS)
+    skipped = ("apps/web/public/logo.png", "assets/photo.JPEG", "fonts/inter.woff2")
+    scanned = (
+        "apps/web/package-lock.json",
+        "apps/web/public/favicon.svg",
+        "node_modules/pkg/index.js",
+        "poetry.lock",
+        ".gitleaks.toml",
+        "docs/manual.pdf",
+        ".venv/lib/python3.12/site-packages/pkg/config.py",
+    )
+    for path in skipped:
+        assert any(re.search(pattern, path) for pattern in patterns), path
+    for path in scanned:
+        assert not any(re.search(pattern, path) for pattern in patterns), path
+    assert len(data["rules"]) > 200
+
+
+def test_vendoring_replaces_only_the_global_paths() -> None:
+    vendored = scan.vendor_default_rules(UPSTREAM, "8.30.1")
+    assert vendored.startswith("# Default rules of gitleaks 8.30.1,")
+    assert scan.vendored_version(vendored) == "8.30.1"
+    head, block, tail = scan.split_default_rules(vendored)
+    upstream_head, _, upstream_tail = scan.split_default_rules(UPSTREAM)
+    assert (head, tail) == (upstream_head, upstream_tail)
+    assert tomllib.loads(block.replace("paths", "x", 1))["x"] == list(scan.KEPT_GLOBAL_PATHS)
+    assert tomllib.loads(vendored)["rules"] == tomllib.loads(UPSTREAM)["rules"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("[allowlist]\n", "[allowlists]\n", "global \\[allowlist\\]"),
+        ("paths = [\n", "files = [\n", "no 'paths' list"),
+        ("regexes = [", "stopwords = [", "'regexes' list"),
+        ('description = "global allow lists"\n', "[other]\n", "does not belong"),
+    ],
+)
+def test_unknown_layout_of_the_upstream_rules_is_rejected(old: str, new: str, message: str) -> None:
+    assert old in UPSTREAM
+    with pytest.raises(ValueError, match=message):
+        scan.vendor_default_rules(UPSTREAM.replace(old, new), "8.30.1")
+
+
+def test_version_must_be_exact() -> None:
+    with pytest.raises(ValueError, match=r"X\.Y\.Z"):
+        scan.vendor_default_rules(UPSTREAM, "8.30")
+
+
+def write_binary(tmp_path: Path, content: bytes) -> str:
+    path = tmp_path / "gitleaks-binary"
+    path.write_bytes(content)
+    path.chmod(0o755)
+    return str(path)
+
+
+def test_rules_embedded_in_the_binary_pass_the_check(tmp_path: Path) -> None:
+    rules = tmp_path / "rules.toml"
+    rules.write_text(scan.vendor_default_rules(UPSTREAM, "8.30.1"), encoding="utf-8")
+    # The executable embeds the upstream file; the vendored header and paths differ.
+    binary = write_binary(tmp_path, b"\x7fELF\x00" + UPSTREAM.encode() + b"\x00more")
+    scan.verify_default_rules(binary, rules)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("exmpl_[a-z0-9]{20}", "exmpl_[a-z0-9]{40}"),  # a weakened rule
+        ('minVersion = "v8.25.0"', 'minVersion = "v8.0.0"'),  # the upstream head
+    ],
+)
+def test_edited_rules_fail_the_check(tmp_path: Path, old: str, new: str) -> None:
+    rules = tmp_path / "rules.toml"
+    rules.write_text(scan.vendor_default_rules(UPSTREAM, "8.30.1").replace(old, new), "utf-8")
+    binary = write_binary(tmp_path, UPSTREAM.encode())
+    with pytest.raises(scan.SetupError, match=r"names gitleaks 8\.30\.1"):
+        scan.verify_default_rules(binary, rules)
+
+
+def test_missing_executable_fails_the_check(tmp_path: Path) -> None:
+    with pytest.raises(scan.SetupError, match="not found"):
+        scan.verify_default_rules(str(tmp_path / "missing"))
+
+
+# --- Repository configuration ---------------------------------------------------------
+
+BASE_CONFIG = """
+title = "test"
+
+[extend]
+path = "rules/base.toml"
+
+[[rules]]
+id = "local-rule"
+regex = '''local_[a-z]{20}'''
+
+[[allowlists]]
+targetRules = ["local-rule"]
+paths = ['''(?:^|/)fixtures/one\\.txt$''']
+"""
+
+
+def write_config(tmp_path: Path, text: str = BASE_CONFIG) -> Path:
+    (tmp_path / "rules").mkdir(exist_ok=True)
+    (tmp_path / "rules" / "base.toml").write_text("title = 'base'\n", encoding="utf-8")
+    config = tmp_path / "config.toml"
+    config.write_text(text, encoding="utf-8")
+    return config
+
+
+def test_repository_config_holds_only_narrow_exceptions() -> None:
+    data = tomllib.loads(scan.CONFIG.read_text(encoding="utf-8"))
+    assert scan._config_problems(data) == []
+    assert data["extend"]["path"] == scan.DEFAULT_RULES.relative_to(REPO_ROOT).as_posix()
+
+
+def test_resolved_config_has_an_absolute_extend_path(tmp_path: Path) -> None:
+    config = write_config(tmp_path)
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    resolved = tomllib.loads(scan.resolved_config(config, workdir).read_text(encoding="utf-8"))
+    original = tomllib.loads(BASE_CONFIG)
+    assert resolved["extend"] == {"path": str(tmp_path / "rules" / "base.toml")}
+    assert {**resolved, "extend": None} == {**original, "extend": None}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ('path = "rules/base.toml"', "useDefault = true", "must hold only 'path'"),
+        ('path = "rules/base.toml"', 'path = "rules/base.toml"\ndisabledRules = ["x"]', "only"),
+        ('path = "rules/base.toml"', 'path = "/etc/base.toml"', "relative"),
+        ('path = "rules/base.toml"', 'path = "rules/missing.toml"', "not found"),
+        ('path = "rules/base.toml"', 'path = "rules/base.toml"  # rules', "line of its own"),
+        ("[[allowlists]]\n", '[allowlist]\npaths = ["x"]\n[[allowlists]]\n', "global"),
+        ('targetRules = ["local-rule"]\n', "", "no 'targetRules'"),
+        ("paths = ['''(?:^|/)fixtures/one\\.txt$''']", "regexes = ['''x''']", "no 'paths'"),
+        (
+            "paths = ['''(?:^|/)fixtures/one\\.txt$''']",
+            "paths = ['''one''']\nregexes = ['''.+''']",
+            'without condition = "AND"',
+        ),
+        (
+            "regex = '''local_[a-z]{20}'''",
+            "regex = '''local_[a-z]{20}'''\n[[rules.allowlists]]\npaths = ['''x''']",
+            "its own allowlist",
+        ),
+    ],
+)
+def test_weakening_configuration_is_refused(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    assert old in BASE_CONFIG
+    config = write_config(tmp_path, BASE_CONFIG.replace(old, new))
+    with pytest.raises(scan.SetupError, match=message):
+        scan.resolved_config(config, tmp_path)
+
+
+def test_commit_scoped_exception_with_condition_and_is_accepted(tmp_path: Path) -> None:
+    text = BASE_CONFIG.replace(
+        "paths = ['''(?:^|/)fixtures/one\\.txt$''']",
+        'condition = "AND"\ncommits = ["0123456789abcdef0123456789abcdef01234567"]\n'
+        "paths = ['''^config/deploy\\.env$''']",
+    )
+    assert scan.resolved_config(write_config(tmp_path, text), tmp_path).is_file()

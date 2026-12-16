@@ -20,17 +20,21 @@ selftest = load_script("supply_chain_selftest")
 POLICY = REPO_ROOT / ".github" / "supply-chain" / "license-policy.toml"
 TODAY = dt.date(2026, 12, 16)
 ALLOWED = lic.Verdict.ALLOWED
+REVIEW_REQUIRED = lic.Verdict.REVIEW_REQUIRED
 NOT_LISTED = lic.Verdict.NOT_LISTED
 DENIED = lic.Verdict.DENIED
+GPL_CLASSIFIER = "License :: OSI Approved :: GNU General Public License (GPL)"
 
 MINIMAL_POLICY = """
 [licenses]
 allowed = ["MIT", "Apache-2.0", "BSD-3-Clause"]
 allowed_exceptions = ["LLVM-exception"]
 denied_prefixes = ["GPL-", "AGPL-"]
+review_required_prefixes = ["MPL-2.0", "LGPL-"]
 
 [license_names]
 "License :: OSI Approved :: MIT License" = "MIT"
+"License :: OSI Approved :: GNU General Public License v3 (GPLv3)" = "GPL-3.0-only"
 
 [first_party]
 names = ["gateway"]
@@ -140,10 +144,13 @@ class TestPolicy:
             ("mit", ALLOWED),
             ("MIT OR GPL-3.0-only", ALLOWED),
             ("MIT AND GPL-3.0-only", DENIED),
-            ("MIT AND MPL-2.0", NOT_LISTED),
+            ("MIT AND MPL-2.0", REVIEW_REQUIRED),
+            ("MPL-2.0 OR GPL-3.0-only", REVIEW_REQUIRED),
+            ("MPL-2.0 AND EUPL-1.2", NOT_LISTED),
+            ("EUPL-1.2", NOT_LISTED),
             ("GPL-3.0-or-later", DENIED),
             ("AGPL-3.0-only", DENIED),
-            ("LGPL-3.0-only", NOT_LISTED),
+            ("LGPL-3.0-only", REVIEW_REQUIRED),
             ("Apache-2.0 WITH LLVM-exception", ALLOWED),
             ("Apache-2.0 WITH Other-exception", NOT_LISTED),
             ("GPL-2.0-only WITH LLVM-exception", DENIED),
@@ -168,6 +175,14 @@ class TestPolicy:
             ("reason = ", 'reason = "short"\nignored = ', "reason"),
             ('license = "MPL-2.0"', 'license = "MIT"', "no exception needed"),
             ('license = "MPL-2.0"', 'license = "GPL-3.0-only"', "never be excepted for runtime"),
+            ('license = "MPL-2.0"', 'license = "NOASSERTION"', "never be excepted for runtime"),
+            ('license = "MPL-2.0"', 'license = "EUPL-1.2"', "never be excepted for runtime"),
+            ('license = "MPL-2.0"', 'license = "LicenseRef-RSAL"', "never be excepted for runtime"),
+            (
+                'license = "MPL-2.0"',
+                'license = "Apache-2.0 WITH Commons-Clause"',
+                "never be excepted for runtime",
+            ),
             ('license = "MPL-2.0"', 'license = "MPL-2.0 AND"', "not an SPDX expression"),
             ('scopes = ["runtime"]', 'scopes = ["test"]', "scopes"),
             ('scopes = ["runtime"]', "scopes = []", "scopes"),
@@ -183,10 +198,19 @@ class TestPolicy:
         with pytest.raises(lic.InputError, match=message):
             lic.load_policy(path)
 
-    def test_denied_licence_may_be_excepted_for_dev_tools_only(self, tmp_path: Path) -> None:
-        text = EXCEPTION.replace('license = "MPL-2.0"', 'license = "GPL-3.0-only"')
+    @pytest.mark.parametrize(
+        "licence", ["GPL-3.0-only", "NOASSERTION", "EUPL-1.2", "Apache-2.0 WITH Commons-Clause"]
+    )
+    def test_unshippable_licence_may_be_excepted_for_dev_tools_only(
+        self, tmp_path: Path, licence: str
+    ) -> None:
+        text = EXCEPTION.replace('license = "MPL-2.0"', f'license = "{licence}"')
         policy = lic.load_policy(write_policy(tmp_path, text.replace('"runtime"', '"dev"')))
         assert policy.exceptions[0].scopes == frozenset({"dev"})
+
+    def test_review_required_licence_may_be_excepted_for_runtime(self, policy: Any) -> None:
+        assert policy.evaluate(parse(policy.exceptions[0].license)) is REVIEW_REQUIRED
+        assert policy.exceptions[0].scopes == frozenset({"runtime"})
 
     def test_empty_allowlist_is_rejected(self, tmp_path: Path) -> None:
         path = tmp_path / "policy.toml"
@@ -203,7 +227,23 @@ class TestRepositoryPolicy:
         for denied in ("GPL-3.0-only", "AGPL-3.0-or-later", "SSPL-1.0", "BUSL-1.1"):
             assert policy.evaluate(parse(denied)) is DENIED
         for review_required in ("MPL-2.0", "LGPL-2.1-only", "CC-BY-4.0"):
-            assert policy.evaluate(parse(review_required)) is NOT_LISTED
+            assert policy.evaluate(parse(review_required)) is REVIEW_REQUIRED
+        for unlisted in (
+            "BlueOak-1.0.0",
+            "EUPL-1.2",
+            "OSL-3.0",
+            "LicenseRef-RSAL",
+            "Apache-2.0 WITH Commons-Clause",
+        ):
+            assert policy.evaluate(parse(unlisted)) is NOT_LISTED
+        assert policy.evaluate(None) is NOT_LISTED
+
+    def test_runtime_exceptions_cover_only_licences_that_need_a_review(self) -> None:
+        policy = lic.load_policy(POLICY)
+        runtime = [item for item in policy.exceptions if "runtime" in item.scopes]
+        assert runtime
+        for exception in runtime:
+            assert policy.evaluate(parse(exception.license)) is REVIEW_REQUIRED
 
     def test_every_exception_is_scoped_and_explained(self) -> None:
         for exception in lic.load_policy(POLICY).exceptions:
@@ -216,14 +256,34 @@ class TestRepositoryPolicy:
 
 
 class TestComponents:
-    def test_spdx_entries_win_over_classifier_names(self, policy: Any) -> None:
+    def test_classifier_naming_the_same_licence_adds_nothing(self, policy: Any) -> None:
         raw = {
             "licenses": [
-                {"license": {"id": "Apache-2.0"}},
+                {"license": {"id": "MIT"}},
                 {"license": {"name": "License :: OSI Approved :: MIT License"}},
             ]
         }
-        assert lic.canonical(lic.component_expression(raw, policy.license_names)) == "Apache-2.0"
+        assert lic.canonical(lic.component_expression(raw, policy.license_names)) == "MIT"
+
+    @pytest.mark.parametrize(
+        ("classifier", "licence", "verdict"),
+        [
+            (
+                "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+                "GPL-3.0-only AND MIT",
+                DENIED,
+            ),
+            (GPL_CLASSIFIER, f'"{GPL_CLASSIFIER}" AND MIT', NOT_LISTED),
+        ],
+    )
+    def test_conflicting_classifier_is_combined_with_the_spdx_entry(
+        self, policy: Any, classifier: str, licence: str, verdict: Any
+    ) -> None:
+        # License: MIT in the deprecated metadata next to a GPL classifier is a conflict.
+        raw = {"licenses": [{"license": {"id": "MIT"}}, {"license": {"name": classifier}}]}
+        expression = lic.component_expression(raw, policy.license_names)
+        assert lic.canonical(expression) == licence
+        assert policy.evaluate(expression) is verdict
 
     def test_classifier_names_count_without_spdx_entries(self, policy: Any) -> None:
         raw = {"licenses": [{"license": {"name": "License :: OSI Approved :: MIT License"}}]}
@@ -317,6 +377,13 @@ class TestExceptions:
     def test_exception_does_not_cover_another_package(self, policy: Any) -> None:
         outcome = lic.evaluate_component(self._component("other-library", "MPL-2.0"), policy, TODAY)
         assert not outcome.ok
+        assert outcome.note == "licence needs a review, allowed only with a documented exception"
+
+    def test_unlisted_licence_fails_without_exception(self, policy: Any) -> None:
+        outcome = lic.evaluate_component(
+            self._component("other-library", "EUPL-1.2"), policy, TODAY
+        )
+        assert not outcome.ok
         assert outcome.note == "licence not on the allowlist"
 
     def test_exception_does_not_cover_another_scope(self, policy: Any) -> None:
@@ -366,6 +433,16 @@ class TestMain:
         assert "pypi planted-copyleft 1.0.0 [runtime]: GPL-3.0-only (denied licence" in violations
         assert "npm planted-unlicensed 1.0.0 [runtime]: NOASSERTION" in violations
         assert "permissive-lib" not in violations
+
+    def test_classifier_conflict_fails_the_check(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        planted = component("conflicting-lib", "MIT")
+        planted["licenses"].append({"license": {"name": GPL_CLASSIFIER}})
+        sbom = write_sbom(tmp_path, "runtime", [planted])
+        assert self._run("--runtime-sbom", str(sbom)) == 1
+        violations = capsys.readouterr().out.split("Licence violations:")[1]
+        assert f'conflicting-lib 1.0.0 [runtime]: "{GPL_CLASSIFIER}" AND MIT' in violations
 
     def test_unusable_input_exits_with_2(self, tmp_path: Path) -> None:
         assert self._run("--runtime-sbom", str(tmp_path / "missing.json")) == 2

@@ -95,8 +95,8 @@ PASSWORD = "Cnry+s06/" + NONCE + "=&"
         ("F6", EMAIL, ("blob " + EMAIL.encode().hex().upper()).encode()),
         ("F8", EMAIL, hashlib.sha256(EMAIL.encode()).hexdigest().encode()),
         # md5 and sha1 below are leak forms the checker must recognise, not a security use.
-        ("F8", EMAIL, hashlib.md5(NONCE.encode()).hexdigest()[:16].upper().encode()),  # noqa: S324 - leak form
-        ("F8", EMAIL, base64.b64encode(hashlib.sha1(EMAIL.encode()).digest())),  # noqa: S324 - leak form
+        ("F8", EMAIL, hashlib.md5(NONCE.encode()).hexdigest()[:16].upper().encode()),  # noqa: S324 - leak form, no security use
+        ("F8", EMAIL, base64.b64encode(hashlib.sha1(EMAIL.encode()).digest())),  # noqa: S324 - leak form, no security use
     ],
 )
 def test_pk1_every_form_is_found(form: str, value: str, sample: bytes) -> None:

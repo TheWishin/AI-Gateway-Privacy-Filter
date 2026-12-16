@@ -14,9 +14,12 @@ whether their findings block the merge:
 * Malicious packages (OSV ids with the prefix MAL-) always block and can never be ignored;
   they are a security incident (tech stack 8.5).
 
-Python audits every package of uv.lock (all dependency groups, environment markers removed
-so that platform-specific packages count too); npm audits apps/web/package-lock.json. A
-scanner error or a missing, invalid or incomplete report fails the check (fail closed).
+Python audits every package version of uv.lock (all dependency groups, environment markers
+removed so that platform-specific packages count too). A package that the lock resolves to
+different versions for different environments is listed once per version; pip-audit
+refuses a file that names a package twice, so the versions are split over several
+requirement files and pip-audit runs once per file. npm audits apps/web/package-lock.json.
+A scanner error or a missing, invalid or incomplete report fails the check (fail closed).
 The output names package, version, advisory ids and fixed versions only.
 Exit codes: 0 no blocking finding, 1 blocking findings, 2 unusable input or ignore list.
 """
@@ -44,7 +47,7 @@ MAX_IGNORE_DAYS = 30
 MALICIOUS_PREFIX = "MAL-"
 MIN_REASON_LENGTH = 20
 _GHSA = re.compile(r"GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}", re.IGNORECASE)
-_REQUIREMENT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)")
+_PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)")
 # Every package of the lockfile, without hashes and editable workspace members.
 UV_EXPORT = (
     "uv",
@@ -178,22 +181,41 @@ def load_ignores(path: Path, today: dt.date) -> list[IgnoreEntry]:
     return entries
 
 
-def strip_markers(text: str) -> str:
-    """Requirement lines without environment markers, so that every package is audited."""
-    lines = [line.split(";", 1)[0].strip() for line in text.splitlines()]
-    return "\n".join(line for line in lines if line and not line.startswith("#")) + "\n"
+def pinned_requirements(text: str) -> list[tuple[str, str]]:
+    """Pinned packages (name, version) of a lockfile export, environment markers removed.
 
-
-def parse_requirements(text: str) -> dict[str, str]:
-    """Pinned requirements (``name==version``) of the audited lockfile export."""
-    pinned: dict[str, str] = {}
-    for line in text.splitlines():
-        match = _REQUIREMENT.match(line.strip())
-        if match:
-            pinned[normalize("pypi", match.group(1))] = match.group(2)
-    if not pinned:
+    Without the markers, packages of other platforms are audited too. A package can occur
+    with several versions (one per environment); each version counts. Any line that is not
+    ``name==version`` fails the check, so that no package escapes the audit unnoticed.
+    """
+    pins: dict[tuple[str, str], None] = {}
+    for raw in text.splitlines():
+        line = raw.split(";", 1)[0].strip()
+        if not line or line.startswith("#"):
+            continue
+        match = _PIN.fullmatch(line)
+        if match is None:
+            raise InputError(f"requirements: expected name==version, got {line[:80]!r}")
+        pins.setdefault((normalize("pypi", match.group(1)), match.group(2)), None)
+    if not pins:
         raise InputError("requirements: no pinned requirements (name==version) found")
-    return pinned
+    return list(pins)
+
+
+def requirement_files(pins: Sequence[tuple[str, str]]) -> list[dict[str, str]]:
+    """Group the pins so that no group names a package twice (name to version).
+
+    pip-audit refuses a requirements file with two versions of one package, so the second
+    version of a package goes into the second group, and so on.
+    """
+    groups: list[dict[str, str]] = []
+    for name, version in pins:
+        group = next((group for group in groups if name not in group), None)
+        if group is None:
+            group = {}
+            groups.append(group)
+        group[name] = version
+    return groups
 
 
 def _last_line(text: str) -> str:
@@ -411,18 +433,27 @@ def _check_python(args: argparse.Namespace, ignores: Sequence[IgnoreEntry], toda
             source = args.requirements.read_text(encoding="utf-8")
         except OSError as error:
             raise InputError(f"requirements {args.requirements}: {error}") from error
-    pinned = strip_markers(source)
-    requirements = parse_requirements(pinned)
+    pins = pinned_requirements(source)
+    groups = requirement_files(pins)
+    if args.report is not None and len(groups) > 1:
+        raise InputError(
+            "a saved pip-audit report covers one requirements file; these requirements list "
+            "a package with several versions and need one pip-audit run per file"
+        )
+    findings: list[Finding] = []
     with tempfile.TemporaryDirectory(prefix="sca-") as workdir:
-        requirements_path = Path(workdir) / "requirements.txt"
-        requirements_path.write_text(pinned, encoding="utf-8")
-        report_path = args.report
-        if report_path is None:
-            report_path = Path(workdir) / "pip-audit.json"
-            run_pip_audit(args.pip_audit, requirements_path, report_path)
-        findings = parse_pip_audit(_read_json(report_path, "pip-audit"), requirements)
+        for number, group in enumerate(groups, start=1):
+            requirements_path = Path(workdir) / f"requirements-{number}.txt"
+            lines = (f"{name}=={version}\n" for name, version in group.items())
+            requirements_path.write_text("".join(lines), encoding="utf-8")
+            report_path = args.report
+            if report_path is None:
+                report_path = Path(workdir) / f"pip-audit-{number}.json"
+                run_pip_audit(args.pip_audit, requirements_path, report_path)
+            findings += parse_pip_audit(_read_json(report_path, "pip-audit"), group)
+    findings.sort(key=lambda item: (item.package, item.version, item.advisory))
     decision = decide(findings, ignores, None, today)
-    return report("pypi", len(requirements), decision, "every advisory")
+    return report("pypi", len(pins), decision, "every advisory")
 
 
 def _check_npm(args: argparse.Namespace, ignores: Sequence[IgnoreEntry], today: dt.date) -> int:

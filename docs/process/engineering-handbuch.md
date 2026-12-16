@@ -339,13 +339,15 @@ Ein zusätzlicher Review durch die Rolle Security Engineer ist Pflicht, wenn ein
 | Provider-Adapter, Router, Egress | Adapter- und Router-Module, HTTP-Client | Security Engineer |
 | Logging, Telemetrie, Fehlerbehandlung | Logging- und Tracing-Konfiguration, Fehlervertrag | Security Engineer |
 | Migrationen, RLS, DB-Rollen | `migrations/**` | Datenbank-Architekt, Security Engineer |
-| CI und Infrastruktur | `.github/**`, `infra/**`, `scripts/**`, Container- und Compose-Dateien | DevOps/Platform Engineer, Security Engineer |
+| CI und Infrastruktur | `.github/**`, `infra/**`, `scripts/**`, Container- und Compose-Dateien; Konfiguration der Sicherheitsprüfungen ausserhalb davon: `.gitleaks.toml`, `apps/web/sast/**` | DevOps/Platform Engineer, Security Engineer |
 | Abhängigkeiten und Modelle [V] | Manifeste, Lockfiles, Modell-Digests | Supply-Chain/Lizenz-Analyst |
 | API-Vertrag [V] | `packages/contracts/**` | API-Designer [Spec §06 «vor Implementation Review»] |
 | Policy-Defaults, Plattform-Minimum, Schwellen [V] | Policy-Definitionen | Security Engineer, Privacy Engineer |
 | Sicherheitsdokumente und Sicherheitstests [V] | `SECURITY.md`, `docs/security/**`, `tests/security/**`, `CODEOWNERS`, dieses Handbuch | Security Engineer |
 
 Die ersten sieben Zeilen sind verbindlich (Vorgabe aus dem Arbeitsauftrag des Chefarchitekten/PO). Sie decken die Listen in `sicherheitsinvarianten.md` Abschnitt 1, Regel 5, und im Threat Model Abschnitt 11 ab und ergänzen sie um den Auslöser Audit, der dort nicht genannt ist. Im Zweifel gilt der PR als sensitiv.
+
+Ausnahmen von Sicherheitsprüfungen, die im Code selbst stehen (`# noqa: S…` für die Ruff-Regelgruppe `S`, `// sast-allow` für die Web-Regeln), sind an keinen Pfad gebunden. Sie prüft der Code-Reviewer im Sicherheitsinvarianten-Kurzcheck; in sensitiven Pfaden zusätzlich der Security Engineer. Die Pfade dieser Tabelle, einschliesslich der Konfiguration der Sicherheitsprüfungen, sind die Grundlage für `CODEOWNERS` (PROC-03); Ablauf und Freigaben der Prüfungen: [`lieferketten-gate.md`](../infrastructure/lieferketten-gate.md) Abschnitt 9.
 
 Auch für den Security-Review gilt Reviewer ungleich Autor: Hat die Rolle Security Engineer den PR selbst verfasst, prüft eine andere, nicht beteiligte Instanz dieser Rolle oder ein Mensch.
 

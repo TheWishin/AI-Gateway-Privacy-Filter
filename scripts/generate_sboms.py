@@ -11,7 +11,8 @@ Writes four SBOMs (CycloneDX JSON) into the output directory:
 
 The Python SBOMs describe environments that uv installs from uv.lock into a temporary
 directory. Packages needed on other platforms only (for example colorama on Windows) are
-missing there; the dependency audit still covers them, because it audits the whole lock.
+missing there: the dependency audit still covers them, because it audits the whole lock,
+but the licence check does not see them (docs/infrastructure/lieferketten-gate.md, 10).
 Exit codes: 0 all SBOMs written, 2 a tool failed or wrote an empty SBOM.
 """
 
