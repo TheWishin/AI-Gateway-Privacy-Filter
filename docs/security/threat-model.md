@@ -640,11 +640,11 @@ Auswirkungen auf bestehende Spec-Tickets: ARCH-01 erhält dieses Dokument als Li
 
 ## 18. Interne Sicherheitsprüfung vom 16.12.2026
 
-Geprüft wurde `main` mit Stand `d83b1c4` in fünf Dimensionen: Anmeldung und Weboberfläche, Datenschutz-Invarianten, Ausgang zu Klassifizierer und Anbietern, Grenzen gegen Überlastung sowie Secrets, CI und Betrieb. Eine zweite, unabhängige Prüfung hat jeden Befund nachvollzogen, wo möglich am laufenden Prozess, im Browser oder im Container; ihre Korrekturen an Umfang und Schweregrad gelten. Drei gemeldete Befunde hat sie widerlegt (schon dokumentiert und akzeptiert oder ohne Sicherheitsgrenze, die eine Korrektur wiederherstellen könnte); sie zählen nicht, bestätigt sind 17 Befunde, davon 5 mittel und 12 niedrig, keiner hoch oder kritisch.
+Geprüft wurde `main` mit Stand `d83b1c4` in fünf Dimensionen: Anmeldung und Weboberfläche, Datenschutz-Invarianten, Ausgang zu Klassifizierer und Anbietern, Grenzen gegen Überlastung sowie Secrets, CI und Betrieb. Eine zweite, unabhängige Prüfung hat jeden Befund nachvollzogen, wo möglich am laufenden Prozess, im Browser oder im Container; ihre Korrekturen an Umfang und Schweregrad gelten. Drei gemeldete Befunde hat sie widerlegt (schon dokumentiert und akzeptiert oder ohne Sicherheitsgrenze, die eine Korrektur wiederherstellen könnte). Sie zählen nicht. Bestätigt sind 17 Befunde, davon 5 mittel und 12 niedrig, keiner hoch oder kritisch.
 
 | ID | Bereich | Schweregrad nach Verifikation | Status (16.12.2026) |
 |---|---|---|---|
-| auth-web-01 | Weboberfläche: Seitenübersetzung des Browsers erreichte den Verlauf mit dem Originaltext (LP-11) | mittel | behoben, PR #37 (gemergt) |
+| auth-web-01 | Weboberfläche: Verlauf mit dem Originaltext war für die Seitenübersetzung des Browsers nicht gesperrt (LP-11) | mittel | behoben, PR #37 (gemergt) |
 | privacy-invariants-web-translate-missing | wie auth-web-01, gefunden in der Dimension Datenschutz-Invarianten | mittel | behoben, PR #37 (gemergt) |
 | auth-web-02 | Eingang: `Host`-Header ohne Allowlist (DNS-Rebinding auf die Anmeldung) | niedrig | behoben, PR #38 (gemergt) |
 | auth-web-03 | Anmeldung: Cross-Site-Posts zählten gegen die Login-Drossel | niedrig | behoben, PR #38 (gemergt) |
@@ -658,9 +658,9 @@ Geprüft wurde `main` mit Stand `d83b1c4` in fünf Dimensionen: Anmeldung und We
 | dos-limits-02 | Datenschutz-Kern: Klassifizierer-Aufrufe je Anfrage ohne Gesamtfrist | mittel | offen, nach PR #31 |
 | privacy-invariants-text-memoization | Datenschutz-Kern: Caches auf Fragmenten von Anfragetext (LP-20) | niedrig | offen, nach PR #31 |
 | privacy-invariants-canary-coverage-gaps | Tests: Kanarien-Suite ohne Fehlerinjektion in der Privacy-Vorschau | niedrig | offen, nach PR #31 |
-| secrets-ci-ops-01 | Betrieb: Core Dumps nicht abgeschaltet (INV-20, LP-09) | niedrig | offen |
-| secrets-ci-ops-03 | Betrieb: Ausschlüsse im Build-Kontext des Images | niedrig | offen |
-| secrets-ci-ops-05 | Betrieb: optionaler Dienst `ollama` ohne Container-Härtung | niedrig | offen |
+| secrets-ci-ops-01 | Betrieb: Core Dumps nicht abgeschaltet (INV-20, LP-09) | niedrig | in PR #44, offen |
+| secrets-ci-ops-03 | Betrieb: Ausschlüsse im Build-Kontext des Images | niedrig | in PR #44, offen |
+| secrets-ci-ops-05 | Betrieb: optionaler Dienst `ollama` ohne Container-Härtung | niedrig | in PR #44, offen |
 
 PR #41 hat einen Testkonflikt zwischen PR #38 und PR #40 auf `main` behoben (nur Testcode). Die Spalte «Status» gibt den Stand beim Schreiben wieder und wird beim Merge der offenen PRs nachgeführt.
 

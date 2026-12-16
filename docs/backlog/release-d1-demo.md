@@ -251,7 +251,7 @@ Die Kopfzeilentexte stehen bereits in `docs/ux/texte/allgemein.de.json` (Schlüs
 | Identität | OIDC/SSO, MFA, mehrere Mandanten, Rollenmodell, Vier-Augen-Freigabe (INV-32), Supportzugriff (P01, P02 nur teilweise) | R2 (IAM-01, DB-01, POL-02); Supportzugriff keinem Release zugeordnet (OP-07 im Release-Plan) |
 | Entscheidung | Freigabe von UNKNOWN-Anwendungsfällen (UNKNOWN wird in D1 immer gesperrt) | R1 (POL-01) |
 | Transformation | persistentes Mapping, Reidentifikation, Wiederherstellung der Originalwerte | nach MVP (P11; Master §11 «Nach MVP», eigene Bedrohungsanalyse) |
-| Speicher | PostgreSQL mit RLS, Retention-Jobs, Löschaufträge, Secret Store/KMS | Secret Store: R1 (ROUTE-01, ADR-007); übrige R2 (DB-01) |
+| Speicher | PostgreSQL mit RLS, Retention-Jobs, Löschaufträge, Secret Store/KMS | Secret Store: R1 (ROUTE-01, ADR-007); Retention: R1 (AUD-01); PostgreSQL mit RLS: R2 (DB-01); Löschaufträge: R2 (DB-03) |
 | Erkennung | vollständige Mehrsprachigkeit, Sprach-Gate DE/EN/FR (T24), Entropieheuristik (ST-RULE-10), Base64-Prüfung (ST-RULE-12/-13), Adressen, trainierte NER, Kalibrierung, Goldset-Messung; HIGH_RISK nur mit zugeschaltetem Modell | R1 (PRIV-01) |
 | Anbieter | Azure OpenAI, Bedrock, Vertex, Mistral, Routing nach Rechtsraum, lokale generative Route | R1/R2 (ROUTE-01) |
 | Kosten | Quoten, Budgets, atomare Zähler (T11 nur Bodygrösse und Nachrichtenzahl) | R1 (COST-01) |

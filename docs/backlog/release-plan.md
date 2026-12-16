@@ -128,22 +128,22 @@ Regeln zur Zeitachse:
 
 **Gate G-R0:** Gate S0 «Pilot-Scope und Architektur freigegeben» plus Done-Kriterium SEC-01 «Pipeline blockiert Findings». Das Gate S1 «Cross-Tenant/Auth Tests grün» folgt in G-R2 (ÄV-01).
 
-**Stand 16.12.2026.** Nur geprüfte Aussagen; massgebend sind die genannten Pull Requests und Dokumente.
+**Stand 16.12.2026.** Nur geprüfte Aussagen; massgebend sind die genannten Pull Requests und Dokumente. Ticket-IDs nach `docs/backlog/backlog.json`.
 
 | Umfang R0 | Stand | Nachweis |
 |---|---|---|
 | ADR-001 bis ADR-008 entschieden (ARCH-01) | teilweise | ADR-001, ADR-005, ADR-006 «Angenommen (Team), vorbehaltlich Freigabe am Phasentor»; ADR-003 angenommen für Stufe 1, Modellwahl nach Benchmark; ADR-007 angenommen ausser E3. ADR-002, ADR-004 und ADR-008 «Vorgeschlagen - Entscheid des Inhabers ausstehend»; ADR-004 ist mit PR #36 als Vorschlag dazugekommen ([ADR-Index](../adr/README.md)) |
 | Threat Model und Datenflüsse auf Stand nach D1 (ARCH-01) | teilweise | Threat Model 9.3, 10, LP-11 und LT-06 mit PR #37 bis #39 nachgeführt, dazu Abschnitt 18 (interne Sicherheitsprüfung vom 16.12.2026). Offen: RISK-SEC-19 nach Schritt 3 im Nachtrag zu ADR-017 (PR #33); die Datenflüsse sind nicht geprüft |
-| Discovery (DISC-01) | nicht nachgewiesen | im Repository keine neutralen Pilotkriterien; Ergebnisse gehören in den internen Bereich |
-| Lieferkettenprüfungen als Merge-Gate (SEC-01) | in Arbeit | PR #32 offen. Abnahme 2 («Test-Finding blockiert den Merge») verlangt die Jobs als Pflicht-Checks im Branch-Schutz von `main`; `main` ist nicht geschützt, einschalten kann das nur der Owner |
+| Discovery (DISC-01) | nicht nachgewiesen | keine Pilotkriterien aus einer Discovery; Discovery Summary offen (PRC-048 im Anforderungskatalog Teil B); Ergebnisse gehören in den internen Bereich |
+| Lieferkettenprüfungen als Merge-Gate (SEC-01) | teilweise | PR #32 gemergt (16.12.2026), vier Gate-Jobs im Workflow `ci`. Abnahme 2 («Test-Finding blockiert den Merge») bleibt offen, solange die Jobs nicht Pflicht-Checks im Branch-Schutz von `main` sind: `main` ist nicht geschützt, Rulesets gibt es keine ([Lieferketten-Gate](../infrastructure/lieferketten-gate.md), Abschnitt 10, Punkt 1); einschalten kann das nur der Owner |
 | OpenAPI-Vertrag reviewt und eingefroren, Fehlervertrag (API-01) | offen | `packages/contracts/openapi/gateway-v1.yaml` (Entwurf) und `gateway-d1.yaml` liegen vor; Review und Einfrieren sind nicht nachgewiesen |
 | Fake Provider als Testbasis (API-01) | teilweise | `tools/fake_provider`, Adaptertests in `tests/integration/providers/`; ob alle Integrationstests ihn nutzen, ist nicht geprüft |
 | Migrationen mit `tenant_id`, Standardmandant (DB-02) | teilweise | D1 führt `tenant_id` mit dem festen Wert `t_demo` und legt das Schema beim Start an (ADR-023 AB-1); Migrationen gibt es nicht |
 | Lokale Umgebung mit Docker Compose (OPS-02) | teilweise | `compose.yaml` startet das Gateway und optional den Klassifizierer, aber keinen Fake Provider |
-| Register der D1-Abkürzungen mit Ziel-Release (ARCH-02) | teilweise | ADR-023 AB-1 bis AB-11 mit Ziel-Release und Ablöseticket, abgeglichen am 16.12.2026. Nicht im Register stehen die engere Platzhalterregel (Nachtrag zu ADR-017, PR #33) und der fehlende Egress-Proxy in D1 (ADR-001 W-03) |
+| Register der D1-Abkürzungen mit Ziel-Release (ARCH-02) | teilweise | ADR-023 AB-1 bis AB-11 mit Ziel-Release, abgeglichen am 16.12.2026; Ablöseticket aus `backlog.json` bei allen ausser AB-11 (für die Authentisierung des Klassifizierers gibt es dort kein Abnahmekriterium). Nicht im Register stehen die engere Platzhalterregel (Nachtrag zu ADR-017, PR #33) und der fehlende Egress-Proxy in D1 (ADR-001 W-03) |
 | Local-AI-Spike, Struktur des Holdout-Korpus (PRIV-04) | teilweise | Messumgebung und Rauchtests in `spikes/local-ai/SETUP.md` (nicht die Ziel-Hardware); Holdout-Struktur im Entwurf `docs/research/modelle/evaluationsplan-modellvergleich.md` |
 
-G-R0 ist damit nicht erreicht: Abnahme 1 verlangt alle acht ADRs entschieden, SEC-01 ist nicht gemergt, und ohne Branch-Schutz blockiert kein Check den Merge.
+G-R0 ist damit nicht erreicht: Abnahme 1 verlangt alle acht ADRs entschieden, und ohne Branch-Schutz blockiert kein Check den Merge (Abnahme 2).
 
 ### 5.3 R1 Datenschutz-Kern und Gateway-API (Ausbau nach D1)
 
