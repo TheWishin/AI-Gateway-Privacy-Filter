@@ -233,13 +233,20 @@ def test_requests_refused_before_counting_write_no_event(
 
 
 def test_throttled_attempts_write_no_event(
-    settings: Settings, services: Services, fake_stores: FakeStores
+    settings: Settings,
+    services: Services,
+    fake_stores: FakeStores,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     client = _limited_client(settings, services, per_client=1)
+    caplog.set_level(logging.DEBUG)
     _assert_generic_401(login(client, "wrong-password-0000"))
     for password in (PASSWORD, "wrong-password-0000", ""):
         assert login(client, password).status_code == 429
     assert _types(fake_stores) == ["auth.login_failed"]
+    # The throttle is the only login log call that is handed the client address.
+    assert "admin_login_rate_limited" in caplog.text
+    assert_not_logged(caplog, "wrong-password-0000", PASSWORD, CLIENT_ADDRESS)
 
 
 # --- Failure handling when the audit cannot be written -------------------------------------------
