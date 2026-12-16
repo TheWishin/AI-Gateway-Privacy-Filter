@@ -276,6 +276,79 @@ describe("Audit", () => {
     expect(calls.filter((call) => call.path === "/api/v1/audit/events").at(-1)?.query.get("event_type")).toBeNull();
   });
 
+  it("offers «Weiter suchen» for an admin page without rows that has a next cursor", async () => {
+    // The store scans with a budget: many failed logins can fill a scan without a match.
+    const calls = mockApi({
+      "GET /api/v1/audit/events": (call) => {
+        if (call.query.get("stream") !== "admin") {
+          return json(200, { data: [event(1)], next_cursor: null });
+        }
+        if (call.query.get("event_type") !== "session.created") {
+          return json(200, { data: [adminEvent(1, "auth.login_failed")], next_cursor: null });
+        }
+        return call.query.get("cursor") === null
+          ? json(200, { data: [], next_cursor: "scan_part_1" })
+          : json(200, { data: [adminEvent(2, "session.created")], next_cursor: null });
+      },
+    });
+    const user = userEvent.setup();
+    renderRoute("/audit");
+    await screen.findByText("req_abc1");
+    await user.selectOptions(screen.getByLabelText(de.audit.filter.stream), "admin");
+    await screen.findByText("req_adm1");
+    await user.selectOptions(screen.getByLabelText(de.audit.filter.event), "session.created");
+    expect(await screen.findByText(de.audit.searchMoreBody)).toBeTruthy();
+    expect(screen.getByText(de.audit.searchMoreTitle)).toBeTruthy();
+    // Not «no entries»: older entries are not scanned yet.
+    expect(screen.queryByText(de.audit.emptyEventFilter)).toBeNull();
+    expect(screen.queryByText(de.audit.emptyTitle)).toBeNull();
+    await user.click(screen.getByRole("button", { name: de.audit.searchMore }));
+    expect(await screen.findByText("req_adm2")).toBeTruthy();
+    expect(adminRows()).toEqual([[de.audit.eventType["session.created"], null, "req_adm2"]]);
+    expect(screen.queryByRole("button", { name: de.audit.searchMore })).toBeNull();
+    expect(screen.getByText(de.audit.allLoaded)).toBeTruthy();
+    const last = calls.filter((call) => call.path === "/api/v1/audit/events").at(-1);
+    expect(last?.query.get("stream")).toBe("admin");
+    expect(last?.query.get("event_type")).toBe("session.created");
+    expect(last?.query.get("cursor")).toBe("scan_part_1");
+  });
+
+  it("keeps searching request pages without rows until the cursor ends", async () => {
+    const calls = mockApi({
+      "GET /api/v1/audit/events": (call) => {
+        if (call.query.get("decision") !== "block") {
+          return json(200, { data: [event(1)], next_cursor: null });
+        }
+        const cursor = call.query.get("cursor");
+        if (cursor === null) {
+          return json(200, { data: [], next_cursor: "scan_part_1" });
+        }
+        return cursor === "scan_part_1"
+          ? json(200, { data: [], next_cursor: "scan_part_2" })
+          : json(200, { data: [], next_cursor: null });
+      },
+    });
+    const lastCall = () => calls.filter((call) => call.path === "/api/v1/audit/events").at(-1);
+    const searchMore = () => screen.getByRole("button", { name: de.audit.searchMore });
+    const user = userEvent.setup();
+    renderRoute("/audit");
+    await screen.findByText("req_abc1");
+    await user.selectOptions(screen.getByLabelText(de.audit.filter.decision), "block");
+    expect(await screen.findByText(de.audit.searchMoreBody)).toBeTruthy();
+    expect(screen.queryByText(de.audit.emptyFilter)).toBeNull();
+    // A second part without rows: the action stays until the server has no cursor left.
+    await user.click(searchMore());
+    await waitFor(() => expect(lastCall()?.query.get("cursor")).toBe("scan_part_1"));
+    await waitFor(() => expect(searchMore().getAttribute("aria-busy")).toBe("false"));
+    expect(screen.queryByText(de.audit.emptyFilter)).toBeNull();
+    await user.click(searchMore());
+    expect(await screen.findByText(de.audit.emptyFilter)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: de.audit.searchMore })).toBeNull();
+    expect(screen.queryByText(de.audit.searchMoreBody)).toBeNull();
+    expect(lastCall()?.query.get("decision")).toBe("block");
+    expect(lastCall()?.query.get("cursor")).toBe("scan_part_2");
+  });
+
   it("shows the empty state with the next step", async () => {
     mockApi({ "GET /api/v1/audit/events": () => json(200, { data: [], next_cursor: null }) });
     renderRoute("/audit");
