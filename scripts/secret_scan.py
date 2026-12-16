@@ -3,7 +3,10 @@
 
 ``scan --target history`` scans every commit reachable from HEAD (on a pull request the
 merge commit, so the branch and main), merge commits included: for a merge, gitleaks sees
-what it adds beyond an automatic merge (``git log --diff-merges=remerge``).
+what it adds beyond an automatic merge (``git log --diff-merges=remerge``). Every diff is
+text (``--text``), so neither a ``.gitattributes`` entry such as ``-diff`` or ``binary``
+nor a NUL byte hides a change. gitleaks scans patches only; the commit messages of the
+same commits are scanned in a second gitleaks run (``gitleaks stdin``).
 ``scan --target worktree`` scans the files of the checkout that can reach the repository:
 tracked files and new files that git does not ignore. Both run the pinned gitleaks binary
 with the repository configuration ``.gitleaks.toml``. Secrets are redacted, inline
@@ -15,12 +18,15 @@ The rules are the default rules of the pinned gitleaks release, vendored in
 ``.github/supply-chain/gitleaks-default-rules.toml`` without the global path allowlist of
 the embedded default, which skips lockfiles, SVG files, archives, vendored packages and
 more. Only binary image and font formats stay skipped. Before every run the script checks
-that the vendored rules are the ones embedded in the gitleaks binary it runs, and that
-``.gitleaks.toml`` adds no global or rule-wide exception.
+that the vendored rules file is exactly the generated one, that its upstream parts are
+embedded in the gitleaks binary it runs, that ``.gitleaks.toml`` extends that file, and
+that every exception is narrow: a few named rules for single tracked files, never a global
+or rule-wide exception.
 
 ``selftest`` proves that the gate blocks: it plants fake secrets, generated at runtime,
 in the working tree and in the history of temporary git repositories (also in a lockfile,
-an SVG file and a merge commit) and requires gitleaks to report each of them with the
+an SVG file, a merge commit, a path marked ``-diff`` in ``.gitattributes``, a file with a
+NUL byte and a commit message) and requires gitleaks to report each of them with the
 repository configuration. The cleaned working tree of the second repository must pass.
 
 ``vendor-rules`` writes the vendored default rules from the upstream configuration of a
@@ -34,6 +40,7 @@ Exit codes: 0 no findings or self-test passed, 1 findings or self-test failed,
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import os
 import re
@@ -44,7 +51,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -56,8 +63,15 @@ IGNORE_FILE = ".gitleaksignore"
 LEAKS_EXIT_CODE = 42
 # Commits reachable from HEAD; other branches of the clone are not part of the change.
 # git log -p shows no diff for merge commits by default; remerge shows what a merge adds
-# beyond the automatic merge (an "evil merge" or a conflict resolution).
-HISTORY_LOG_OPTS = "--full-history --diff-merges=remerge HEAD"
+# beyond the automatic merge (an "evil merge" or a conflict resolution). --text prints
+# every change as text: without it, git prints only "Binary files differ" for a path that
+# .gitattributes marks -diff or binary and for a file with a NUL byte, and gitleaks sees
+# nothing. --no-textconv keeps a local diff driver from rewriting the patch.
+HISTORY_LOG_OPTS = "--full-history --diff-merges=remerge --text --no-textconv HEAD"
+# The commit messages of the same commits; gitleaks reads patches only.
+MESSAGE_LOG = ("log", "-z", "--format=%H%n%B", "HEAD")
+# The "file" of a finding in a commit message.
+MESSAGE_FILE = "(commit message)"
 TARGETS = ("history", "worktree")
 # The global path allowlist of the vendored default rules: binary images (SVG is text and
 # is scanned) and fonts. Every other path of the upstream allowlist is scanned.
@@ -87,6 +101,12 @@ _VERSION = re.compile(r"\A# Default rules of gitleaks (\d+\.\d+\.\d+),")
 _EXTEND_PATH = re.compile(
     r"""^path\s*=\s*(?P<quote>['"])(?P<path>[^'"\n]*)(?P=quote)[ \t]*$""", re.M
 )
+# An exception names single files: "^dir/file\.txt$", only literal characters and "\.".
+_LITERAL_PATH = re.compile(r"\^((?:[A-Za-z0-9_/-]|\\\.)+)\$")
+_COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# An exception covers the rules that match one false positive or one revoked secret: a
+# specific rule and the generic rules that match the same text.
+MAX_TARGET_RULES = 3
 # Rules the self-test must see: one default rule and the repository's own rule.
 SELFTEST_RULES = frozenset({"github-pat", "gateway-ai-api-key"})
 SELFTEST_GIT = (
@@ -163,8 +183,9 @@ def vendored_version(text: str) -> str:
 def verify_default_rules(gitleaks: str, rules: Path = DEFAULT_RULES) -> None:
     """Require the vendored default rules to be the ones embedded in the gitleaks binary.
 
-    The check needs no version output: the upstream parts of the vendored file must occur
-    byte for byte in the executable, which embeds its default configuration as text.
+    The file must be exactly what ``vendor_default_rules`` writes (header and the kept
+    global paths), and its upstream parts must occur byte for byte in the executable,
+    which embeds its default configuration as text; the check needs no version output.
     """
     executable = shutil.which(gitleaks)
     if executable is None:
@@ -173,9 +194,16 @@ def verify_default_rules(gitleaks: str, rules: Path = DEFAULT_RULES) -> None:
         text = rules.read_text(encoding="utf-8")
         head, _, tail = split_default_rules(text)
         version = vendored_version(text)
+        generated = vendor_default_rules(text, version)
         binary = Path(executable).read_bytes()
     except (OSError, ValueError) as error:
         raise SetupError(f"vendored default rules {rules.name}: {error}") from error
+    if generated != text:
+        raise SetupError(
+            f"{rules.name}: the header or the global paths list differ from the generated "
+            "file (only binary image and font formats may be skipped); regenerate it with "
+            "'vendor-rules', never edit it by hand."
+        )
     if head.encode() not in binary or tail.encode() not in binary:
         raise SetupError(
             f"{rules.name} does not hold the default rules embedded in {executable}. "
@@ -187,25 +215,88 @@ def verify_default_rules(gitleaks: str, rules: Path = DEFAULT_RULES) -> None:
 # --- Repository configuration ---------------------------------------------------------
 
 
-def _allowlist_problem(allowlist: object) -> str | None:
+# Whether a file exists: tracked at HEAD, or for a commit-scoped exception in one of the
+# commits it names (a revoked secret may live in a file that HEAD no longer has).
+FileExists = Callable[[str, Sequence[str]], bool]
+
+
+def literal_path(pattern: object) -> str | None:
+    """The file that an anchored literal pattern (``^dir/file\\.txt$``) names, else None."""
+    match = _LITERAL_PATH.fullmatch(pattern) if isinstance(pattern, str) else None
+    return match.group(1).replace("\\.", ".") if match else None
+
+
+def _allowlist_problem(allowlist: object, exists: FileExists) -> str | None:
     if not isinstance(allowlist, Mapping):
         return "is not a table"
-    if not allowlist.get("targetRules"):
+    problem = _scope_problem(allowlist)
+    if problem is not None:
+        return problem
+    commits = allowlist.get("commits") or []
+    paths = allowlist["paths"]
+    for pattern in paths if isinstance(paths, list) else [paths]:
+        name = literal_path(pattern)
+        if name is None:
+            return f"path {pattern!r} is not an anchored literal path such as '^dir/file\\.txt$'"
+        if not exists(name, commits):
+            where = "in one of its commits" if commits else "at HEAD"
+            return f"path {pattern!r} names no tracked file {where}"
+    return None
+
+
+def _scope_problem(allowlist: Mapping[str, Any]) -> str | None:
+    """The rules, criteria and commits of an exception."""
+    rules = allowlist.get("targetRules")
+    if not rules:
         return "has no 'targetRules' (it would apply to every rule)"
+    if not isinstance(rules, list) or len(rules) > MAX_TARGET_RULES:
+        return f"names more than {MAX_TARGET_RULES} rules in 'targetRules'"
     if not allowlist.get("paths"):
         return "has no 'paths' (it would apply to every file)"
     criteria = [key for key in ("commits", "regexes", "stopwords") if allowlist.get(key)]
     if criteria and str(allowlist.get("condition", "OR")).upper() != "AND":
         # With the default condition OR, each criterion alone would allow a finding.
         return f"combines 'paths' with {', '.join(criteria)} without condition = \"AND\""
+    commits = allowlist.get("commits") or []
+    if not isinstance(commits, list) or not all(
+        isinstance(commit, str) and _COMMIT.fullmatch(commit) for commit in commits
+    ):
+        return "'commits' must list full commit SHAs"
     return None
 
 
-def _config_problems(data: Mapping[str, Any]) -> list[str]:
+def repository_files(repository: Path) -> FileExists:
+    """The file check of the exceptions for the repository that holds the configuration."""
+    try:
+        listing = subprocess.run(
+            ["git", "-C", str(repository), "ls-files", "-z", "--cached"],
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise SetupError(f"cannot run git: {error}") from error
+    if listing.returncode != 0:
+        raise SetupError(f"{repository} is not a git checkout")
+    tracked = {os.fsdecode(name) for name in listing.stdout.split(b"\0") if name}
+
+    def exists(path: str, commits: Sequence[str]) -> bool:
+        if not commits:
+            return path in tracked
+        for commit in commits:
+            command = ["git", "-C", str(repository), "cat-file", "-e", f"{commit}:{path}"]
+            if subprocess.run(command, capture_output=True, check=False).returncode == 0:
+                return True
+        return False
+
+    return exists
+
+
+def _config_problems(data: Mapping[str, Any], exists: FileExists) -> list[str]:
     """Settings that would weaken the scan beyond narrow, reviewed exceptions.
 
-    Every exception names the rules and the files it applies to; the vendored default
-    rules are used in full, with no rule switched off.
+    Every exception names at most MAX_TARGET_RULES rules and single files as anchored
+    literal paths that exist in the repository; the vendored default rules are used in
+    full, with no rule switched off.
     """
     problems: list[str] = []
     extend = data.get("extend")
@@ -222,7 +313,7 @@ def _config_problems(data: Mapping[str, Any]) -> list[str]:
     raw_allowlists = data.get("allowlists", [])
     allowlists = raw_allowlists if isinstance(raw_allowlists, list) else [raw_allowlists]
     for index, allowlist in enumerate(allowlists):
-        problem = _allowlist_problem(allowlist)
+        problem = _allowlist_problem(allowlist, exists)
         if problem:
             problems.append(f"allowlists[{index}] {problem}")
     for rule in data.get("rules", []):
@@ -234,26 +325,33 @@ def _config_problems(data: Mapping[str, Any]) -> list[str]:
     return problems
 
 
-def resolved_config(config: Path, workdir: Path) -> Path:
+def resolved_config(config: Path, workdir: Path, rules: Path = DEFAULT_RULES) -> Path:
     """Write ``config`` with an absolute [extend] path into ``workdir`` and return the copy.
 
     gitleaks resolves [extend] path against its working directory, and the scans run in
     other directories (a copy of the worktree, temporary self-test repositories). In the
-    repository configuration the path is relative to the directory of the file. The copy
-    is refused if the configuration would weaken the scan (see ``_config_problems``).
+    repository configuration the path is relative to the directory of the file, which is
+    the root of the repository whose files the exceptions name. The copy is refused if the
+    configuration would weaken the scan (see ``_config_problems``) or extends another file
+    than ``rules``, the vendored default rules that ``verify_default_rules`` checks.
     """
     try:
         text = config.read_text(encoding="utf-8")
         data = tomllib.loads(text)
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise SetupError(f"configuration {config.name}: {error}") from error
-    problems = _config_problems(data)
+    problems = _config_problems(data, repository_files(config.parent))
     if problems:
         raise SetupError(f"configuration {config.name}: {'; '.join(problems)}")
     relative = data["extend"]["path"]
     base = (config.parent / relative).resolve()
     if not base.is_file():
         raise SetupError(f"configuration {config.name}: [extend] path {relative} not found")
+    if base != rules.resolve():
+        raise SetupError(
+            f"configuration {config.name}: [extend] path must name the vendored default "
+            f"rules {rules.name}, not {relative}"
+        )
     matches = [match for match in _EXTEND_PATH.finditer(text) if match["path"] == relative]
     if len(matches) != 1:
         raise SetupError(
@@ -278,12 +376,18 @@ def gitleaks_command(
 ) -> list[str]:
     """The single place for the gitleaks options of the CI scan and the self-test.
 
-    The command scans the current directory, so reported paths are relative to it.
+    ``history`` and ``worktree`` scan the current directory, so reported paths are
+    relative to it; ``messages`` scans standard input (the commit messages).
     """
-    mode = ["git", f"--log-opts={HISTORY_LOG_OPTS}"] if target == "history" else ["dir"]
+    modes = {
+        "history": ["git", f"--log-opts={HISTORY_LOG_OPTS}"],
+        "worktree": ["dir"],
+        "messages": ["stdin"],
+    }
+    source = [] if target == "messages" else ["."]
     return [
         gitleaks,
-        *mode,
+        *modes[target],
         "--config",
         str(config),
         # An empty directory: no .gitleaksignore from the current directory is read.
@@ -298,7 +402,7 @@ def gitleaks_command(
         "json",
         "--report-path",
         str(report),
-        ".",
+        *source,
     ]
 
 
@@ -313,7 +417,13 @@ def read_report(path: Path) -> list[Mapping[str, Any]]:
 
 
 def run_gitleaks(
-    gitleaks: str, target: str, source: Path, config: Path, *, quiet: bool = False
+    gitleaks: str,
+    target: str,
+    source: Path,
+    config: Path,
+    *,
+    quiet: bool = False,
+    stdin: str | None = None,
 ) -> list[Mapping[str, Any]]:
     """Run one scan and return its findings; any gitleaks error raises SetupError."""
     with tempfile.TemporaryDirectory(prefix="gitleaks-") as workdir:
@@ -324,7 +434,7 @@ def run_gitleaks(
         command = gitleaks_command(gitleaks, target, resolved, report, ignore_dir)
         try:
             result = subprocess.run(
-                command, cwd=source, capture_output=quiet, text=True, check=False
+                command, cwd=source, input=stdin, capture_output=quiet, text=True, check=False
             )
         except OSError as error:
             raise SetupError(f"cannot run gitleaks: {error}") from error
@@ -343,6 +453,60 @@ def describe(finding: Mapping[str, Any]) -> str:
     commit = str(finding.get("Commit") or "")
     suffix = f" (commit {commit[:12]})" if commit else ""
     return f"rule {finding.get('RuleID', '?')} in {location}{suffix}"
+
+
+def commit_messages(repository: Path) -> tuple[str, list[tuple[int, str]]]:
+    """The messages of the commits reachable from HEAD as one text for ``gitleaks stdin``.
+
+    Returns the text and, per commit, the number of its first line and its SHA, so that a
+    finding can be traced back to its commit.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repository), *MESSAGE_LOG], capture_output=True, check=False
+        )
+    except OSError as error:
+        raise SetupError(f"cannot run git: {error}") from error
+    if result.returncode != 0:
+        raise SetupError(f"git log failed in {repository}")
+    lines: list[str] = []
+    starts: list[tuple[int, str]] = []
+    for record in result.stdout.decode("utf-8", errors="replace").split("\0"):
+        commit, _, message = record.strip("\n").partition("\n")
+        if commit:
+            starts.append((len(lines) + 1, commit))
+            lines.extend(message.splitlines() or [""])
+    if not starts:
+        raise SetupError(f"no commits reachable from HEAD in {repository}")
+    return "".join(f"{line}\n" for line in lines), starts
+
+
+def scan_messages(
+    gitleaks: str, repository: Path, config: Path, *, quiet: bool = False
+) -> list[Mapping[str, Any]]:
+    """Scan the commit messages; each finding names its commit and the line in the message."""
+    text, starts = commit_messages(repository)
+    findings = run_gitleaks(gitleaks, "messages", repository, config, quiet=quiet, stdin=text)
+    located: list[Mapping[str, Any]] = []
+    for finding in findings:
+        line = finding.get("StartLine")
+        if not isinstance(line, int) or line < 1:
+            raise SetupError("gitleaks reported a commit message finding without a line")
+        first, commit = starts[bisect.bisect_right([start for start, _ in starts], line) - 1]
+        located.append(
+            {**finding, "File": MESSAGE_FILE, "Commit": commit, "StartLine": line - first + 1}
+        )
+    return located
+
+
+def scan_history(
+    gitleaks: str, repository: Path, config: Path, *, quiet: bool = False
+) -> list[Mapping[str, Any]]:
+    """Scan the patches and the messages of every commit reachable from HEAD."""
+    if is_shallow(repository):
+        raise SetupError("the checkout is shallow; the history scan needs fetch-depth: 0")
+    findings = run_gitleaks(gitleaks, "history", repository, config, quiet=quiet)
+    return findings + scan_messages(gitleaks, repository, config, quiet=quiet)
 
 
 def is_shallow(repository: Path) -> bool:
@@ -433,9 +597,7 @@ def scan(gitleaks: str, target: str, source: Path = REPO_ROOT, config: Path = CO
         )
         return 1
     if target == "history":
-        if is_shallow(source):
-            raise SetupError("the checkout is shallow; the history scan needs fetch-depth: 0")
-        findings = run_gitleaks(gitleaks, target, source, config)
+        findings = scan_history(gitleaks, source, config)
     else:
         findings = scan_worktree(gitleaks, source, config)
     if findings:
@@ -548,7 +710,12 @@ def _plant_worktree(repository: Path) -> set[tuple[str, str]]:
 
 
 def _plant_history(repository: Path) -> set[tuple[str, str]]:
-    """Fake secrets that later commits delete, one added by a merge commit only."""
+    """Fake secrets that later commits delete, one added by a merge commit only.
+
+    Also a secret in a path that ``.gitattributes`` later marks ``-diff`` (git log then
+    prints "Binary files differ" unless --text is given), one in a text file with a NUL
+    byte (binary for git) and one in a commit message.
+    """
     repository.mkdir(parents=True)
     _git(repository, "init", "-q")
     _write(repository / "README.txt", "Self-test repository.\n")
@@ -576,11 +743,27 @@ def _plant_history(repository: Path) -> set[tuple[str, str]]:
     _git(repository, "commit", "-q", "-m", "merge feature")
     _git(repository, "rm", "-q", "merge-notes.txt")
     _git(repository, "commit", "-q", "-m", "remove merge notes")
+    _write(repository / "ops/notes.txt", f"rotation token {fake_github_token()}\n")
+    (repository / "data").mkdir()
+    (repository / "data/sample.dat").write_bytes(
+        b"header\0\n" + f"GITHUB_TOKEN={fake_github_token()}\n".encode()
+    )
+    _git(repository, "add", "ops/notes.txt", "data/sample.dat")
+    _git(repository, "commit", "-q", "-m", "add operations notes and sample data")
+    _git(repository, "rm", "-q", "ops/notes.txt", "data/sample.dat")
+    _git(repository, "commit", "-q", "-m", "remove operations notes and sample data")
+    # Attributes apply to the whole history: the notes would show as a binary diff.
+    _write(repository / ".gitattributes", "ops/** -diff\n")
+    _git(repository, "add", ".gitattributes")
+    _git(repository, "commit", "-q", "-m", f"mark operations notes\n\ndeploy {fake_github_token()}")
     return {
         ("github-pat", "deploy.env"),
         ("gateway-ai-api-key", "deploy.env"),
         ("gateway-ai-api-key", "package-lock.json"),
         ("github-pat", "merge-notes.txt"),
+        ("github-pat", "ops/notes.txt"),
+        ("github-pat", "data/sample.dat"),
+        ("github-pat", MESSAGE_FILE),
     }
 
 
@@ -599,9 +782,10 @@ def selftest(gitleaks: str, config: Path = CONFIG) -> int:
 
         repository = Path(workdir) / "repository"
         expected = _plant_history(repository)
-        findings = run_gitleaks(gitleaks, "history", repository, config, quiet=True)
+        findings = scan_history(gitleaks, repository, config, quiet=True)
         ok &= _expect(
-            "history (secrets removed in later commits, lockfile, merge commit)",
+            "history (secrets removed in later commits, lockfile, merge commit, path marked "
+            "-diff in .gitattributes, file with a NUL byte, commit message)",
             findings,
             expected,
         )

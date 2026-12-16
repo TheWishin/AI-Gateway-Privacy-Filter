@@ -5,6 +5,7 @@ The Python snippets are synthetic and only parsed, never run.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -110,6 +111,49 @@ class TestFiles:
 
     def test_repository_passes(self) -> None:
         assert suppressions.main([]) == 0
+
+    def test_stubs_and_notebooks_are_in_scope_like_for_ruff(self) -> None:
+        assert suppressions.PATTERNS == ("*.py", "*.pyi", "*.ipynb")
+        assert suppressions.check_file("stub.pyi", "def f() -> int: ...  # noqa: S307\n") == [
+            'stub.pyi:1: suppression of S307 without a reason; write "# noqa: S307 - '
+            '<reason of at least 10 characters>"'
+        ]
+
+
+def notebook(*cells: tuple[str, list[str] | str]) -> str:
+    return json.dumps(
+        {
+            "cells": [{"cell_type": kind, "metadata": {}, "source": src} for kind, src in cells],
+            "metadata": {},
+            "nbformat": 4,
+            "nbformat_minor": 5,
+        }
+    )
+
+
+class TestNotebooks:
+    def test_code_cells_are_checked_with_cell_and_line(self) -> None:
+        text = notebook(
+            ("markdown", ["Text with # noqa: S307 is no code\n"]),
+            ("code", ["%matplotlib inline\n", "!pip list\n", "value = eval(e)  # noqa: S307\n"]),
+            ("code", "token = 'name'  # noqa: S105 - field name, not a secret\n"),
+            ("code", ["# ruff: noqa: S602\n"]),
+        )
+        assert [
+            problem.split(": ", 1)[0] for problem in suppressions.check_file("n.ipynb", text)
+        ] == [
+            "n.ipynb[code cell 1]:3",
+            "n.ipynb[code cell 3]:1",
+        ]
+
+    def test_ipython_lines_do_not_break_the_check(self) -> None:
+        text = notebook(("code", ["!ls -la\n", "%%time\n", "value = 1\n"]))
+        assert suppressions.check_file("n.ipynb", text) == []
+
+    @pytest.mark.parametrize("text", ["not json", "[]", '{"cells": {}}'])
+    def test_unreadable_notebook_is_a_problem(self, text: str) -> None:
+        (problem,) = suppressions.check_file("n.ipynb", text)
+        assert problem.startswith("n.ipynb: cannot read the notebook")
 
 
 class TestWorkflow:

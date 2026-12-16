@@ -3,9 +3,13 @@
 
 Writes four SBOMs (CycloneDX JSON) into the output directory:
 
-* ``python-runtime.cdx.json``: the locked runtime dependencies (``uv sync --no-dev``);
-* ``python-dev.cdx.json``: runtime plus the development group (``uv sync``);
-* ``python-ci-tools.cdx.json``: the ``supply-chain`` group (pip-audit, cyclonedx-bom);
+* ``python-runtime.cdx.json``: the locked runtime dependencies (``uv sync --no-dev``, the
+  command of the container image);
+* ``python-dev.cdx.json``: everything else that uv.lock installs on Linux: every workspace
+  member with all its extras and every dependency group (``dev``, ``supply-chain`` and any
+  group added later), so that no locked package escapes the licence check by its group;
+* ``python-ci-tools.cdx.json``: the ``supply-chain`` group (pip-audit, cyclonedx-bom) as
+  installed for the CI jobs;
 * ``web.cdx.json``: apps/web from package-lock.json; npm marks development packages with
   the property ``cdx:npm:package:development``.
 
@@ -30,6 +34,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WEB = REPO_ROOT / "apps" / "web"
 CYCLONEDX_PY = ("environment", "--output-reproducible", "--of", "JSON")
+# The development environment: every member, extra and dependency group of uv.lock.
+DEV_SYNC = ("--all-packages", "--all-extras", "--all-groups")
 NPM_SBOM = (
     "npm",
     "sbom",
@@ -100,7 +106,7 @@ def generate(tools: Path, output: Path) -> dict[str, int]:
     with tempfile.TemporaryDirectory(prefix="sbom-env-") as workdir:
         runtime = sync_environment(Path(workdir) / "runtime", "--no-dev")
         python_sbom(tools, runtime, targets["python-runtime"], with_project=True)
-        dev = sync_environment(Path(workdir) / "dev")
+        dev = sync_environment(Path(workdir) / "dev", *DEV_SYNC)
         python_sbom(tools, dev, targets["python-dev"], with_project=True)
     python_sbom(tools, tools / "bin" / "python", targets["python-ci-tools"], with_project=False)
     _run(NPM_SBOM, cwd=WEB, stdout_path=targets["web"])

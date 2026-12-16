@@ -37,7 +37,7 @@ review_required_prefixes = ["MPL-2.0", "LGPL-"]
 "License :: OSI Approved :: GNU General Public License v3 (GPLv3)" = "GPL-3.0-only"
 
 [first_party]
-names = ["gateway"]
+names = ["gateway", "gw-privacy", "gw-inference", "fake-provider"]
 """
 
 EXCEPTION = """
@@ -253,6 +253,61 @@ class TestRepositoryPolicy:
 
     def test_licence_selftest_passes(self) -> None:
         assert selftest.selftest_licenses() is True
+
+    def test_first_party_names_are_the_workspace_members(self) -> None:
+        members = {"gateway", "gw-privacy", "gw-inference", "fake-provider"}
+        assert lic.workspace_members(REPO_ROOT) == members
+        assert lic.load_policy(POLICY).first_party == members
+
+
+class TestFirstParty:
+    @pytest.mark.parametrize(
+        ("names", "message"),
+        [
+            # A package without licence information must not be exempted by name.
+            ('["gateway", "gw-privacy", "gw-inference", "fake-provider", "nolic"]', "nolic"),
+            ('["gateway", "gw-privacy", "gw-inference"]', "missing: fake-provider"),
+            ("[]", "members missing: fake-provider, gateway"),
+        ],
+    )
+    def test_names_outside_the_workspace_or_missing_members_are_rejected(
+        self, tmp_path: Path, names: str, message: str
+    ) -> None:
+        path = tmp_path / "policy.toml"
+        text = MINIMAL_POLICY.replace(
+            'names = ["gateway", "gw-privacy", "gw-inference", "fake-provider"]',
+            f"names = {names}",
+        )
+        path.write_text(text, encoding="utf-8")
+        with pytest.raises(lic.InputError, match="must equal the uv workspace members") as error:
+            lic.load_policy(path)
+        assert message in str(error.value)
+
+    def test_members_are_read_from_globs_with_excludes_and_normalised(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            '[tool.uv.workspace]\nmembers = ["libs/*"]\nexclude = ["libs/skipped"]\n',
+            encoding="utf-8",
+        )
+        for directory, name in (("one", "Lib_One"), ("two", "lib.two"), ("skipped", "skip")):
+            (tmp_path / "libs" / directory).mkdir(parents=True)
+            (tmp_path / "libs" / directory / "pyproject.toml").write_text(
+                f'[project]\nname = "{name}"\n', encoding="utf-8"
+            )
+        assert lic.workspace_members(tmp_path) == {"lib-one", "lib-two"}
+        policy = write_policy(tmp_path).read_text(encoding="utf-8")
+        path = tmp_path / "other.toml"
+        path.write_text(
+            policy.replace(
+                '["gateway", "gw-privacy", "gw-inference", "fake-provider"]',
+                '["lib_one", "Lib-Two"]',
+            ),
+            encoding="utf-8",
+        )
+        assert lic.load_policy(path, workspace=tmp_path).first_party == {"lib-one", "lib-two"}
+
+    def test_unreadable_workspace_is_an_input_error(self, tmp_path: Path) -> None:
+        with pytest.raises(lic.InputError, match="cannot read the members"):
+            lic.workspace_members(tmp_path)
 
 
 class TestComponents:

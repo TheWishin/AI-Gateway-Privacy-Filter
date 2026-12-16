@@ -14,8 +14,9 @@ whether their findings block the merge:
 * Malicious packages (OSV ids with the prefix MAL-) always block and can never be ignored;
   they are a security incident (tech stack 8.5).
 
-Python audits every package version of uv.lock (all dependency groups, environment markers
-removed so that platform-specific packages count too). A package that the lock resolves to
+Python audits every package version of uv.lock (every workspace member with all its extras
+and all dependency groups, environment markers removed so that platform-specific packages
+count too; a unit test compares the export with the packages of uv.lock). A package that the lock resolves to
 different versions for different environments is listed once per version; pip-audit
 refuses a file that names a package twice, so the versions are split over several
 requirement files and pip-audit runs once per file. npm audits apps/web/package-lock.json.
@@ -48,13 +49,16 @@ MALICIOUS_PREFIX = "MAL-"
 MIN_REASON_LENGTH = 20
 _GHSA = re.compile(r"GHSA(?:-[23456789cfghjmpqrvwx]{4}){3}", re.IGNORECASE)
 _PIN = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)")
-# Every package of the lockfile, without hashes and editable workspace members.
+# Every package of the lockfile, without hashes and editable workspace members: the
+# dependencies, extras (optional dependencies) and dependency groups of every member.
 UV_EXPORT = (
     "uv",
     "export",
     "--locked",
     "--format",
     "requirements-txt",
+    "--all-packages",
+    "--all-extras",
     "--all-groups",
     "--no-emit-workspace",
     "--no-hashes",

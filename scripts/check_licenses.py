@@ -15,7 +15,9 @@ compares every third-party component with the policy file:
 Every component of a ``--runtime-sbom`` has the scope ``runtime`` unless npm marks it as
 a development dependency; components that appear only in a ``--dev-sbom`` have the scope
 ``dev``. Workspace packages of this repository are skipped when the SBOM shows a local
-source (their licence decision is pending, see README).
+source (their licence decision is pending, see README). The policy names them in
+``first_party.names``, which must equal the members of the uv workspace, so the list
+cannot exempt any other package.
 
 The output names ecosystem, package, version, scope and licence only. Exit codes: 0 all
 components comply, 1 at least one violation, 2 unusable input (missing, invalid or empty
@@ -36,6 +38,7 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Any
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
 SCOPES = ("runtime", "dev")
 ECOSYSTEMS = ("pypi", "npm")
 NPM_DEV_PROPERTY = "cdx:npm:package:development"
@@ -319,7 +322,43 @@ def _load_exception(raw: object, index: int, policy: Policy) -> LicenseException
     )
 
 
-def load_policy(path: Path) -> Policy:
+def workspace_members(root: Path) -> frozenset[str]:
+    """Normalized names of the uv workspace members ([tool.uv.workspace] in pyproject.toml)."""
+    pyproject = root / "pyproject.toml"
+    try:
+        workspace = tomllib.loads(pyproject.read_text(encoding="utf-8"))["tool"]["uv"]["workspace"]
+        excluded = {path for pattern in workspace.get("exclude", []) for path in root.glob(pattern)}
+        names: set[str] = set()
+        for pattern in workspace["members"]:
+            for member in sorted(set(root.glob(pattern)) - excluded):
+                if member.is_dir():
+                    project = tomllib.loads((member / "pyproject.toml").read_text(encoding="utf-8"))
+                    names.add(normalize_name("pypi", project["project"]["name"]))
+    except (OSError, KeyError, TypeError, tomllib.TOMLDecodeError) as error:
+        raise InputError(f"workspace {pyproject}: cannot read the members ({error!r})") from error
+    if not names:
+        raise InputError(f"workspace {pyproject}: no members")
+    return frozenset(names)
+
+
+def _first_party(first_party: Mapping[str, Any], workspace: Path) -> frozenset[str]:
+    """The first-party names: exactly the workspace members, never another package."""
+    names = frozenset(
+        normalize_name("pypi", name) for name in _string_list(first_party, "names", "first_party")
+    )
+    members = workspace_members(workspace)
+    if names != members:
+        extra = ", ".join(sorted(names - members)) or "none"
+        missing = ", ".join(sorted(members - names)) or "none"
+        raise InputError(
+            "first_party.names must equal the uv workspace members (not members: "
+            f"{extra}; members missing: {missing}); other packages are checked like any "
+            "dependency"
+        )
+    return names
+
+
+def load_policy(path: Path, workspace: Path = REPO_ROOT) -> Policy:
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as error:
@@ -349,7 +388,7 @@ def load_policy(path: Path) -> Policy:
             for item in _string_list(licenses, "review_required_prefixes", "licenses")
         ),
         license_names={key.strip(): value for key, value in names.items()},
-        first_party=frozenset(_string_list(first_party, "names", "first_party")),
+        first_party=_first_party(first_party, workspace),
         exceptions=(),
     )
     raw_exceptions = data.get("exceptions", [])
@@ -484,7 +523,7 @@ def collect_components(
         for raw in read_sbom(path):
             name = str(raw.get("name", ""))
             version = str(raw.get("version", ""))
-            if name in policy.first_party and _is_local(raw):
+            if normalize_name("pypi", name) in policy.first_party and _is_local(raw):
                 skipped.add(f"{name} {version}")
                 continue
             ecosystem = _ecosystem(raw.get("purl"))

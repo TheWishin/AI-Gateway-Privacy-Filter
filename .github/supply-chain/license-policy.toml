@@ -65,7 +65,8 @@ review_required_prefixes = [
 [first_party]
 # Workspace packages of this repository (licence decision pending, see README). They are
 # skipped only when the SBOM shows a local source; a registry package with the same name
-# is checked like any other dependency.
+# is checked like any other dependency. The list must equal the members of the uv workspace
+# ([tool.uv.workspace] in pyproject.toml); check_licenses.py refuses any other name.
 names = ["gateway", "gw-privacy", "gw-inference", "fake-provider"]
 
 # Exceptions: one entry per reviewed case. "license" is the licence that the SBOM declares

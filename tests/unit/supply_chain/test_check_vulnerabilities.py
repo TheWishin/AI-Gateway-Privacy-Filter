@@ -8,6 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +93,7 @@ MODERATE = {
 FAKE_PIP_AUDIT = """\
 import json
 import sys
+import tomllib
 
 args = sys.argv[1:]
 requirements = args[args.index("--requirement") + 1]
@@ -206,6 +208,19 @@ class TestRequirements:
     def test_requirements_without_pins_are_rejected(self) -> None:
         with pytest.raises(sca.InputError, match="no pinned requirements"):
             sca.pinned_requirements("# only a comment\n\n")
+
+    def test_export_covers_every_third_party_package_of_the_lock(self) -> None:
+        """The audit sees every locked package: members, extras, groups, all platforms."""
+        assert {"--all-packages", "--all-extras", "--all-groups"} <= set(sca.UV_EXPORT)
+        lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
+        # Workspace members are editable (the root is virtual) and not audited.
+        locked = {
+            (sca.normalize("pypi", package["name"]), package["version"])
+            for package in lock["package"]
+            if not {"editable", "virtual"} & set(package["source"])
+        }
+        assert len(locked) > 50
+        assert set(sca.pinned_requirements(sca.export_requirements())) == locked
 
 
 class TestPipAudit:

@@ -14,8 +14,9 @@ queries the live advisory databases.
 and the repository configuration must report a shell call and eval() on paths with
 shipped code, scripts and tests (so a per-file ignore or an exclusion that hides the
 security rules there fails), and a blanket noqa (PGH004); the suppression check must
-refuse a suppression without a reason and a file-level one; the web rules (check.mjs)
-must report each of their rules in a planted component. Clean controls must pass.
+refuse a suppression without a reason (in a module, a stub and a notebook cell) and a
+file-level one; the web rules (check.mjs) must report each of their rules in a planted
+component. Clean controls must pass.
 Needs ruff and node (22.18 or newer) and the installed web dependencies.
 
 The fixtures exist only in a temporary directory or on standard input. Exit codes: 0 every
@@ -68,6 +69,22 @@ def calculate(expression: str) -> object:
 """
 PLANTED_PYTHON_RULES = ("S602", "S307")
 CLEAN_PYTHON = "def add(left: int, right: int) -> int:\n    return left + right\n"
+# A notebook whose code cell suppresses S307 without a reason; ruff would honour it.
+NOTEBOOK = {
+    "cells": [
+        {"cell_type": "markdown", "metadata": {}, "source": ["# Planted notebook\n"]},
+        {
+            "cell_type": "code",
+            "execution_count": None,
+            "metadata": {},
+            "outputs": [],
+            "source": ["%load_ext autoreload\n", "value = eval(expression)  # noqa: S307\n"],
+        },
+    ],
+    "metadata": {},
+    "nbformat": 4,
+    "nbformat_minor": 5,
+}
 PLANTED_WEB = """\
 export function Planted({ html }: { html: string }) {
   localStorage.setItem("draft", html);
@@ -302,15 +319,32 @@ def selftest_sast(ruff: str, node: str) -> bool:
         reasonless.write_text("TOKEN_NAME = 'api'  # noqa: S105\n", encoding="utf-8")
         file_level = base / "file_level.py"
         file_level.write_text("# ruff: noqa: S602\nVALUE = 1\n", encoding="utf-8")
+        # ruff also checks stubs and notebooks and honours their noqa comments.
+        stub = base / "reasonless_stub.pyi"
+        stub.write_text("def calculate(expression: str) -> object: ...  # noqa: S307\n", "utf-8")
+        notebook = base / "reasonless_notebook.ipynb"
+        notebook.write_text(json.dumps(NOTEBOOK), encoding="utf-8")
         explained = base / "explained.py"
         explained.write_text(
             "TOKEN_NAME = 'api'  # noqa: S105 - field name, not a secret\n", encoding="utf-8"
         )
         ok &= expect(
-            "Python: suppression without a reason and file-level suppression",
-            run_script("check_sast_suppressions.py", str(reasonless), str(file_level)),
+            "Python: suppression without a reason (module, stub, notebook) and file-level "
+            "suppression",
+            run_script(
+                "check_sast_suppressions.py",
+                str(reasonless),
+                str(file_level),
+                str(stub),
+                str(notebook),
+            ),
             1,
-            listed=("reasonless.py", "file_level.py"),
+            listed=(
+                "reasonless.py:1",
+                "file_level.py:1",
+                "reasonless_stub.pyi:1",
+                "reasonless_notebook.ipynb[code cell 1]:2",
+            ),
         )
         ok &= expect(
             "Python: suppression with a reason (control)",

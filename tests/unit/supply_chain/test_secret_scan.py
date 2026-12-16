@@ -92,8 +92,9 @@ def test_command_sets_the_gate_options() -> None:
     command = scan.gitleaks_command(
         "gitleaks", "history", Path("/cfg.toml"), Path("/report.json"), Path("/empty")
     )
-    # Merge commits are scanned with what they add beyond the automatic merge.
-    log_opts = "--log-opts=--full-history --diff-merges=remerge HEAD"
+    # Merge commits are scanned with what they add beyond the automatic merge, and every
+    # diff is text: .gitattributes (-diff, binary) and NUL bytes must not hide a change.
+    log_opts = "--log-opts=--full-history --diff-merges=remerge --text --no-textconv HEAD"
     assert command[:3] == ["gitleaks", "git", log_opts]
     for flag in ("--redact", "--ignore-gitleaks-allow", "--no-banner"):
         assert flag in command
@@ -106,6 +107,45 @@ def test_command_sets_the_gate_options() -> None:
     )
     assert worktree[1] == "dir"
     assert not any(argument.startswith("--log-opts") for argument in worktree)
+    messages = scan.gitleaks_command(
+        "gitleaks", "messages", Path("/cfg.toml"), Path("/report.json"), Path("/empty")
+    )
+    assert messages[1] == "stdin"
+    assert messages[-2:] == ["--report-path", "/report.json"]
+    assert {"--redact", "--ignore-gitleaks-allow"} <= set(messages)
+
+
+MESSAGE_STAND_IN = """#!{python}
+import json
+import sys
+arguments = sys.argv[1:]
+lines = sys.stdin.read().splitlines()
+findings = [
+    {{"RuleID": "github-pat", "File": "", "Commit": "", "StartLine": number}}
+    for number, line in enumerate(lines, start=1)
+    if "PLANTED" in line
+]
+with open(arguments[arguments.index("--report-path") + 1], "w", encoding="utf-8") as handle:
+    handle.write(json.dumps(findings))
+sys.exit({exit_code} if findings else 0)
+"""
+
+
+def test_commit_message_findings_name_commit_and_line(tmp_path: Path, checkout: Path) -> None:
+    scan._git(checkout, "commit", "-q", "-m", "first commit")
+    scan._git(checkout, "commit", "-q", "--allow-empty", "-m", "subject\n\nbody\nPLANTED here")
+    scan._git(checkout, "commit", "-q", "--allow-empty", "-m", "last commit")
+    text, starts = scan.commit_messages(checkout)
+    assert [start for start, _ in starts] == [1, 2, 6]
+    assert text.splitlines()[:2] == ["last commit", "subject"]
+    gitleaks = executable(
+        tmp_path, MESSAGE_STAND_IN.format(python=sys.executable, exit_code=scan.LEAKS_EXIT_CODE)
+    )
+    (finding,) = scan.scan_messages(gitleaks, checkout, scan.CONFIG, quiet=True)
+    assert finding["File"] == scan.MESSAGE_FILE
+    assert finding["Commit"] == starts[1][1]
+    assert finding["StartLine"] == 4
+    assert scan.describe(finding).startswith("rule github-pat in (commit message):4 (commit ")
 
 
 def test_gitleaksignore_file_is_refused_before_gitleaks_runs(
@@ -251,6 +291,18 @@ def test_vendored_rules_are_exactly_the_generator_output() -> None:
     assert scan.vendor_default_rules(text, scan.vendored_version(text)) == text
 
 
+def test_extra_global_path_fails_the_check_although_upstream_parts_are_embedded(
+    tmp_path: Path,
+) -> None:
+    rules = tmp_path / "rules.toml"
+    vendored = scan.vendor_default_rules(UPSTREAM, "8.30.1")
+    weakened = vendored.replace("paths = [\n", "paths = [\n    '''^apps/''',\n", 1)
+    rules.write_text(weakened, encoding="utf-8")
+    binary = write_binary(tmp_path, UPSTREAM.encode())
+    with pytest.raises(scan.SetupError, match="differ from the generated file"):
+        scan.verify_default_rules(binary, rules)
+
+
 def test_vendored_rules_skip_only_binary_images_and_fonts() -> None:
     data = tomllib.loads(scan.DEFAULT_RULES.read_text(encoding="utf-8"))
     patterns = data["allowlist"]["paths"]
@@ -352,11 +404,32 @@ regex = '''local_[a-z]{20}'''
 
 [[allowlists]]
 targetRules = ["local-rule"]
-paths = ['''(?:^|/)fixtures/one\\.txt$''']
+paths = ['''^fixtures/one\\.txt$''']
 """
+EXCEPTION_PATHS = "paths = ['''^fixtures/one\\.txt$''']"
+
+# The exceptions of .gitleaks.toml (rules, files). A new or wider exception is a sensitive
+# change (engineering handbook 9.3) and must show up in this list.
+REPOSITORY_EXCEPTIONS = [
+    (
+        ["generic-api-key", "discord-client-id"],
+        [r"^packages/privacy/tests/rules_scanner/test_recognizers\.py$"],
+    ),
+    (["generic-api-key"], [r"^tests/fixtures/recognizers/evasion/trennzeichen-leerraum\.jsonl$"]),
+    (
+        ["aws-amazon-bedrock-api-key-short-lived"],
+        [r"^\.github/supply-chain/gitleaks-default-rules\.toml$"],
+    ),
+]
 
 
 def write_config(tmp_path: Path, text: str = BASE_CONFIG) -> Path:
+    """A configuration in a git repository that tracks the file of its exception."""
+    if not (tmp_path / ".git").exists():
+        scan._git(tmp_path, "init", "-q")
+        (tmp_path / "fixtures").mkdir()
+        (tmp_path / "fixtures" / "one.txt").write_text("synthetic fixture\n", encoding="utf-8")
+        scan._git(tmp_path, "add", "fixtures/one.txt")
     (tmp_path / "rules").mkdir(exist_ok=True)
     (tmp_path / "rules" / "base.toml").write_text("title = 'base'\n", encoding="utf-8")
     config = tmp_path / "config.toml"
@@ -364,20 +437,57 @@ def write_config(tmp_path: Path, text: str = BASE_CONFIG) -> Path:
     return config
 
 
+def resolve(config: Path, workdir: Path) -> Path:
+    resolved: Path = scan.resolved_config(
+        config, workdir, rules=config.parent / "rules" / "base.toml"
+    )
+    return resolved
+
+
 def test_repository_config_holds_only_narrow_exceptions() -> None:
     data = tomllib.loads(scan.CONFIG.read_text(encoding="utf-8"))
-    assert scan._config_problems(data) == []
+    assert scan._config_problems(data, scan.repository_files(REPO_ROOT)) == []
     assert data["extend"]["path"] == scan.DEFAULT_RULES.relative_to(REPO_ROOT).as_posix()
+
+
+def test_repository_exceptions_are_pinned() -> None:
+    data = tomllib.loads(scan.CONFIG.read_text(encoding="utf-8"))
+    exceptions = [(item["targetRules"], item["paths"]) for item in data["allowlists"]]
+    assert exceptions == REPOSITORY_EXCEPTIONS
+    for item in data["allowlists"]:
+        assert set(item) == {"description", "targetRules", "paths"}
+        assert len(item["description"]) > 80
+
+
+def test_literal_path_accepts_only_anchored_literal_paths() -> None:
+    assert scan.literal_path(r"^config/deploy\.env$") == "config/deploy.env"
+    assert scan.literal_path(r"^\.github/a-b_c/x\.toml$") == ".github/a-b_c/x.toml"
+    for pattern in (
+        r"(?:^|/)config/deploy\.env$",  # the same path under any parent directory
+        r"config/deploy\.env$",
+        r"^config/deploy\.env",
+        r"^config/deploy.env$",  # an unescaped dot matches any character
+        r"^config/.*$",
+        r"^config/(deploy|other)\.env$",
+        r"^config/[a-z]+\.env$",
+        r"^config/\w+\.env$",
+        r".*",
+        None,
+    ):
+        assert scan.literal_path(pattern) is None, pattern
 
 
 def test_resolved_config_has_an_absolute_extend_path(tmp_path: Path) -> None:
     config = write_config(tmp_path)
     workdir = tmp_path / "work"
     workdir.mkdir()
-    resolved = tomllib.loads(scan.resolved_config(config, workdir).read_text(encoding="utf-8"))
+    resolved = tomllib.loads(resolve(config, workdir).read_text(encoding="utf-8"))
     original = tomllib.loads(BASE_CONFIG)
     assert resolved["extend"] == {"path": str(tmp_path / "rules" / "base.toml")}
     assert {**resolved, "extend": None} == {**original, "extend": None}
+
+
+FULL_SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
 @pytest.mark.parametrize(
@@ -388,13 +498,33 @@ def test_resolved_config_has_an_absolute_extend_path(tmp_path: Path) -> None:
         ('path = "rules/base.toml"', 'path = "/etc/base.toml"', "relative"),
         ('path = "rules/base.toml"', 'path = "rules/missing.toml"', "not found"),
         ('path = "rules/base.toml"', 'path = "rules/base.toml"  # rules', "line of its own"),
+        ('path = "rules/base.toml"', 'path = "fixtures/one.txt"', "vendored default rules"),
         ("[[allowlists]]\n", '[allowlist]\npaths = ["x"]\n[[allowlists]]\n', "global"),
         ('targetRules = ["local-rule"]\n', "", "no 'targetRules'"),
-        ("paths = ['''(?:^|/)fixtures/one\\.txt$''']", "regexes = ['''x''']", "no 'paths'"),
+        ('["local-rule"]', '["local-rule", "a", "b", "c"]', "more than 3 rules"),
+        (EXCEPTION_PATHS, "regexes = ['''x''']", "no 'paths'"),
         (
-            "paths = ['''(?:^|/)fixtures/one\\.txt$''']",
-            "paths = ['''one''']\nregexes = ['''.+''']",
+            EXCEPTION_PATHS,
+            "paths = ['''^fixtures/one\\.txt$''']\nregexes = ['''.+''']",
             'without condition = "AND"',
+        ),
+        (EXCEPTION_PATHS, "paths = ['''.*''']", "not an anchored literal path"),
+        (EXCEPTION_PATHS, "paths = ['''(?:^|/)fixtures/one\\.txt$''']", "anchored literal"),
+        (
+            EXCEPTION_PATHS,
+            "paths = ['''^fixtures/one\\.txt$''', '''^fixtures/.*$''']",
+            "anchored literal",
+        ),
+        (EXCEPTION_PATHS, "paths = ['''^fixtures/two\\.txt$''']", "no tracked file at HEAD"),
+        (
+            EXCEPTION_PATHS,
+            f'condition = "AND"\ncommits = ["0123abc"]\n{EXCEPTION_PATHS}',
+            "full commit SHAs",
+        ),
+        (
+            EXCEPTION_PATHS,
+            f'condition = "AND"\ncommits = ["{FULL_SHA}"]\n{EXCEPTION_PATHS}',
+            "no tracked file in one of its commits",
         ),
         (
             "regex = '''local_[a-z]{20}'''",
@@ -409,13 +539,33 @@ def test_weakening_configuration_is_refused(
     assert old in BASE_CONFIG
     config = write_config(tmp_path, BASE_CONFIG.replace(old, new))
     with pytest.raises(scan.SetupError, match=message):
+        resolve(config, tmp_path)
+
+
+def test_commit_scoped_exception_may_name_a_file_that_head_no_longer_has(
+    tmp_path: Path,
+) -> None:
+    config = write_config(tmp_path)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "deploy.env").write_text("revoked value\n", encoding="utf-8")
+    scan._git(tmp_path, "add", "config/deploy.env")
+    scan._git(tmp_path, "commit", "-q", "-m", "add deployment file")
+    # The newest commit reachable from HEAD, as the message scan lists it.
+    commit = scan.commit_messages(tmp_path)[1][0][1]
+    scan._git(tmp_path, "rm", "-q", "config/deploy.env")
+    scan._git(tmp_path, "commit", "-q", "-m", "remove deployment file")
+    deploy = "paths = ['''^config/deploy\\.env$''']"
+    scoped = f'condition = "AND"\ncommits = ["{commit}"]\n{deploy}'
+    config.write_text(BASE_CONFIG.replace(EXCEPTION_PATHS, scoped), encoding="utf-8")
+    assert resolve(config, tmp_path).is_file()
+    # Without the commit, the exception would name a file that HEAD does not track.
+    config.write_text(BASE_CONFIG.replace(EXCEPTION_PATHS, deploy), encoding="utf-8")
+    with pytest.raises(scan.SetupError, match="no tracked file at HEAD"):
+        resolve(config, tmp_path)
+
+
+def test_repository_scan_refuses_a_config_that_extends_other_rules(tmp_path: Path) -> None:
+    # By default only the vendored default rules of the repository may be extended.
+    config = write_config(tmp_path)
+    with pytest.raises(scan.SetupError, match="must name the vendored default rules"):
         scan.resolved_config(config, tmp_path)
-
-
-def test_commit_scoped_exception_with_condition_and_is_accepted(tmp_path: Path) -> None:
-    text = BASE_CONFIG.replace(
-        "paths = ['''(?:^|/)fixtures/one\\.txt$''']",
-        'condition = "AND"\ncommits = ["0123456789abcdef0123456789abcdef01234567"]\n'
-        "paths = ['''^config/deploy\\.env$''']",
-    )
-    assert scan.resolved_config(write_config(tmp_path, text), tmp_path).is_file()

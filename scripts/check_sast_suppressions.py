@@ -11,16 +11,19 @@ or without an explanation. The gate requires:
   pyproject.toml.
 
 Blanket ``# noqa`` comments without rule codes are refused by ruff itself (rule PGH004,
-selected in the SAST job). Only comments count, never text in strings. Default scope:
-the tracked Python files and new ones that git does not ignore; explicit paths replace it
-(used by the self-test). The output names file, line and rule codes only.
-Exit codes: 0 compliant, 1 violations, 2 the files cannot be listed or there are none.
+selected in the SAST job). Only comments count, never text in strings. The files are the
+ones ruff checks: Python sources (``.py``), stubs (``.pyi``) and the code cells of Jupyter
+notebooks (``.ipynb``; IPython magics and shell escapes are left out). Default scope: the
+tracked files and new ones that git does not ignore; explicit paths replace it (used by
+the self-test). The output names file, line (in a notebook: cell and line) and rule codes
+only. Exit codes: 0 compliant, 1 violations, 2 the files cannot be listed or there are none.
 """
 
 from __future__ import annotations
 
 import argparse
 import io
+import json
 import re
 import subprocess
 import sys
@@ -36,6 +39,10 @@ FILE_LEVEL = re.compile(rf"#\s*(?:ruff|flake8)\s*:\s*noqa\b(?:\s*:\s*(?P<codes>{
 LINE_LEVEL = re.compile(rf"#\s*noqa\s*:\s*(?P<codes>{_CODES})(?P<rest>.*)$", re.I)
 REASON = re.compile(r"^\s*[-:]\s*(?P<reason>\S.*?)\s*$")
 SECURITY_CODE = re.compile(r"S[0-9]+")
+# The file types that ruff checks (its default "include").
+PATTERNS = ("*.py", "*.pyi", "*.ipynb")
+# IPython syntax in notebook cells that is not Python: magics, shell escapes, help.
+_IPYTHON_LINE = re.compile(r"^\s*[%!?]")
 
 
 class SetupError(Exception):
@@ -43,9 +50,9 @@ class SetupError(Exception):
 
 
 def repository_python_files() -> list[Path]:
-    """Tracked Python files and new ones that git does not ignore, as present on disk."""
+    """Tracked Python, stub and notebook files and new ones that git does not ignore."""
     command = ["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--cached", "--others"]
-    command += ["--exclude-standard", "--", "*.py"]
+    command += ["--exclude-standard", "--", *PATTERNS]
     try:
         result = subprocess.run(command, capture_output=True, check=False)
     except OSError as error:
@@ -99,6 +106,45 @@ def check_text(name: str, text: str) -> list[str]:
     return problems
 
 
+def notebook_cells(text: str) -> list[str]:
+    """The sources of the code cells of a notebook, IPython-only lines blanked out.
+
+    Blank lines keep the line numbers of the cell. Raises ValueError if the text is not
+    a notebook.
+    """
+    notebook = json.loads(text)
+    cells = notebook.get("cells") if isinstance(notebook, dict) else None
+    if not isinstance(cells, list):
+        raise ValueError("no list of cells")
+    sources: list[str] = []
+    for cell in cells:
+        if not isinstance(cell, dict) or cell.get("cell_type") != "code":
+            continue
+        source = cell.get("source", "")
+        text_of_cell = "".join(source) if isinstance(source, list) else source
+        if not isinstance(text_of_cell, str):
+            raise ValueError("a code cell without text source")
+        lines = text_of_cell.splitlines()
+        sources.append(
+            "".join("\n" if _IPYTHON_LINE.match(line) else f"{line}\n" for line in lines)
+        )
+    return sources
+
+
+def check_file(name: str, text: str) -> list[str]:
+    """Violations in a Python source, stub or notebook (``name[code cell N]:line`` there)."""
+    if not name.endswith(".ipynb"):
+        return check_text(name, text)
+    try:
+        cells = notebook_cells(text)
+    except ValueError as error:
+        return [f"{name}: cannot read the notebook ({type(error).__name__})"]
+    problems: list[str] = []
+    for number, source in enumerate(cells, start=1):
+        problems.extend(check_text(f"{name}[code cell {number}]", source))
+    return problems
+
+
 def check_files(paths: Sequence[Path]) -> list[str]:
     problems: list[str] = []
     for path in paths:
@@ -108,7 +154,7 @@ def check_files(paths: Sequence[Path]) -> list[str]:
         except (OSError, UnicodeDecodeError) as error:
             problems.append(f"{name}: cannot read ({type(error).__name__})")
             continue
-        problems.extend(check_text(str(name), text))
+        problems.extend(check_file(str(name), text))
     return problems
 
 
