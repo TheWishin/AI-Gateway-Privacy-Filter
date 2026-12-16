@@ -225,7 +225,10 @@ Form «Project X».
 In Version 4 folgt eine E-Mail-Adresse der Domäne `kundendienst` dem erfundenen Namen, der
 in Version 2 den Namen einer realen öffentlichen Person ersetzt hatte.
 
-- **Version:** 4 (Dezember 2026). Jede Änderung an einer Datei erhöht die Version und
+In Version 5 folgt auch eine E-Mail-Adresse der Domäne `kanzlei` dem erfundenen
+Familiennamen der Personen im selben Beispiel.
+
+- **Version:** 5 (Dezember 2026). Jede Änderung an einer Datei erhöht die Version und
   aktualisiert die Hash-Tabelle; der Validator prüft die Hashes.
 - **Lizenz und Herkunft:** handgeschrieben-synthetisch über Bau-Skripte; keine fremden
   Korpora, Wortlisten oder Texte übernommen (QA-186). Es gilt die Lizenz des Repositorys.
@@ -242,7 +245,7 @@ in Version 2 den Namen einer realen öffentlichen Person ersetzt hatte.
 | `gemeinde.jsonl` | `3315c92a36a4357e4893fc0c26150d33f4cc877208f14e1434dc04a6044e19eb` |
 | `immobilien.jsonl` | `f2b4cf024a677151e9378eb15e1879e82e3abd2f9124fdddcd328d6b012a16b0` |
 | `it-support.jsonl` | `ab204f960410b41eb1b394e767fbdd1b0f78478ca75c1d51c89d7534f75a90a2` |
-| `kanzlei.jsonl` | `36aeec401c7f72a79aa92fdc3341a6aa54b031a7bfbc6b0903f2966c56cd99c2` |
+| `kanzlei.jsonl` | `ec3e40dea2e3a40d029819274a281f72e3b04175d2e6ef359fba4299df33f190` |
 | `kundendienst.jsonl` | `484a8eb090085a624a4f3395230303f938bd083ee603a8e4e4b6adb749f98503` |
 | `lohn-hr.jsonl` | `8e291434f8b3ea507b9cda1b063d3b183bb01962e8b55a5b9a6a3ff78f233723` |
 | `schule.jsonl` | `20cdb17f0b95c790d1295d0bea49b7ff05db92d49517d6f850e0aee50a69833b` |
