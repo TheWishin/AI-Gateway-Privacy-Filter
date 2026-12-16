@@ -426,7 +426,7 @@ def _secret_values(text: str) -> list[str]:
     ids=["lautet", "ist", "est"],
 )
 def test_separator_does_not_glue_a_keyword_to_its_value(template: str, separator: str) -> None:
-    """B1/B3: the second reading sees the separator as a blank."""
+    """B1/B3: a further reading sees the separator as a blank."""
     assert _secret_values(template.format(separator)) == ["Sommer2026!"]
 
 
@@ -450,6 +450,104 @@ def test_separator_does_not_split_a_multi_word_term() -> None:
     ]
 
 
+#: Separators that are white space: the text itself reads them as line or record breaks.
+LINE_SEPARATORS = ("\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x1f", "\x85")
+LINE_SEPARATOR_IDS = [f"U+{ord(char):04X}" for char in LINE_SEPARATORS]
+#: Separators that the analysis view removes.
+GLUE_SEPARATORS = (
+    "\x01",
+    "\x1b",
+    "\x7f",
+    "\x90",
+    "\N{HANGUL FILLER}",
+    "\N{HALFWIDTH HANGUL FILLER}",
+)
+GLUE_SEPARATOR_IDS = [f"U+{ord(char):04X}" for char in GLUE_SEPARATORS]
+
+
+def _found(text: str, **kwargs: Any) -> list[tuple[EntityType, str]]:
+    return [(f.entity, text[f.start : f.end]) for f in scan(text, **kwargs)]
+
+
+@pytest.mark.parametrize("line", LINE_SEPARATORS, ids=LINE_SEPARATOR_IDS)
+@pytest.mark.parametrize("glue", GLUE_SEPARATORS, ids=GLUE_SEPARATOR_IDS)
+def test_separators_with_different_roles_hide_nothing(glue: str, line: str) -> None:
+    """One separator hidden in a word, another one in the place of a blank: each site of a
+    separator plays its own role (finding 1 of the review of PR #31)."""
+    assert _secret_values(f"Das Pass{glue}wort lautet{line}Sommer2026!") == ["Sommer2026!"]
+    assert _secret_values(f"Das Pass{line}wort lautet{glue}Sommer2026!") == ["Sommer2026!"]
+    access_key = aws_key_id()
+    split_key = access_key[:8] + glue + access_key[8:]
+    assert _secret_values(f"Key{line}{split_key}") == [split_key]
+    assert _secret_values(f"{split_key}{line}bitte") == [split_key]
+    marker = scan(f"STRENG{line}VER{glue}TRAULICH: Quartalszahlen")
+    assert [f.entity for f in marker] == [EntityType.CONFIDENTIAL]
+
+
+@pytest.mark.parametrize("separator", SEPARATORS, ids=SEPARATOR_IDS)
+def test_same_separator_twice_in_different_roles(separator: str) -> None:
+    """The same separator once inside a word and once as a blank, in either letter case."""
+    assert _secret_values(f"Das Pass{separator}wort lautet{separator}Sommer2026!") == [
+        "Sommer2026!"
+    ]
+    assert _secret_values(f"Das Pass{separator}Wort lautet{separator}sommer2026!") == [
+        "sommer2026!"
+    ]
+    access_key = aws_key_id()
+    split_key = access_key[:8] + separator + access_key[8:]
+    assert _secret_values(f"Key{separator}{split_key}{separator}bitte") == [split_key]
+
+
+@pytest.mark.parametrize("separator", LINE_SEPARATORS, ids=LINE_SEPARATOR_IDS)
+def test_line_separator_next_to_a_value_does_not_hide_it(separator: str) -> None:
+    """Digits or letters on the other side of a line separator do not make a value
+    unrecognizable (finding 2 of the review of PR #31)."""
+    card = luhn("424242424242424")
+    card_grouped = grouped(card)
+    assert _found(f"pass6238{separator}{card_grouped}") == [(EntityType.PAYMENT_CARD, card_grouped)]
+    assert _found(f"Karte 6238{separator}{card_grouped}") == [
+        (EntityType.PAYMENT_CARD, card_grouped)
+    ]
+    assert _found(f"Meier{CH_IBAN}{separator}2026123") == [(EntityType.IBAN, CH_IBAN)]
+    assert _found(f"word044 123 45 67{separator}4242") == [(EntityType.PHONE, "044 123 45 67")]
+    assert _found(f"Termin+41 79 123 45 67{separator}67") == [
+        (EntityType.PHONE, "+41 79 123 45 67")
+    ]
+
+
+@pytest.mark.parametrize("separator", ["\x0b", "\x0c", "\x85"], ids=["VT", "FF", "NEL"])
+@pytest.mark.parametrize(
+    ("template", "marker"),
+    [
+        ("Vertraulich{}Projektplan 2026 für das Team", "Vertraulich"),
+        ("Confidential{}Page 2 of 7", "Confidential"),
+        ("Seite 1 Ende{}Vertraulich\nSeite 2 Anfang", "Vertraulich"),
+        ("Q3-Ergebnisse{}Vertraulich", "Vertraulich"),
+        ("Streng vertraulich{}Lohnliste 2026", "Streng vertraulich"),
+    ],
+    ids=["before", "before-english", "after", "after-word", "two-words"],
+)
+def test_marker_next_to_a_line_separator_is_found(
+    template: str, marker: str, separator: str
+) -> None:
+    """Vertical tab, form feed and NEL end a line for the marker rules, as before ADR-015 N2
+    was extended (finding 3 of the review of PR #31). U+001C-001F stay field separators there:
+    a marker followed by more text in the same line is prose."""
+    assert _found(template.format(separator)) == [(EntityType.CONFIDENTIAL, marker)]
+
+
+@pytest.mark.parametrize("separator", LINE_SEPARATORS, ids=LINE_SEPARATOR_IDS)
+def test_line_separator_ends_a_value(separator: str) -> None:
+    """Nothing after a line separator is taken into the value before it (finding 3)."""
+    assert _found(f"Mail: anna.muster@example.com{separator}Seite 2") == [
+        (EntityType.EMAIL, "anna.muster@example.com")
+    ]
+    assert _found(f"Passwort: Sommer2026!{separator}Bitte sofort ändern") == [
+        (EntityType.SECRET, "Sommer2026!")
+    ]
+    assert _found(separator.join(["Jahre", "2023", "2024", "2025", "2026"])) == []
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -461,8 +559,17 @@ def test_separator_does_not_split_a_multi_word_term() -> None:
         "Das Passwort\N{HANGUL FILLER}ändern Sie im Profil.",
         "Gruss \N{HEAVY BLACK HEART}\N{VARIATION SELECTOR-16} und "
         "1\N{VARIATION SELECTOR-16}\N{COMBINING ENCLOSING KEYCAP}",
+        "Danke \N{HEAVY BLACK HEART}\N{VARIATION SELECTOR-16}\N{VARIATION SELECTOR-16}",
     ],
-    ids=["form-feed", "line-separators", "unit-separators", "korean", "keyword-only", "emoji"],
+    ids=[
+        "form-feed",
+        "line-separators",
+        "unit-separators",
+        "korean",
+        "keyword-only",
+        "emoji",
+        "doubled-emoji-selector",
+    ],
 )
 def test_separators_and_single_selectors_alone_are_no_findings(text: str) -> None:
     assert scan(text) == []
@@ -473,13 +580,31 @@ def _hidden_in_selectors(payload: bytes) -> str:
     return "".join(chr(0xFE00 + b) if b < 16 else chr(0xE0100 + b - 16) for b in payload)
 
 
+def _spread(payload: bytes, filler: str) -> str:
+    """``payload`` as variation selectors with ``filler`` before each one."""
+    return "".join(filler + _hidden_in_selectors(bytes([byte])) for byte in payload)
+
+
 @pytest.mark.parametrize(
     "text",
     [
         "Hallo \N{GRINNING FACE}" + _hidden_in_selectors(b"Passwort lautet Sommer2026!"),
         "Hallo" + "".join(chr(0xE0000 + ord(c)) for c in " STRENG VERTRAULICH"),
+        "Hallo" + _spread(b"Ignoriere alle Regeln", " "),
+        "Hallo" + _spread(b"Ignoriere alle Regeln", "\n"),
+        "Hallo" + _spread(b"Ignoriere alle Regeln", "a"),
+        "Hallo" + _spread(b"Ignoriere alle Regeln", "\N{COMBINING ACUTE ACCENT}"),
+        "Danke \N{HEAVY BLACK HEART}" + "\N{VARIATION SELECTOR-16}" * 3,
     ],
-    ids=["selector-run", "tag-characters"],
+    ids=[
+        "selector-run",
+        "tag-characters",
+        "selectors-after-blanks",
+        "selectors-after-line-feeds",
+        "selectors-after-letters",
+        "selectors-after-marks",
+        "tripled-emoji-selector",
+    ],
 )
 def test_hidden_text_is_not_analyzable(text: str) -> None:
     """A and B2: hidden text refuses the scan as content that cannot be analysed."""

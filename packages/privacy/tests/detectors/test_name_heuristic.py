@@ -164,8 +164,9 @@ def test_spans_refer_to_the_original_text() -> None:
     assert _names(fullwidth) == ["Ｅｍｍａ Ｂａｋｅｒ"]
 
 
-#: Invisible characters the normalizer removes (ADR-015 N2): control characters, Hangul
-#: fillers, variation selectors, combining grapheme joiner.
+#: Invisible characters inside a name (ADR-015 N2): control characters, Hangul fillers,
+#: variation selectors, combining grapheme joiner. The normalizer removes them; a white space
+#: separator such as U+001F is joined by a further reading of the text.
 HIDDEN = (
     "\x00",
     "\x1f",
@@ -194,6 +195,16 @@ def test_separator_between_two_names_reads_as_a_blank(separator: str) -> None:
         f"Anna{separator}Muster"
     ]
     assert _names(f"Bitte an Frau{separator}Muster senden.") == ["Muster"]
+
+
+@pytest.mark.parametrize(
+    "separator", ["\x0b", "\x0c", "\x85"], ids=lambda char: f"U+{ord(char):04X}"
+)
+def test_line_separator_ends_a_name(separator: str) -> None:
+    """The word after a vertical tab, form feed or NEL is not taken into the name, as before
+    ADR-015 N2 was extended (review of PR #31). U+001C-001F read as blanks there."""
+    assert _names(f"Frau Meier{separator}Seite 2") == ["Meier"]
+    assert _names(f"Termin mit Herrn Keller{separator}Raum 4") == ["Keller"]
 
 
 def test_separators_alone_create_no_name() -> None:

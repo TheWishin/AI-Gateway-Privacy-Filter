@@ -520,6 +520,9 @@ INVALID_TERMS: list[tuple[str, list[str], int]] = [
     ("bidi-override", ["Projekt\u202eFalke"], 0),
     ("line-separator", ["Projekt\u2028Falke"], 0),
     ("private-use", ["Projekt\ue000Falke"], 0),
+    ("selector-run", ["Projekt\ufe00\ufe01Falke"], 0),
+    ("selectors-without-base", ["Pro\ufe0fjekt Fal\ufe0fke"], 0),
+    ("supplementary-selectors", ["Kundenliste Nord", "Projekt\U000e0100 F\U000e0101alke"], 1),
     ("leading-space", [" Projekt Falke"], 0),
     ("trailing-space", ["Projekt Falke "], 0),
     ("trailing-no-break-space", ["Projekt Falke\u00a0"], 0),
@@ -528,6 +531,13 @@ INVALID_TERMS: list[tuple[str, list[str], int]] = [
     ("duplicate-nfkc", ["Projekt Falke", _fullwidth("Projekt Falke")], 1),
     ("duplicate-after-valid", ["Kundenliste Nord", "Projekt Falke", "projekt falke"], 2),
 ]
+
+
+def test_custom_term_with_an_emoji_selector_is_accepted(document: dict[str, object]) -> None:
+    """One selector after an emoji is ordinary text; the scanner accepts the term (ADR-015 N2)."""
+    terms = ["Projekt \N{HEAVY BLACK HEART}\N{VARIATION SELECTOR-16}"]
+    document["custom_terms"] = list(terms)
+    assert parse_policy(document, policy_id="p", version=1).custom_terms == tuple(terms)
 
 
 @pytest.mark.parametrize(

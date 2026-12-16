@@ -23,9 +23,12 @@ address, a placeholder such as ``[PERSON_1]``, a URL or digits are never part of
 The scan runs on an analysis view (the invisible characters of the normalizer removed, each code
 point NFKC normalized) with an index map back to the original, so spans always refer to the
 original text. Like the rule scanner, it reads a text with separators (control characters,
-Hangul fillers) a second time with each separator as a blank, so that a separator can neither
-split nor glue a name (ADR-015 N2). One left-to-right pass per reading with bounded look-ahead:
-linear time, no backtracking.
+Hangul fillers) in several readings (``gw_privacy.normalize._readings``): the text itself, with
+every separator as a blank and joined inside words only, so that a separator can neither split
+nor glue a name (ADR-015 N2). A name of a further reading that runs over a white space
+separator which that reading joined or read as a blank, and across which no word continues, is
+dropped where the text itself already has a name: the original shows a line break there. One
+left-to-right pass per reading with bounded look-ahead: linear time, no backtracking.
 
 Known limits (shown in the UI as "einfache Heuristik"): no lower-case names, no lone first or
 last names without trigger, no spaced-out letters, no health or other high-risk topics.
@@ -38,7 +41,17 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from typing import Final
 
-from gw_privacy.normalize._chars import blank_reading, is_removable
+from gw_privacy.normalize._chars import is_removable
+from gw_privacy.normalize._readings import (
+    BLANK,
+    CASE,
+    TEXT,
+    Excerpt,
+    Reading,
+    SpanIndex,
+    excerpts,
+    readings,
+)
 from gw_privacy.types import (
     Certainty,
     ClassificationContext,
@@ -195,8 +208,9 @@ _NOT_NAMES: Final = (
     | frozenset(word.casefold().rstrip(".") for word in _TRIGGERS | _TITLES)
 )
 
-#: Vertical tab, form feed and NEL are separators: removed in the view or read as a blank.
-_LINE_BREAKS: Final = frozenset("\n\r\N{LINE SEPARATOR}\N{PARAGRAPH SEPARATOR}")
+#: Readings of a text with separators that can show a name the text itself hides.
+_NAME_READINGS: Final = frozenset({TEXT, BLANK, CASE})
+_LINE_BREAKS: Final = frozenset("\n\r\x0b\x0c\x85\N{LINE SEPARATOR}\N{PARAGRAPH SEPARATOR}")
 _OPENING: Final = frozenset("([{«‹\"'„“‚‘¿¡")
 _CLOSING: Final = frozenset(".,;:!?)]}»›\"'“”’…")
 #: Characters that mark e-mail addresses, placeholders, URLs or markup.
@@ -295,16 +309,54 @@ class HeuristicDetector:
 
 
 def _detect(text: str) -> tuple[Finding, ...]:
-    findings = _detect_reading(text)
-    blanked = blank_reading(text)
-    if blanked == text:
+    first, *others = readings(text)
+    findings = _detect_reading(first.text)
+    variants = [reading for reading in others if reading.kinds & _NAME_READINGS]
+    if not variants:
         return findings
-    # Same length as ``text``: offsets of the blank reading are offsets of the original.
-    return _merged((*findings, *_detect_reading(blanked)))
+    names = SpanIndex((EntityType.PERSON, item.start, item.end) for item in findings)
+    collected = list(findings)
+    for reading in variants:
+        collected.extend(
+            finding
+            for finding in _variant_names(reading, text)
+            if not (
+                reading.spans_separating_break(finding.start, finding.end)
+                and names.overlaps(EntityType.PERSON, finding.start, finding.end)
+            )
+        )
+    return _merged(tuple(collected))
+
+
+def _variant_names(reading: Reading, text: str) -> tuple[Finding, ...]:
+    """Names of a further reading; it has the length of ``text``, so its offsets are original
+    offsets. Scanned in the lines around the separators it changed where possible."""
+    parts = excerpts(text, reading)
+    if parts is not None:
+        found = _excerpt_names(reading, parts, len(text))
+        if found is not None:
+            return found
+    return _detect_reading(reading.text)
+
+
+def _excerpt_names(
+    reading: Reading, parts: tuple[Excerpt, ...], size: int
+) -> tuple[Finding, ...] | None:
+    """Names of ``reading`` in its excerpts; ``None`` if one may continue outside them."""
+    found: list[Finding] = []
+    for part in parts:
+        for finding in _detect_reading(reading.text[part.start : part.end]):
+            start, end = finding.start + part.start, finding.end + part.start
+            if not part.reports(start, end):
+                continue
+            if part.touches_edge(start, end, size):
+                return None
+            found.append(replace(finding, start=start, end=end))
+    return tuple(found)
 
 
 def _merged(findings: tuple[Finding, ...]) -> tuple[Finding, ...]:
-    """Sorted and disjoint: overlapping spans of the two readings become one covering span."""
+    """Sorted and disjoint: overlapping spans of the readings become one covering span."""
     merged: list[Finding] = []
     for finding in sorted(findings, key=lambda item: (item.start, item.end)):
         if merged and finding.start < merged[-1].end:

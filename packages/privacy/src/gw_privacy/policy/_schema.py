@@ -13,7 +13,9 @@ docs/design/pipeline/policy/policy-schema.md (R2, R4, R6), plus the D1 rules for
   never appear in codes, pointers or exception arguments.
 * Custom terms: list of at most ``MAX_CUSTOM_TERMS`` strings with ``CUSTOM_TERM_MIN_LENGTH`` to
   ``CUSTOM_TERM_MAX_LENGTH`` code points, without control, format, surrogate, private-use,
-  unassigned or line/paragraph separator characters, without leading or trailing whitespace
+  unassigned or line/paragraph separator characters, without leading or trailing whitespace,
+  accepted by the normalizer (no variation selectors that can carry hidden bytes, ADR-015 N2:
+  the scanner normalizes every term, so such a term would make every scan of the policy fail)
   and unique after NFKC normalization and case folding. Invalid terms are rejected, never
   repaired, because a silently altered term could stop matching.
 """
@@ -27,6 +29,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
+from gw_privacy.normalize import NormalizationError, normalize
 from gw_privacy.policy._codes import (
     DUPLICATE_RULE,
     INVALID_CUSTOM_TERM,
@@ -219,7 +222,13 @@ def _is_valid_term(term: str) -> bool:
         return False
     if term != term.strip():
         return False
-    return all(unicodedata.category(char) not in _FORBIDDEN_TERM_CATEGORIES for char in term)
+    if any(unicodedata.category(char) in _FORBIDDEN_TERM_CATEGORIES for char in term):
+        return False
+    try:
+        normalize(term)
+    except NormalizationError:
+        return False
+    return True
 
 
 def _check_platform_minimum(rules: list[tuple[int, EntityType, Action]]) -> None:
