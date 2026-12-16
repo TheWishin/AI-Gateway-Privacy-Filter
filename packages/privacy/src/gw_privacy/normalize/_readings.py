@@ -37,8 +37,8 @@ import bisect
 import re
 from collections.abc import Hashable, Iterable
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Final
+from enum import IntEnum
+from typing import Final, NamedTuple
 
 from gw_privacy.normalize._chars import (
     INVISIBLE_RUN_PATTERN,
@@ -81,13 +81,10 @@ _CONTEXT_LINES: Final = 4
 _LINE_FEED: Final = re.compile("\n")
 
 
-class _Role(Enum):
-    JOIN = "join"  # every separator removed
-    SPLIT = "split"  # invisible separators read as blanks, white space ones kept
-    BLANK = "blank"  # every separator read as a blank
-
-
-_ROLES: Final = tuple(_Role)
+class _Role(IntEnum):
+    JOIN = 0  # every separator removed
+    SPLIT = 1  # invisible separators read as blanks, white space ones kept
+    BLANK = 2  # every separator read as a blank
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,21 +171,20 @@ class SpanIndex:
         return count > 0 and self._reach[key][count - 1] > start
 
 
-@dataclass(frozen=True, slots=True)
-class _Site:
+class _Site(NamedTuple):
     start: int
     end: int
+    run: str  # the invisible characters of the site
     joins: bool  # letters or digits meet across the site without a lower-to-upper case step
     ambiguous: bool  # lies between two letters or digits
     loose: bool  # next to white space or the end of the text
 
 
-@dataclass(frozen=True, slots=True)
-class _Form:
-    """How a site reads in one role."""
+class _Form(NamedTuple):
+    """How a run of invisible characters reads in one role."""
 
     text: str
-    breaks: tuple[int, ...]  # original indices of the white space separators it changes
+    breaks: tuple[int, ...]  # offsets in the run of the white space separators it changes
     splits_invisible: bool  # an invisible separator reads as a blank
 
 
@@ -198,7 +194,7 @@ def readings(text: str) -> tuple[Reading, ...]:
     if not sites:
         return (Reading(text),)
     line_starts = _line_starts(text)
-    forms = [{role: _form(text, site, role) for role in _ROLES} for site in sites]
+    forms = _site_forms(sites)
     case_aware = [_Role.JOIN if site.joins else _Role.SPLIT for site in sites]
     role_sets = [
         (JOINED, [_Role.JOIN] * len(sites)),
@@ -295,41 +291,54 @@ def _excerpts(
 
 def _sites(text: str) -> list[_Site]:
     sites: list[_Site] = []
+    size = len(text)
     for match in INVISIBLE_RUN_PATTERN.finditer(text):
         run = match.group()
-        if not any(is_separator(char) for char in run):
+        if not (is_separator(run) if len(run) == 1 else any(map(is_separator, run))):
             continue
         start, end = match.span()
         # The run is maximal: its neighbours are visible characters (or the text ends).
         before = text[start - 1] if start > 0 else " "
-        after = text[end] if end < len(text) else " "
+        after = text[end] if end < size else " "
         between_words = before.isalnum() and after.isalnum()
         joins = between_words and not (before.islower() and after.isupper())
-        ambiguous = between_words
         loose = before.isspace() or after.isspace()
-        sites.append(_Site(start=start, end=end, joins=joins, ambiguous=ambiguous, loose=loose))
+        sites.append(_Site(start, end, run, joins, between_words, loose))
     return sites
 
 
-def _form(text: str, site: _Site, role: _Role) -> _Form:
-    original = text[site.start : site.end]
-    read = "".join(_replacement(char, role, site.loose) for char in original)
+def _site_forms(sites: list[_Site]) -> list[tuple[_Form, ...]]:
+    """For each site, how it reads in each role (indexed by ``_Role``)."""
+    known: dict[tuple[str, bool], tuple[_Form, ...]] = {}
+    forms: list[tuple[_Form, ...]] = []
+    for site in sites:
+        key = (site.run, site.loose)
+        found = known.get(key)
+        if found is None:
+            found = known[key] = tuple(_form(site.run, role, site.loose) for role in _Role)
+        forms.append(found)
+    return forms
+
+
+def _form(run: str, role: _Role, loose: bool) -> _Form:
+    """How ``run`` (the invisible characters of a site) reads in ``role``."""
+    read = "".join(_replacement(char, role, loose) for char in run)
     breaks: list[int] = []
     splits_invisible = False
-    for offset, (char, replaced) in enumerate(zip(original, read, strict=True), site.start):
+    for offset, (char, replaced) in enumerate(zip(run, read, strict=True)):
         if replaced == char:
             continue
         if is_space_separator(char):
             breaks.append(offset)
         else:
             splits_invisible = True
-    return _Form(text=read, breaks=tuple(breaks), splits_invisible=splits_invisible)
+    return _Form(read, tuple(breaks), splits_invisible)
 
 
 def _apply(
     text: str,
     sites: list[_Site],
-    forms: list[dict[_Role, _Form]],
+    forms: list[tuple[_Form, ...]],
     roles: list[_Role],
     *,
     kind: str,
@@ -344,21 +353,20 @@ def _apply(
     changed: list[tuple[int, int]] = []
     splits_invisible = False
     previous = 0
-    for index, (site, role) in enumerate(zip(sites, roles, strict=True)):
-        form = forms[index][role]
+    for index, (site, site_forms, role) in enumerate(zip(sites, forms, roles, strict=True)):
+        form = site_forms[role]
         parts.append(text[previous : site.start])
         parts.append(form.text)
-        if base is None:
-            differs = form.text != text[site.start : site.end]
-        else:
-            differs = form.text != forms[index][base[index]].text
-        if differs:
+        reference = site.run if base is None else site_forms[base[index]].text
+        if form.text != reference:
             changed.append((site.start, site.end))
         if form.breaks:
-            joined_breaks.extend(form.breaks)
+            offsets = [site.start + offset for offset in form.breaks]
+            joined_breaks.extend(offsets)
             if not site.joins:
-                separating_breaks.extend(form.breaks)
-        splits_invisible = splits_invisible or form.splits_invisible
+                separating_breaks.extend(offsets)
+        if form.splits_invisible:
+            splits_invisible = True
         previous = site.end
     parts.append(text[previous:])
     reading = "".join(parts)
