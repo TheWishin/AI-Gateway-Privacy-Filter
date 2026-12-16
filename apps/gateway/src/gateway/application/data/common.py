@@ -8,12 +8,14 @@ type names only, never messages, texts or values (INV-14).
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
 from gw_privacy import pipeline
 from gw_privacy import policy as policy_engine
+from gw_privacy.budget import BudgetedClassifier
 from gw_privacy.ports import LocalClassifier
 from gw_privacy.types import Action, BlockReason, DataClass, InspectionResult, PolicySnapshot
 
@@ -87,12 +89,20 @@ def log_failure(
 
 
 def require_components(services: Services) -> Components:
-    """All of stores, provider registry and detector, else 503 (never skip a step)."""
+    """All of stores, provider registry and detector, else 503 (never skip a step).
+
+    Called once per request. With the ollama classifier the detector is a budgeted view for
+    this request only (dos-limits-02): one time budget for all of its classifier calls, no
+    further call once the outcome is BLOCK. The heuristic detector is used as it is.
+    """
     if services.stores is None or services.providers is None or services.detector is None:
         raise unavailable()
-    return Components(
-        stores=services.stores, providers=services.providers, detector=services.detector
-    )
+    detector = services.detector
+    if services.settings.classifier == "ollama":
+        detector = BudgetedClassifier(
+            detector, services.settings.classifier_deadline_s, clock=time.monotonic
+        )
+    return Components(stores=services.stores, providers=services.providers, detector=detector)
 
 
 def privacy_headers(*, version_ref: str, decision: Action | None = None) -> dict[str, str]:

@@ -46,6 +46,13 @@ def test_ollama_builds_the_pinned_adapter(tmp_path: Path) -> None:
     assert detector.label == f"ollama:{MODEL}"
 
 
+def test_ollama_gate_size_comes_from_the_configuration(tmp_path: Path) -> None:
+    settings = _ollama_settings(tmp_path, GATEWAY_OLLAMA_MAX_PARALLEL="3")
+    detector = build_detector(settings)
+    assert isinstance(detector, OllamaClassifier)
+    assert detector._settings.max_parallel == 3
+
+
 def test_ollama_without_digest_is_a_config_error(tmp_path: Path) -> None:
     # The configuration already refuses it ...
     with pytest.raises(ConfigError, match="GATEWAY_OLLAMA_DIGEST"):

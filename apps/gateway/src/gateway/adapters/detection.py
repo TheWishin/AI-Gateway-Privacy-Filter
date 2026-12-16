@@ -31,6 +31,7 @@ def build_detector(settings: Settings) -> LocalClassifier:
                     expected_digest=settings.ollama_digest,
                     timeout_s=settings.ollama_timeout_s,
                     allowed_networks=settings.ollama_allowed_cidrs,
+                    max_parallel=settings.ollama_max_parallel,
                 )
             )
         except ValueError as exc:

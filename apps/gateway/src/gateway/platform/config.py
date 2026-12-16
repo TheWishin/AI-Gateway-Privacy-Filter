@@ -87,6 +87,12 @@ class Settings:
     ollama_timeout_s: float = 20.0
     #: Networks (CIDR) besides loopback whose addresses may serve the classifier.
     ollama_allowed_cidrs: tuple[str, ...] = DEFAULT_OLLAMA_ALLOWED_CIDRS
+    #: Classifier calls at a time (the runtime's ``OLLAMA_NUM_PARALLEL``); as many may wait,
+    #: any further call gets 503 at once (security review dos-limits-02).
+    ollama_max_parallel: int = 1
+    #: Time budget for all classifier calls of one request, waiting included (ADR-003 start
+    #: value 10 s, INV-LAI-10, dos-limits-02). Only with ``classifier`` ``ollama``.
+    classifier_deadline_s: float = 10.0
     #: ``Secure`` flag on cookies. Off only when bound to a loopback address (ADR-023 AB-2).
     cookie_secure: bool = True
     #: Canonical host names the gateway answers under, each with any port (ADR-023 AB-10).
@@ -135,6 +141,16 @@ def _float(environ: Mapping[str, str], name: str, default: float, low: float, hi
     if not low <= value <= high:
         raise ConfigError(f"{name} muss zwischen {low:g} und {high:g} liegen.")
     return value
+
+
+def _int(environ: Mapping[str, str], name: str, default: int, low: int, high: int) -> int:
+    raw = environ.get(name)
+    if raw is None or raw == "":
+        return default
+    value = raw.strip()
+    if not (value.isascii() and value.isdigit()) or not low <= int(value) <= high:
+        raise ConfigError(f"{name} muss eine ganze Zahl zwischen {low} und {high} sein.")
+    return int(value)
 
 
 def _allowed_hosts(environ: Mapping[str, str], bind_host: str) -> frozenset[str]:
@@ -302,6 +318,8 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         ollama_digest=ollama_digest,
         ollama_timeout_s=_float(env, "GATEWAY_OLLAMA_TIMEOUT_S", 20.0, 1.0, 120.0),
         ollama_allowed_cidrs=ollama_allowed_cidrs,
+        ollama_max_parallel=_int(env, "GATEWAY_OLLAMA_MAX_PARALLEL", 1, 1, 32),
+        classifier_deadline_s=_float(env, "GATEWAY_CLASSIFIER_DEADLINE_S", 10.0, 1.0, 120.0),
         cookie_secure=cookie_secure,
         allowed_hosts=_allowed_hosts(env, bind_host),
         published_on_loopback_only=loopback_published,

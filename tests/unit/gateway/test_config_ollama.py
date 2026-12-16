@@ -123,3 +123,36 @@ def test_allowed_networks_must_be_internal(raw: str) -> None:
         load_settings(_ollama_env(GATEWAY_OLLAMA_ALLOWED_CIDRS=raw))
     assert "GATEWAY_OLLAMA_ALLOWED_CIDRS" in str(info.value)
     assert raw not in str(info.value) or raw == ","
+
+
+def test_request_budget_and_gate_defaults() -> None:
+    """ADR-003 start value 10 s for the classifier deadline; one call at a time as the D1
+    profile's OLLAMA_NUM_PARALLEL=1 (security review dos-limits-02)."""
+    settings = load_settings(_ollama_env())
+    assert settings.classifier_deadline_s == 10.0
+    assert settings.ollama_max_parallel == 1
+
+
+def test_request_budget_and_gate_from_the_environment() -> None:
+    settings = load_settings(
+        _ollama_env(GATEWAY_CLASSIFIER_DEADLINE_S="45.5", GATEWAY_OLLAMA_MAX_PARALLEL="4")
+    )
+    assert settings.classifier_deadline_s == 45.5
+    assert settings.ollama_max_parallel == 4
+    # Empty values (compose passes unset variables as "") keep the defaults.
+    empty = load_settings(
+        _ollama_env(GATEWAY_CLASSIFIER_DEADLINE_S="", GATEWAY_OLLAMA_MAX_PARALLEL="")
+    )
+    assert (empty.classifier_deadline_s, empty.ollama_max_parallel) == (10.0, 1)
+
+
+@pytest.mark.parametrize("raw", ["0", "0.5", "121", "zehn", "nan"])
+def test_request_budget_must_be_in_range(raw: str) -> None:
+    with pytest.raises(ConfigError, match="GATEWAY_CLASSIFIER_DEADLINE_S"):
+        load_settings(_ollama_env(GATEWAY_CLASSIFIER_DEADLINE_S=raw))
+
+
+@pytest.mark.parametrize("raw", ["0", "33", "-1", "1.5", "zwei", "²"])
+def test_gate_size_must_be_a_small_whole_number(raw: str) -> None:
+    with pytest.raises(ConfigError, match="GATEWAY_OLLAMA_MAX_PARALLEL"):
+        load_settings(_ollama_env(GATEWAY_OLLAMA_MAX_PARALLEL=raw))
