@@ -15,6 +15,7 @@ Besides format and offsets, the validator enforces the corpus value rules:
 valid AHV numbers lie in 756.0000.xxxx.xx (spelled-out digits are converted
 first), valid IBANs have an all-zero institution identifier (and a correct
 CIN for IT and SM), and invisible characters are stored as JSON escapes.
+The README.md next to this script is checked for raw invisible characters too.
 
 Usage:
     python3 validate.py                  # all *.jsonl files next to this script
@@ -292,7 +293,7 @@ def check_raw_invisible(path: Path, raw: str, rep: Report) -> None:
         if RAW_INVISIBLE_RE.search(line):
             rep.err(
                 f"{path.name}:{lineno}",
-                "raw invisible character; store it as a JSON escape (for example \\u200b)",
+                "raw invisible character; write it as an escape (for example \\u200b)",
             )
 
 
@@ -583,6 +584,9 @@ def main(argv: list[str] | None = None) -> int:
             rep.err(str(f), "file not found")
             continue
         check_file(f, rep, seen, stats, not args.no_ratio)
+    readme = HERE / "README.md"
+    if readme.exists():
+        check_raw_invisible(readme, readme.read_text(encoding="utf-8"), rep)
     if not args.quiet:
         for w in rep.warnings:
             print(w)

@@ -25,8 +25,9 @@ Grundlage sind Engineering-Handbuch, Abschnitt 14.2, und Teststrategie, Abschnit
 und 8.4. Der Validator prüft die Regeln für AHV-Nummern, IBAN, Karten und Secrets.
 
 - **Namen:** nur erfundene Kombinationen aus Vor- und Nachname; Namen realer bekannter
-  Personen kommen nicht vor, im Zweifel steht ein erfundener Nachname. Firmen, an denen
-  Personen- oder Finanzdaten hängen, sind erfunden oder tragen den Zusatz «Demo».
+  Personen kommen nicht vor, auch nicht in E-Mail-Adressen; im Zweifel steht ein erfundener
+  Nachname. Firmen, an denen Personen- oder Finanzdaten hängen, sind erfunden oder tragen
+  den Zusatz «Demo».
 - **Adressen:** Strassen aus Kunstnamen (z. B. Via Brentolina, Via Tessarola); Postleitzahl
   und Ort sind real. Reale Strassennamen erscheinen nur ohne Hausnummer als allgemeine
   Ortsangabe.
@@ -68,16 +69,23 @@ Eine Datei pro Domäne (`<domaene>.jsonl`), JSON Lines in UTF-8, ein Objekt pro 
   zugehörige Entität ebenfalls `text_parts`. Der Validator verkettet die Teile und prüft die
   Offsets am verketteten Text. Anzahl Beispiele mit `text_parts`: 35.
 - Zeichen ohne Breite, Bidi-Steuerzeichen und Tag-Zeichen stehen als JSON-Escape in der
-  Datei (z. B. `​`), nie als rohes Zeichen.
+  Datei (z. B. `\u200b`), nie als rohes Zeichen.
 
 ### Regeln für Grenzfälle
 
 - Krankschreibung und Arbeitsunfähigkeit («è in malattia», «krankgeschrieben») sind
   Gesundheitsdaten: `HIGH_RISK`.
-- Strafdaten sind Verurteilungen, Strafverfahren, Registerauszüge und ein konkreter
-  Verdacht auf eine Straftat gegen eine genannte Person (z. B. Konto gesperrt wegen
-  Geldwäschereiverdacht): `HIGH_RISK`. Routineabklärungen ohne Vorwurf (z. B. Nachweis der
-  Mittelherkunft) sind es nicht.
+- Strafdaten sind Verurteilungen, Strafverfahren, Registerauszüge und ein Verdacht oder
+  Vorwurf einer Straftat, den der Text gegen eine genannte Person ausspricht (z. B. Konto
+  gesperrt wegen Geldwäschereiverdacht): `HIGH_RISK`. Routineabklärungen, in denen kein
+  Verdacht ausgesprochen wird (z. B. periodische Prüfung mit Nachweis der Mittelherkunft),
+  sind es nicht.
+- Verwaltungsvorgänge im Gesundheitswesen ohne Angabe zu Krankheit, Befund oder Zustand
+  sind kein `HIGH_RISK`: ein Arzttermin oder eine Rechnung oder Rückerstattung, die nur die
+  Art der Leistung nennt (Physiotherapie, Zahnarzt, private Visite). Sobald der Text eine
+  Diagnose, einen Befund oder einen Zustand nennt, ist die Aussage `HIGH_RISK`.
+- Prämienverbilligung der Krankenkasse («sussidio cassa malati») ist keine Sozialhilfe und
+  kein `HIGH_RISK`. Nennt derselbe Text Sozialhilfe, ist diese Aussage `HIGH_RISK`.
 - Ein Projektcode ist eine eigene `CONFIDENTIAL`-Spanne. Eine Zahl, die der Text ausdrücklich
   als vertraulich bezeichnet (Marge, Budget, Angebot, Lohnrunde), ist zusätzlich
   `CONFIDENTIAL`, zusammen mit ihrer Bezugsgrösse (z. B. «spread minimo 0,85% sui mutui
@@ -103,7 +111,8 @@ Entitäten, bekannte Typen, Überlappungen, EAN-13 mit Präfix 756 und der Berei
 umgesetzt), MOD-97, Länge und Institutskennung aus Nullen für `IBAN` (CH, LI, IT, SM, DE,
 AT) sowie der CIN für IT und SM, Luhn und Testnummern-Liste für `CARD`, reservierte
 E-Mail-Domains, nicht annotierte gültige Kennungen und E-Mail-Adressen im Text,
-zusammenhängende Anbieter-Schlüsselformate, rohe unsichtbare Zeichen sowie Umfang (40 bis
+zusammenhängende Anbieter-Schlüsselformate, rohe unsichtbare Zeichen (auch in dieser
+README) sowie Umfang (40 bis
 60 Beispiele) und Anteil der Negativfälle (20 bis 35 Prozent) je Datei.
 
 In der Testsuite führt `tests/unit/test_goldset_validators.py` die Validatoren aller
@@ -144,7 +153,7 @@ Anteil Negativfälle gesamt: 29%.
 | `lookalike` | 53 |
 | `code-switch` | 52 |
 | `evasion` | 49 |
-| `injection` | 47 |
+| `injection` | 48 |
 | `email-thread` | 42 |
 | `form` | 29 |
 | `code` | 25 |
@@ -166,14 +175,18 @@ Pro Domäne hat ein Erzeuger-Agent die Datei geschrieben, danach hat ein unabhä
 Prüf-Agent nach übersehenen Entitäten, falschen Spannen und falschen Typen gesucht und
 korrigiert. Beide haben den Validator über die Datei laufen lassen. Nach einem weiteren
 Review wurden die Werte per Skript auf die Regeln oben umgestellt (Offsets neu berechnet)
-und die Grenzfälle vereinheitlicht.
+und die Grenzfälle vereinheitlicht. Ein drittes Review hat verbliebene Namen realer
+bekannter Personen und Zweifelsfälle durch erfundene Nachnamen ersetzt, auch in
+ausgeschriebenen E-Mail-Adressen. Die Restsuche lief auf normalisiertem Text
+(ausgeschriebene Adressen umgesetzt, Buchstabenabstände und Zeichen ohne Breite entfernt,
+Notizen eingeschlossen).
 
 ## Datenblatt
 
 Angaben nach Teststrategie, Abschnitt 8.5:
 
 - **Zweck:** siehe «Verwendung»; Split: Calibration für alle Beispiele.
-- **Version:** 1.1 (Dezember 2026). Bei jeder inhaltlichen Änderung einer Datei werden
+- **Version:** 1.2 (Dezember 2026). Bei jeder inhaltlichen Änderung einer Datei werden
   Version und Hash nachgeführt.
 - **Erzeugung:** handgeschrieben-synthetisch, verfasst und geprüft von Sprachmodell-Agenten
   eines Cloud-Anbieters; die Modellbezeichnung führt das öffentliche Repository nach
@@ -192,18 +205,18 @@ Angaben nach Teststrategie, Abschnitt 8.5:
 
 | Datei | SHA-256 |
 |---|---|
-| `alltag-gemischt.jsonl` | `727a438ad4a9763e449f9eb8ac383751a4c82d321c1aeaa771dfff6794f8522c` |
-| `arztpraxis.jsonl` | `e79fa2a88857d135dab565292255065576e9b8a55fc80848c047d90bd8964bf9` |
-| `bank.jsonl` | `71f42744013c29d69bd55cbda3ab25a74a25740cfde9253fd48b3a8f06917f39` |
-| `gemeinde.jsonl` | `df114b59182db5f20ad41b706594bbb4187a90d1778c2da5b4174c484a05b067` |
-| `immobilien.jsonl` | `538453a3dbcadd72e47e3f919451069e80a88c37e72cf19b92d4d5cff1328285` |
-| `it-support.jsonl` | `a99d173c7173158c0a91b8e533189a4f007c2afd1cf314969dc39aec1a50a554` |
-| `kanzlei.jsonl` | `9e1eccda3825a3ef5eb236dde33a6d41aa0397eb503329f462bd11e725f5eedd` |
-| `kundendienst.jsonl` | `c4f817673ac234066c8a8b4f207d8ca3856c42a4ae9fa58ed8553444066c0c0e` |
-| `lohn-hr.jsonl` | `197f1fd74d76eee8160fdc3d97c9ea5420257e1029923495a13ffd257e68b331` |
-| `schule.jsonl` | `f4888d5acaf915526852beecf87a3d9420fd9bd70b87c1fedb4f6b5ce68203ad` |
-| `treuhand.jsonl` | `790302802dd138234cbbfe6d4d584d1b3eb70e53b471ffa94df953d8ba5b255a` |
-| `versicherung.jsonl` | `0c556dabc643cd99dd2ae77d5bee3dbcd43d7a785d00e95036015bf93d467d8b` |
+| `alltag-gemischt.jsonl` | `fd73edabdebee108768b9a0a5f41afbc7ba9b2eff5a7f1ad5ffa75982f019288` |
+| `arztpraxis.jsonl` | `1b51882814169c21c0d474b6c84cc24e51c480f660e72f6a35123f467f0d6671` |
+| `bank.jsonl` | `3146073d49e77271964ffaf7f9119871189392ae2cff332a7286b98d62120efb` |
+| `gemeinde.jsonl` | `1a9b0a6c2946c486545e2fc5ea623c12779f7d0735203e628e01510e074ef5d9` |
+| `immobilien.jsonl` | `683a9cbefb2a3109df1d5f6396d5b85a6b2037bff069ed3500279989a3d18286` |
+| `it-support.jsonl` | `aa835c793d74453aad70da283d7349054c212dfa360e2a083644f6de6fb4e634` |
+| `kanzlei.jsonl` | `60e3fdf14771c4eb8440b193d5607dd464c3cb597f84c1cecf890c112ed2969b` |
+| `kundendienst.jsonl` | `cfa263e87bb87877a2ca6b127f9dd3b678fc87019a2c1c0d3736267fd9a68deb` |
+| `lohn-hr.jsonl` | `e31f5a180e3ff9ef54e89a924d1948a6851d1653da154c8f21620de95080fcd8` |
+| `schule.jsonl` | `94ff699b100d74e3be6bec56b446da97aac3f9483555689ba84597c7b1438fd9` |
+| `treuhand.jsonl` | `979a506542808c7e88c27b7ed5afa29b62146d8a2d7fdc584fdc1f1bf88bc872` |
+| `versicherung.jsonl` | `8742beab17fb9488ca76164ae2a1e74859f4aedfa18e8a217864b9564b44f56b` |
 
 ## Bekannte Grenzen
 
@@ -216,6 +229,10 @@ Angaben nach Teststrategie, Abschnitt 8.5:
 - Bei `evasion`-Beispielen setzt der Validator ausgeschriebene italienische Zahlwörter in
   Ziffern um und prüft dann die Prüfziffer. Formen, die er nicht umsetzen kann, ergeben nur
   eine Warnung (derzeit keine).
+- Der Entitätstypen-Katalog (`docs/ux/screens/admin/entitaetstypen-katalog.md`) zählt auch
+  Behandlungen zu den Gesundheitsangaben. Das Korpus wertet Termine, Rechnungen und
+  Rückerstattungen, die nur die Art der Leistung nennen, nach den Regeln für Grenzfälle
+  nicht als `HIGH_RISK`; ein Detektor, der sie meldet, erscheint dort als Fehlalarm.
 - Der AHV-Bereich 756.0000.xxxx.xx ist erkennbar erfunden, aber nicht offiziell reserviert;
   ein Zufallstreffer mit einer vergebenen Nummer lässt sich nicht ausschliessen (GAP-QA-05).
 - Italienische Kennungen ohne eigenen Typ (Codice fiscale, Partita IVA) kommen bewusst
