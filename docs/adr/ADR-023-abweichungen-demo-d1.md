@@ -70,6 +70,7 @@ Option B. Die folgenden Abweichungen gelten **nur für D1** und nur für synthet
 | AB-8 | Sprach-Gate DE/EN/FR (§03) | Kein Sprach-Gate | In der Vorführung angesagt | Pilot |
 | AB-9 | Rate Limits und Quoten in Valkey (ADR-011) | Zähler im Prozessspeicher | Grenzen für Grösse, Nachrichtenzahl und `max_tokens` wie §06 | R1 |
 | AB-10 | Betrieb nach §08 | Ein Prozess, Bindung an `127.0.0.1` als Standard, kein Deployment ausserhalb lokaler Umgebungen | Container non-root, keine Telemetrie | R1/R2 |
+| AB-11 | Zugriff auf den Klassifizierer nur für Gateway-Workloads (§08 Local AI, Threat Model §10 «Interne Ziele») | Ollama ohne Authentisierung; der Digest-Pin ist keine Authentisierung | Erreichbar nur über Loopback oder das interne Compose-Netz `classifier` (`internal: true`, feste Adressen, Name statisch über `extra_hosts`); der Adapter verbindet nur zu Loopback oder `GATEWAY_OLLAMA_ALLOWED_CIDRS` und genau zur geprüften Adresse; Pin-Prüfung beim Start und in `/health/ready`; eine Frist je Klassifikation, keine komprimierten oder übergrossen Antworten (egress-providers-01, -02). Restrisiko im Threat Model §10 | R1: `llama-server --api-key` oder mTLS (LAI-04) |
 
 ## Validierung
 
@@ -92,6 +93,7 @@ Master v0.2 §02, §04, §05, §06, §08, §11; Team Charter §13; `docs/securit
 |---|---|---|---|
 | 1 | Abweichungen AB-1 bis AB-10 für D1 bestätigen | (a) bestätigen; (b) einzelne ablehnen | **entschieden 15.12.2026:** (a) |
 | 2 | Echter Anbieter in der Vorführung | (a) nur Demo-Anbieter; (b) eigener Schlüssel mit synthetischen Daten | **entschieden 15.12.2026:** (b) für OpenAI und Anthropic |
+| 3 | Abweichung AB-11 (Klassifizierer ohne Authentisierung) für D1 bestätigen | (a) bestätigen; (b) gemeinsames Token über einen Reverse Proxy schon in D1 | (a): D1 nutzt nur synthetische Daten, der Klassifizierer ist optional und nur intern erreichbar |
 
 ## Auswirkungen auf das Backlog
 

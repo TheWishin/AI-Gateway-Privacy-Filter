@@ -22,6 +22,9 @@ _DIGEST = re.compile(r"[a-f0-9]{64}")
 DEFAULT_OLLAMA_URL: Final = "http://127.0.0.1:11434"
 #: Host names besides loopback addresses that may serve the classifier: the compose service.
 OLLAMA_INTERNAL_HOSTS: Final = frozenset({"ollama"})
+#: Internal network of the classifier in compose.yaml (network ``classifier``). Besides loopback,
+#: which is always allowed, the classifier adapter connects only to addresses in these networks.
+DEFAULT_OLLAMA_ALLOWED_CIDRS: Final = ("10.213.89.0/28",)
 
 ClassifierKind = Literal["heuristic", "ollama"]
 
@@ -80,6 +83,8 @@ class Settings:
     ollama_model: str = ""
     ollama_digest: str | None = None
     ollama_timeout_s: float = 20.0
+    #: Networks (CIDR) besides loopback whose addresses may serve the classifier.
+    ollama_allowed_cidrs: tuple[str, ...] = DEFAULT_OLLAMA_ALLOWED_CIDRS
     #: ``Secure`` flag on cookies. Off only when bound to a loopback address (ADR-023 AB-2).
     cookie_secure: bool = True
 
@@ -151,6 +156,34 @@ def _ollama_url(raw: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+def _ollama_allowed_cidrs(raw: str) -> tuple[str, ...]:
+    """Internal networks only (egress-providers-01): private, not link-local, multicast,
+    unspecified or reserved, IPv4 prefix at least /8, IPv6 at least /16, no host bits."""
+    message = (
+        "GATEWAY_OLLAMA_ALLOWED_CIDRS muss interne Netze in CIDR-Form enthalten, durch Kommas "
+        f"getrennt, zum Beispiel {DEFAULT_OLLAMA_ALLOWED_CIDRS[0]} (Loopback ist immer erlaubt)."
+    )
+    values = tuple(part.strip() for part in raw.split(",") if part.strip())
+    if not values:
+        raise ConfigError(message)
+    for value in values:
+        try:
+            network = ipaddress.ip_network(value, strict=True)
+        except ValueError:
+            raise ConfigError(message) from None
+        if not (
+            network.is_private
+            and not network.is_link_local
+            and not network.is_multicast
+            and not network.is_unspecified
+            and not network.is_reserved
+            and not network.network_address.is_unspecified
+            and network.prefixlen >= (8 if network.version == 4 else 16)
+        ):
+            raise ConfigError(message)
+    return values
+
+
 def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     """Read settings from ``environ`` (default ``os.environ``). Raises ``ConfigError``."""
     env = os.environ if environ is None else environ
@@ -195,6 +228,10 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
             "GATEWAY_OLLAMA_MODEL und dessen SHA-256-Digest in GATEWAY_OLLAMA_DIGEST."
         )
     ollama_url = _ollama_url(env.get("GATEWAY_OLLAMA_URL", "").strip() or DEFAULT_OLLAMA_URL)
+    cidrs_raw = env.get("GATEWAY_OLLAMA_ALLOWED_CIDRS", "").strip()
+    ollama_allowed_cidrs = (
+        _ollama_allowed_cidrs(cidrs_raw) if cidrs_raw else DEFAULT_OLLAMA_ALLOWED_CIDRS
+    )
 
     providers: dict[str, ProviderEnv] = {}
     for provider in REAL_PROVIDERS:
@@ -233,5 +270,6 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         ollama_model=ollama_model,
         ollama_digest=ollama_digest,
         ollama_timeout_s=_float(env, "GATEWAY_OLLAMA_TIMEOUT_S", 20.0, 1.0, 120.0),
+        ollama_allowed_cidrs=ollama_allowed_cidrs,
         cookie_secure=cookie_secure,
     )

@@ -25,6 +25,7 @@ def ready(request: Request) -> JSONResponse:
         and services.providers is not None
         and services.detector is not None
         and services.stores.ping()
+        and (services.classifier_ready is None or services.classifier_ready())
     )
     status = HealthStatus(status="ok" if ok else "unavailable")
     return JSONResponse(status.model_dump(), status_code=200 if ok else 503)

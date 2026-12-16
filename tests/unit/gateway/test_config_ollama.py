@@ -4,7 +4,12 @@ digest, and the runtime address limited to internal hosts."""
 from __future__ import annotations
 
 import pytest
-from gateway.platform.config import ConfigError, Settings, load_settings
+from gateway.platform.config import (
+    DEFAULT_OLLAMA_ALLOWED_CIDRS,
+    ConfigError,
+    Settings,
+    load_settings,
+)
 
 from tests.conftest import TEST_ENV
 
@@ -85,3 +90,36 @@ def test_ollama_url_rejects_other_egress_targets(url: str) -> None:
 def test_ollama_url_is_checked_with_heuristic_too() -> None:
     with pytest.raises(ConfigError):
         load_settings(dict(TEST_ENV, GATEWAY_OLLAMA_URL="http://192.0.2.10:11434"))
+
+
+def test_allowed_networks_default_to_the_compose_network() -> None:
+    settings = load_settings(_ollama_env())
+    assert settings.ollama_allowed_cidrs == DEFAULT_OLLAMA_ALLOWED_CIDRS
+
+
+def test_allowed_networks_from_the_environment() -> None:
+    raw = " 10.213.89.0/28, 192.168.50.0/24 ,fd00:ab::/64"
+    settings = load_settings(_ollama_env(GATEWAY_OLLAMA_ALLOWED_CIDRS=raw))
+    assert settings.ollama_allowed_cidrs == ("10.213.89.0/28", "192.168.50.0/24", "fd00:ab::/64")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "0.0.0.0/0",
+        "8.8.8.0/24",
+        "169.254.0.0/16",
+        "10.213.89.5/28",
+        "0.0.0.0/8",
+        "10.0.0.0/7",
+        "::/0",
+        "fe80::/10",
+        "kein-netz",
+        ",",
+    ],
+)
+def test_allowed_networks_must_be_internal(raw: str) -> None:
+    with pytest.raises(ConfigError) as info:
+        load_settings(_ollama_env(GATEWAY_OLLAMA_ALLOWED_CIDRS=raw))
+    assert "GATEWAY_OLLAMA_ALLOWED_CIDRS" in str(info.value)
+    assert raw not in str(info.value) or raw == ","

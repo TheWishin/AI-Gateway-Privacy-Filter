@@ -9,6 +9,7 @@ import httpx
 import pytest
 from gw_inference import ollama
 from gw_inference.ollama import OllamaClassifier, OllamaSettings
+from gw_inference.transport import DeadlineTransport
 from gw_privacy.classifier_contract import build_messages, output_json_schema
 from gw_privacy.ports import LocalClassifier
 from gw_privacy.types import ClassificationContext, DetectionStatus, EntityType, Source
@@ -253,26 +254,20 @@ def test_check_ready(fake: FakeOllama) -> None:
     assert _classifier(fake).check_ready() is False
 
 
-def test_default_client_ignores_proxies_and_redirects(
-    fake: FakeOllama, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    created: list[dict[str, Any]] = []
-    real_client = httpx.Client
-
-    def factory(**kwargs: Any) -> httpx.Client:
-        created.append(kwargs)
-        return real_client(transport=httpx.MockTransport(fake.handler), **kwargs)
-
-    monkeypatch.setattr(ollama.httpx, "Client", factory)
+def test_default_client_is_hardened(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:3128")
     classifier = OllamaClassifier(
         OllamaSettings(base_url=BASE_URL, model=MODEL, expected_digest=DIGEST)
     )
-    assert _classify(classifier).status is DetectionStatus.COMPLETE
-    assert classifier.check_ready() is True
-    assert len(created) == 2
-    for kwargs in created:
-        assert kwargs["trust_env"] is False
-        assert kwargs["follow_redirects"] is False
+    client = classifier._client
+    assert client.trust_env is False
+    assert client.follow_redirects is False
+    assert client.max_redirects == 0
+    assert client.headers["accept-encoding"] == "identity"
+    assert not client._mounts  # no proxy from the environment
+    assert isinstance(client._transport, DeadlineTransport)
+    pool = client._transport._pool
+    assert pool._max_connections == 8  # bounded, like the provider client
 
 
 @pytest.mark.parametrize(
