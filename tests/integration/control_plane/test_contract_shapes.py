@@ -103,6 +103,7 @@ def test_request_events_leave_out_fields_without_value(
 
 
 def test_admin_events_carry_no_request_fields(admin: AdminClient, clock: FakeClock) -> None:
+    clock.advance(timedelta(seconds=1))  # after the login of the fixture (stable order)
     assert admin.post(KEYS_PATH, json={"expires_in_days": 5}).status_code == 201
     clock.advance(timedelta(seconds=1))
     assert admin.get(AUDIT).status_code == 200  # writes «audit.read» without a resource id
@@ -110,10 +111,12 @@ def test_admin_events_carry_no_request_fields(admin: AdminClient, clock: FakeClo
     response = admin.get(AUDIT, params={"stream": "admin"})
     assert response.status_code == 200
     assert contract_problems(response, "GET", AUDIT) == []
-    read, created = response.json()["data"]
+    read, created, login = response.json()["data"]
     base = {"id", "stream", "event_type", "occurred_at", "request_id", "actor_ref"}
     assert (read["event_type"], set(read)) == ("audit.read", base | {"resource_type"})
     assert (created["event_type"], set(created)) == ("api_key.created", base | set(ADMIN_ONLY))
+    # The login of the fixture: no session reference, no reason.
+    assert (login["event_type"], set(login)) == ("session.created", base | {"resource_type"})
 
 
 def test_usage_rows_leave_out_missing_counts(admin: AdminClient, fake_stores: FakeStores) -> None:

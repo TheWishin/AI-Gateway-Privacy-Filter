@@ -10,6 +10,12 @@ Login throttling counts every well-formed attempt. A request that cannot be a lo
 the console is refused first and not counted: cross-site Fetch Metadata or a foreign ``Origin``
 (403 ``CSRF_CHECK_FAILED``) and a body not declared as JSON (415). Otherwise any web page open
 in the admin's browser could fill the admin's own window with simple cross-site posts.
+
+A wrong, empty or overlong password gives the same generic 401 (counted); a missing field, a
+wrong JSON type or invalid JSON gives 400 (counted too, the throttle runs before the body is
+read). Audit events and their failure handling: ``gateway.application.control.login``. If the
+event of a successful login cannot be written, the answer is 503 without a cookie. A logout
+whose event cannot be written still ends the session, clears the cookie and answers 204.
 """
 
 from __future__ import annotations
@@ -37,7 +43,7 @@ from gateway.platform.validation import validate_model
 
 router = APIRouter()
 
-#: The login body holds one password of at most 256 characters.
+#: The login body holds one password; at most 256 characters are accepted (longer -> 401).
 LOGIN_BODY_LIMIT: Final = 4 * 1024
 
 
@@ -85,9 +91,9 @@ def logout(
     services = get_services(request)
     session = current_session(request)
     if session is not None:
-        login_use_case.logout(
-            services, session_id=session.session_id, request_id=get_request_id(request)
-        )
+        # Security first: the session ends and the cookie is cleared even if the audit event
+        # cannot be written (the use case logs that failure).
+        login_use_case.logout(services, session=session, request_id=get_request_id(request))
     response = Response(status_code=204)
     response.delete_cookie(
         session_cookie_name(services),

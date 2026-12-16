@@ -54,8 +54,36 @@ LOGIN_D1 = (
     "counting: `Sec-Fetch-Site` other than `same-origin`, an `Origin` that is not an allowed\n"
     "host (`null` included) or, without `Sec-Fetch-Site`, not exactly the request's own origin\n"
     "give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a body not declared as\n"
-    "`application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).\n"
+    "`application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).\n\n"
+    "A wrong, empty or overlong password (more than 256 characters) gives the same generic\n"
+    "401 `UNAUTHENTICATED` and counts; a missing field, a wrong JSON type or invalid JSON gives\n"
+    "400 `INVALID_REQUEST`. Audit (admin stream, without content): `session.created`,\n"
+    "`session.revoked` with `reason: replaced` for a session presented with the login, and\n"
+    "`auth.login_failed` with `reason: invalid_credentials` and no actor identity. Throttled\n"
+    "(429) and refused requests (400, 403, 415) write no event. If the events of a successful\n"
+    "login cannot be written, the new session is ended again and the answer is 503 without a\n"
+    "cookie.\n"
 )
+LOGOUT_D1 = (
+    "Writes `session.revoked` with `reason: logout`. If that audit event cannot be written,\n"
+    "the session is ended and the cookie cleared all the same (204); the failure is logged.\n"
+)
+AUDIT_EVENT_TYPES_D1 = (
+    "Dotted event name, for example `request.started`, `request.completed`, `request.blocked`,\n"
+    "`request.failed`, `preview.completed`, `policy.created`, `policy.activated`, `api_key.revoked`,\n"
+    "`audit.read`. D1 admin stream (proposal D1-10, ZU-08): `session.created`, `session.revoked`,\n"
+    "`auth.login_failed`. Open catalogue: clients must tolerate unknown values.\n"
+)
+AUDIT_REASON_D1 = {
+    "type": "string",
+    "enum": ["replaced", "logout", "invalid_credentials"],
+    "x-d1-proposal": "D1-10",
+    "description": (
+        "Admin events only, closed list: `session.revoked` `replaced` (new login in the same "
+        "browser) or `logout`; `auth.login_failed` failure class `invalid_credentials` (wrong, "
+        "empty or overlong password)."
+    ),
+}
 HOST_D1 = (
     "D1 deviation (ADR-023 AB-10): a request whose `Host` header is missing, repeated or not an\n"
     "allowed host name is answered 400 `INVALID_REQUEST` before routing, on every path.\n"
@@ -87,11 +115,13 @@ def _auth_paths() -> dict[str, Any]:
             "403": {"$ref": "#/components/responses/Forbidden"},
             "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
             "429": {"$ref": "#/components/responses/RateLimited"},
+            "503": {"$ref": "#/components/responses/ServiceUnavailable"},
         },
     }
     logout = {
         "operationId": "logout",
         "summary": "End the demo session (D1 proposal, ADR-010)",
+        "description": LOGOUT_D1,
         "x-d1-proposal": "ADR-010",
         "security": [{"sessionCookie": [], "csrfToken": []}],
         "responses": {
@@ -127,7 +157,14 @@ def _patch_schemas(schemas: dict[str, Any]) -> None:
         "required": ["password"],
         "x-d1-proposal": "ADR-010",
         "properties": {
-            "password": {"type": "string", "minLength": 1, "maxLength": 256, "writeOnly": True}
+            "password": {
+                "type": "string",
+                "writeOnly": True,
+                "description": (
+                    "At most 256 characters are accepted. An empty or longer password is "
+                    "answered like a wrong one (401), not with 400."
+                ),
+            }
         },
     }
     schemas["LoginResponse"] = {
@@ -142,6 +179,8 @@ def _patch_schemas(schemas: dict[str, Any]) -> None:
         "x-d1-proposal": "ADR-010",
         "description": "CSRF token of the current session; absent for API keys.",
     }
+    schemas["AuditEventType"]["description"] = AUDIT_EVENT_TYPES_D1
+    schemas["AuditEvent"]["properties"]["reason"] = copy.deepcopy(AUDIT_REASON_D1)
     entities = schemas["PolicyEntity"]["enum"]
     if "IP_ADDRESS" not in entities:
         entities.insert(entities.index("PERSON"), "IP_ADDRESS")
@@ -257,7 +296,8 @@ def main() -> None:
     info["description"] = (
         "Excerpt of gateway-v1.yaml for demo release D1 (docs/backlog/release-d1-demo.md, "
         "ticket D1-02). Subset of gateway-v1.yaml except the parts marked x-d1-proposal: "
-        "login and logout routes and csrf_token on Me (ADR-010), policy definition "
+        "login and logout routes and csrf_token on Me (ADR-010), reason on audit events and "
+        "the session and login event types (D1-10), policy definition "
         "schema_version 2 with IP_ADDRESS and custom_terms (AEV-02), model and model_alias on "
         "provider configs, detector on the preview response. Error codes are reduced to the "
         "ten codes of Master v0.2 section 06.\n\n"

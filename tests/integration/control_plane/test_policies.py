@@ -96,7 +96,8 @@ def test_platform_minimum_violation_is_400_with_pointer_only(
     assert CUSTOM_TERM not in response.text
     assert CUSTOM_TERM not in caplog.text
     assert len(fake_stores.policies.list()) == 1
-    assert fake_stores.audit.admin_events() == []
+    # Only the login of the fixture: the refused definition writes no event.
+    assert [e.event_type for e in fake_stores.audit.admin_events()] == ["session.created"]
 
 
 @pytest.mark.parametrize(
