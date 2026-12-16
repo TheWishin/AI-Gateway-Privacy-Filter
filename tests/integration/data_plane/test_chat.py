@@ -33,7 +33,12 @@ from gw_privacy.types import (
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from tests.integration.data_plane.conftest import SESSION_PRINCIPAL, DataPlane, PlaneFactory
+from tests.integration.data_plane.conftest import (
+    SESSION_PRINCIPAL,
+    DataPlane,
+    PlaneFactory,
+    data_log_events,
+)
 from tests.integration.data_plane.fakes import (
     AHV,
     CANARIES,
@@ -426,7 +431,14 @@ def test_usage_failure_withholds_the_answer(plane: DataPlane) -> None:
     error = _error(response, ErrorCode.PRIVACY_UNAVAILABLE, 503)
     assert error["details"] == {"provider_dispatched": True}
     assert "Antwort zu" not in response.text
-    assert plane.audit.finishes[0].status == "failed"
+    [end] = plane.audit.finishes
+    # Written after the completed output check: the end event keeps its decision
+    # (audit-ereignisse.md, D1 note on rule 5).
+    assert (end.status, end.error_code, end.output_decision) == (
+        "failed",
+        "PRIVACY_UNAVAILABLE",
+        "allow",
+    )
 
 
 def test_render_failure_is_audited_as_failed_not_succeeded(
@@ -451,6 +463,9 @@ def test_render_failure_is_audited_as_failed_not_succeeded(
         "PRIVACY_UNAVAILABLE",
         True,
     )
+    # Unexpected error after the completed output check (chat_failed): the end event has no
+    # decision (audit-ereignisse.md, D1 note on rule 5).
+    assert end.output_decision is None
 
 
 def test_audit_failure_on_block_keeps_the_block_response(plane: DataPlane) -> None:
@@ -466,7 +481,7 @@ def test_audit_failure_on_block_keeps_the_block_response(plane: DataPlane) -> No
 
 @pytest.mark.parametrize("reason", list(ProviderReason))
 def test_provider_errors_are_mapped_without_provider_text(
-    plane: DataPlane, reason: ProviderReason
+    plane: DataPlane, caplog: pytest.LogCaptureFixture, reason: ProviderReason
 ) -> None:
     plane.provider.error = ProviderError(reason, upstream_status=503)
     response = plane.chat(PII_TEXT)
@@ -483,12 +498,14 @@ def test_provider_errors_are_mapped_without_provider_text(
     assert response.headers["x-privacy-decision"] == "pseudonymize"
     assert response.headers["x-policy-version"] == "1"
     assert len(plane.provider.requests) == 1  # no retry, no fallback
+    assert data_log_events(caplog) == [("provider_failed", reason.value)]
     [end] = plane.audit.finishes
     assert (end.status, end.error_code, end.provider_dispatched) == (
         "failed",
         code.value,
         dispatched,
     )
+    assert end.output_decision is None
 
 
 def test_unexpected_provider_exception_is_provider_error(plane: DataPlane) -> None:
@@ -539,7 +556,7 @@ def test_output_redaction_is_released_with_strongest_decision(plane: DataPlane) 
 
 @pytest.mark.parametrize("released", ["", "  "], ids=["empty", "whitespace"])
 def test_answer_without_text_after_output_check_is_provider_error(
-    plane: DataPlane, released: str
+    plane: DataPlane, caplog: pytest.LogCaptureFixture, released: str
 ) -> None:
     # A cut answer whose only word was unfinished has no text left after the output check.
     plane.provider.respond = lambda request: CanonicalResponse(
@@ -548,20 +565,35 @@ def test_answer_without_text_after_output_check_is_provider_error(
     plane.core.output_override = lambda text: OutputCheckResult(
         decision=Action.ALLOW, text=released
     )
-    response = plane.chat("Hallo")
+    response = plane.chat(PII_TEXT)
 
-    error = _error(response, ErrorCode.PROVIDER_ERROR, 502)
-    assert error["message"] == MESSAGES[ErrorCode.PROVIDER_ERROR]
-    assert error["details"] == {"provider_dispatched": True}
-    assert "Hal" not in response.text
+    _error(response, ErrorCode.PROVIDER_ERROR, 502)
+    # Error after a decision: the privacy headers carry the input decision, not the output one.
+    assert response.headers["x-privacy-decision"] == "pseudonymize"
+    assert response.headers["x-policy-version"] == "1"
+    # Only the static envelope: no choice, no assistant message, no refinement reason.
+    assert response.json() == {
+        "error": {
+            "code": ErrorCode.PROVIDER_ERROR.value,
+            "message": MESSAGES[ErrorCode.PROVIDER_ERROR],
+            "request_id": response.headers["x-request-id"],
+            "details": {"provider_dispatched": True},
+        }
+    }
+    assert len(plane.provider.requests) == 1
     [call] = plane.core.output_calls
     assert call["truncated"] is True
+    # The provider answer was valid: own log event without provider reason, no provider_failed.
+    assert data_log_events(caplog) == [("output_empty_after_check", None)]
+    [start] = plane.audit.starts
+    assert start.decision == "pseudonymize"
     [end] = plane.audit.finishes
     assert (end.status, end.error_code, end.provider_dispatched) == (
         "failed",
         ErrorCode.PROVIDER_ERROR.value,
         True,
     )
+    assert (end.output_decision, end.output_category_counts) == ("allow", {})
 
 
 def test_output_block_withholds_answer_with_output_message(plane: DataPlane) -> None:
