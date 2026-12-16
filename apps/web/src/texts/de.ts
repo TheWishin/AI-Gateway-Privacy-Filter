@@ -971,6 +971,21 @@ export const de = {
   },
 
   /**
+   * Maker and links to the website of LeLu KLG: footer line of the sign-in window and the
+   * dialog «Über Gateway AI» in the sidebar. The addresses are fixed in components/About.tsx.
+   */
+  about: {
+    title: "Über Gateway AI",
+    maker: "Gateway AI von LeLu KLG",
+    links: {
+      site: "lelu.one",
+      imprint: "Impressum",
+      privacy: "Datenschutz",
+    },
+    newWindow: "Öffnet in einem neuen Fenster.",
+  },
+
+  /**
    * Error texts. The interface never shows error.message of the server or
    * provider texts, only these texts plus the reference (SR-23, SR-24).
    */

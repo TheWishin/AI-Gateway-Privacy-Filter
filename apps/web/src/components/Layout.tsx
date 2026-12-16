@@ -6,8 +6,9 @@ import type { RouteId } from "../router";
 import { useSession } from "../session";
 import { de } from "../texts/de";
 import { fmt, plural } from "../texts/format";
+import { AboutDialog } from "./About";
 import { DemoBanner } from "./DemoBanner";
-import { AppMark, NavIcon, SignOutIcon } from "./Icon";
+import { AppMark, InfoIcon, NavIcon, SignOutIcon } from "./Icon";
 import { ToolbarSlot } from "./Toolbar";
 
 const NAV_LABEL: Record<RouteId, string> = {
@@ -38,9 +39,10 @@ function activeMembership(me: Me | null): Membership | undefined {
 }
 
 /**
- * Desktop window frame (D1-15): sidebar with app identity, navigation and sign-out, toolbar
- * with the page title (the only h1) and the page actions, demo info bar, content, status
- * bar. The skip link lands on the title, so the toolbar actions come next in tab order.
+ * Desktop window frame (D1-15): sidebar with app identity, navigation, «Über Gateway AI» and
+ * sign-out, toolbar with the page title (the only h1) and the page actions, demo info bar,
+ * content, status bar. The skip link lands on the title, so the toolbar actions come next in
+ * tab order.
  */
 export function Layout({
   current,
@@ -55,6 +57,7 @@ export function Layout({
   const membership = activeMembership(me);
   const roles = membership?.roles.map((role) => de.nav.roleLabels[role]) ?? [];
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
   return (
     <div className="app">
       <a className="skip-link" href="#page-title">
@@ -89,6 +92,10 @@ export function Layout({
           </ul>
         </nav>
         <div className="app-sidebar__footer">
+          <button type="button" className="app-nav__button" onClick={() => setAboutOpen(true)}>
+            <InfoIcon />
+            <span>{de.about.title}</span>
+          </button>
           <button
             type="button"
             className="app-nav__button"
@@ -118,6 +125,7 @@ export function Layout({
           <p className="app-statusbar__end">{de.nav.access}</p>
         </footer>
       </div>
+      {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     </div>
   );
 }

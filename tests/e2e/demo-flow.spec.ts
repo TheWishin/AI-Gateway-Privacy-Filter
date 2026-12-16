@@ -7,7 +7,7 @@
  * Protokoll and Abmeldung. Only synthetic data from tests/fixtures/demo/scenarios.json.
  */
 import { expect, test } from "@playwright/test";
-import type { APIRequestContext, APIResponse, Page, Response as PageResponse } from "@playwright/test";
+import type { APIRequestContext, APIResponse, Locator, Page, Response as PageResponse } from "@playwright/test";
 import { expectNoCanariesInBrowser, findCanaries, readBrowserState } from "./support/canary";
 import type { Canary } from "./support/canary";
 import { applyLookFromEnv, expectBasicAccessibility, shot } from "./support/page";
@@ -108,6 +108,24 @@ async function expectBrowserClean(where: string): Promise<void> {
 async function expectDomClean(where: string): Promise<void> {
   const hits = findCanaries(await page.content(), canaries());
   expect(hits, `${where}: Kanarienwerte im DOM`).toEqual([]);
+}
+
+/** Links to the website of LeLu KLG: fixed addresses, new window without opener and referrer. */
+const LELU_LINKS = [
+  ["lelu.one", "https://lelu.one/"],
+  ["Impressum", "https://lelu.one/impressum"],
+  ["Datenschutz", "https://lelu.one/datenschutz"],
+] as const;
+
+async function expectLeluLinks(scope: Locator): Promise<void> {
+  await expect(scope.getByRole("link")).toHaveCount(LELU_LINKS.length);
+  for (const [name, href] of LELU_LINKS) {
+    const link = scope.getByRole("link", { name, exact: true });
+    await expect(link).toHaveAttribute("href", href);
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(link).toHaveAttribute("referrerpolicy", "no-referrer");
+  }
 }
 
 async function openArea(name: string, heading: string): Promise<void> {
@@ -248,6 +266,9 @@ test("Anmeldung: lokaler Demo-Zugang, danach Ausprobieren", async () => {
     "Dies ist eine Demo, kein Produktivsystem. Verwenden Sie nur erfundene Testdaten. " +
       "Die Erkennung ist nicht lückenlos.",
   );
+  const footer = page.getByRole("contentinfo");
+  await expect(footer).toContainText("Gateway AI von LeLu KLG");
+  await expectLeluLinks(footer);
   await expectBasicAccessibility(page, "Anmeldung");
   await expectBrowserClean("Anmeldung");
   await shot(page, "01-anmeldung");
@@ -689,6 +710,20 @@ test("Schritt 8: Übersicht nur mit zusammengefassten Zahlen", async () => {
   ).toBeVisible();
   await expectBasicAccessibility(page, "Übersicht");
   await expectDomClean("Übersicht");
+});
+
+test("Über Gateway AI: Hersteller und Links, nichts von lelu.one geladen", async () => {
+  const entry = page.getByRole("button", { name: "Über Gateway AI" });
+  await entry.click();
+  const about = page.getByRole("dialog", { name: "Über Gateway AI" });
+  await expect(about).toContainText("Gateway AI von LeLu KLG");
+  await expectLeluLinks(about);
+  // The focus starts on «Schliessen», Escape closes the dialog and the focus returns.
+  await expect(about.getByRole("button", { name: "Schliessen" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(about).toBeHidden();
+  await expect(entry).toBeFocused();
+  expect(requestUrls.filter((url) => url.includes("lelu.one")), "Anfragen an lelu.one").toEqual([]);
 });
 
 test("Abmeldung: Sitzung beendet, kein Wert im Browser und im DOM", async () => {
