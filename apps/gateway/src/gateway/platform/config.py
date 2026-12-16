@@ -1,0 +1,237 @@
+"""Configuration from environment variables (D1-01).
+
+Start aborts with a clear German message if mandatory values are missing or weak. Secret
+values never appear in messages, ``repr`` or logs.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Final, Literal
+from urllib.parse import urlsplit
+
+MIN_ADMIN_PASSWORD_LENGTH: Final = 12
+MIN_PEPPER_LENGTH: Final = 32
+_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
+_DIGEST = re.compile(r"[a-f0-9]{64}")
+DEFAULT_OLLAMA_URL: Final = "http://127.0.0.1:11434"
+#: Host names besides loopback addresses that may serve the classifier: the compose service.
+OLLAMA_INTERNAL_HOSTS: Final = frozenset({"ollama"})
+
+ClassifierKind = Literal["heuristic", "ollama"]
+
+
+class ConfigError(Exception):
+    """Invalid configuration. The message is shown to the operator and contains no secrets."""
+
+
+class Secret:
+    """String wrapper that never shows its value in ``repr`` or ``str``."""
+
+    __slots__ = ("_value",)
+
+    def __init__(self, value: str) -> None:
+        self._value = value
+
+    def reveal(self) -> str:
+        return self._value
+
+    def __repr__(self) -> str:
+        return "Secret('***')"
+
+    __str__ = __repr__
+
+    def __eq__(self, other: object) -> bool:
+        return NotImplemented
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderEnv:
+    """Optional provider key and model from the environment (ADR-023 AB-4, AB-6)."""
+
+    api_key: Secret | None = None
+    model: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    admin_password: Secret = field(repr=False)
+    key_pepper: Secret = field(repr=False)
+    bind_host: str = "127.0.0.1"
+    port: int = 8080
+    database_path: Path = Path("var/gateway-demo.sqlite3")
+    #: Directory with the built web UI (``apps/web/dist``). ``None``: API only.
+    web_dist: Path | None = None
+    #: Real providers stay off unless explicitly allowed (ADR-023 AB-6, Gate 1 A-3).
+    allow_real_providers: bool = False
+    providers: Mapping[str, ProviderEnv] = field(default_factory=dict, repr=False)
+    provider_timeout_s: float = 30.0
+    classifier: ClassifierKind = "heuristic"
+    ollama_url: str = DEFAULT_OLLAMA_URL
+    #: Pinned model name. Never defaulted in code: ``load_settings`` requires it, together with
+    #: ``ollama_digest``, when ``classifier`` is ``ollama``; empty otherwise.
+    ollama_model: str = ""
+    ollama_digest: str | None = None
+    ollama_timeout_s: float = 20.0
+    #: ``Secure`` flag on cookies. Off only when bound to a loopback address (ADR-023 AB-2).
+    cookie_secure: bool = True
+
+    @property
+    def is_loopback(self) -> bool:
+        return _is_loopback(self.bind_host)
+
+
+REAL_PROVIDERS: Final = ("openai", "anthropic", "gemini")
+
+
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _bool(environ: Mapping[str, str], name: str, default: bool) -> bool:
+    raw = environ.get(name)
+    if raw is None or raw == "":
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ConfigError(f"{name} muss true oder false sein.")
+
+
+def _float(environ: Mapping[str, str], name: str, default: float, low: float, high: float) -> float:
+    raw = environ.get(name)
+    if raw is None or raw == "":
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} muss eine Zahl sein.") from exc
+    if not low <= value <= high:
+        raise ConfigError(f"{name} muss zwischen {low:g} und {high:g} liegen.")
+    return value
+
+
+def _ollama_url(raw: str) -> str:
+    """Only an internal classifier runtime (INV-07, INV-11): http(s), a loopback address or the
+    compose service ``ollama``, no credentials, path, query or fragment. Returns the base URL
+    without a trailing slash."""
+    message = (
+        "GATEWAY_OLLAMA_URL muss auf den internen Klassifizierer zeigen, zum Beispiel "
+        f"{DEFAULT_OLLAMA_URL} oder http://ollama:11434 (ohne Zugangsdaten, Pfad und Parameter)."
+    )
+    try:
+        parts = urlsplit(raw)
+        _ = parts.port  # raises ValueError for an invalid port
+    except ValueError:
+        raise ConfigError(message) from None
+    host = parts.hostname or ""
+    if (
+        parts.scheme not in ("http", "https")
+        or "@" in parts.netloc
+        or parts.path not in ("", "/")
+        or parts.query
+        or parts.fragment
+        or not (host in OLLAMA_INTERNAL_HOSTS or _is_loopback(host))
+    ):
+        raise ConfigError(message)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
+    """Read settings from ``environ`` (default ``os.environ``). Raises ``ConfigError``."""
+    env = os.environ if environ is None else environ
+
+    password = env.get("GATEWAY_ADMIN_PASSWORD", "")
+    if not password:
+        raise ConfigError(
+            "GATEWAY_ADMIN_PASSWORD fehlt. Setzen Sie ein Passwort mit mindestens "
+            f"{MIN_ADMIN_PASSWORD_LENGTH} Zeichen (scripts/demo.sh erzeugt eines)."
+        )
+    if len(password) < MIN_ADMIN_PASSWORD_LENGTH:
+        raise ConfigError(
+            f"GATEWAY_ADMIN_PASSWORD ist zu kurz: mindestens {MIN_ADMIN_PASSWORD_LENGTH} Zeichen."
+        )
+    pepper = env.get("GATEWAY_KEY_PEPPER", "")
+    if len(pepper) < MIN_PEPPER_LENGTH:
+        raise ConfigError(
+            "GATEWAY_KEY_PEPPER fehlt oder ist zu kurz: mindestens "
+            f"{MIN_PEPPER_LENGTH} zufällige Zeichen (scripts/demo.sh erzeugt einen)."
+        )
+    if pepper == password:
+        raise ConfigError("GATEWAY_KEY_PEPPER darf nicht gleich dem Admin-Passwort sein.")
+
+    bind_host = env.get("GATEWAY_BIND_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    port_raw = env.get("GATEWAY_PORT", "8080")
+    if not port_raw.isdigit() or not 1 <= int(port_raw) <= 65535:
+        raise ConfigError("GATEWAY_PORT muss eine Portnummer zwischen 1 und 65535 sein.")
+
+    classifier = env.get("GATEWAY_CLASSIFIER", "heuristic").strip() or "heuristic"
+    if classifier not in ("heuristic", "ollama"):
+        raise ConfigError("GATEWAY_CLASSIFIER muss heuristic oder ollama sein.")
+    ollama_digest = env.get("GATEWAY_OLLAMA_DIGEST") or None
+    if ollama_digest is not None and _DIGEST.fullmatch(ollama_digest) is None:
+        raise ConfigError("GATEWAY_OLLAMA_DIGEST muss ein SHA-256-Wert (64 Hex-Zeichen) sein.")
+    ollama_model = env.get("GATEWAY_OLLAMA_MODEL", "").strip()
+    if ollama_model and _MODEL_ID.fullmatch(ollama_model) is None:
+        raise ConfigError("GATEWAY_OLLAMA_MODEL hat ein ungültiges Format.")
+    if classifier == "ollama" and not (ollama_model and ollama_digest):
+        # The model is pinned by name and digest (ADR-003); no model id is defaulted in code.
+        raise ConfigError(
+            "GATEWAY_CLASSIFIER=ollama braucht den gepinnten Modellnamen in "
+            "GATEWAY_OLLAMA_MODEL und dessen SHA-256-Digest in GATEWAY_OLLAMA_DIGEST."
+        )
+    ollama_url = _ollama_url(env.get("GATEWAY_OLLAMA_URL", "").strip() or DEFAULT_OLLAMA_URL)
+
+    providers: dict[str, ProviderEnv] = {}
+    for provider in REAL_PROVIDERS:
+        prefix = f"GATEWAY_{provider.upper()}"
+        key = env.get(f"{prefix}_API_KEY") or None
+        model = env.get(f"{prefix}_MODEL") or None
+        if model is not None and _MODEL_ID.fullmatch(model) is None:
+            raise ConfigError(f"{prefix}_MODEL hat ein ungültiges Format.")
+        providers[provider] = ProviderEnv(api_key=Secret(key) if key else None, model=model)
+
+    web_dist_raw = env.get("GATEWAY_WEB_DIST")
+    web_dist = Path(web_dist_raw) if web_dist_raw else None
+
+    cookie_secure = _bool(env, "GATEWAY_COOKIE_SECURE", default=not _is_loopback(bind_host))
+    # In a container the gateway binds 0.0.0.0 while compose publishes the port on 127.0.0.1
+    # only; the operator states that explicitly.
+    loopback_published = _bool(env, "GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY", default=False)
+    if not cookie_secure and not (_is_loopback(bind_host) or loopback_published):
+        raise ConfigError(
+            "GATEWAY_COOKIE_SECURE=false ist nur erlaubt, wenn das Gateway an 127.0.0.1 "
+            "oder localhost gebunden ist."
+        )
+
+    return Settings(
+        admin_password=Secret(password),
+        key_pepper=Secret(pepper),
+        bind_host=bind_host,
+        port=int(port_raw),
+        database_path=Path(env.get("GATEWAY_DATABASE_PATH", "var/gateway-demo.sqlite3")),
+        web_dist=web_dist,
+        allow_real_providers=_bool(env, "GATEWAY_ALLOW_REAL_PROVIDERS", default=False),
+        providers=providers,
+        provider_timeout_s=_float(env, "GATEWAY_PROVIDER_TIMEOUT_S", 30.0, 1.0, 120.0),
+        classifier=classifier,  # type: ignore[arg-type]
+        ollama_url=ollama_url,
+        ollama_model=ollama_model,
+        ollama_digest=ollama_digest,
+        ollama_timeout_s=_float(env, "GATEWAY_OLLAMA_TIMEOUT_S", 20.0, 1.0, 120.0),
+        cookie_secure=cookie_secure,
+    )

@@ -1,0 +1,173 @@
+{
+  "meta": {
+    "document": "docs/design/api/anfrage-ids-und-header.md",
+    "status": "Entwurf Feinkonzept",
+    "note": "Ausschliesslich synthetische Daten. Header-Werte sind wie in HTTP als Zeichenketten notiert. Die Anfrage-IDs folgen dem vorgeschlagenen Erzeugungsformat (Regel RID-01, ÄV-HDR-01) und sind erkennbar künstlich gewählt; sie erfüllen auch das geltende Muster der OpenAPI-Datei. X-Should-Retry ist ein Vorschlag des OpenAPI-Entwurfs (API-ABW-09) und noch nicht freigegeben. Der Wert von X-Policy-Version ist eine opake Kennung. Fehlerkörper enthalten keine Rohwerte aus der Anfrage.",
+    "request_id_pattern_generated": "^req_[0-9a-f]{32}$",
+    "request_id_pattern_contract": "^req_[A-Za-z0-9]{1,40}$",
+    "privacy_decision_values": ["allow", "pseudonymize", "redact", "block"]
+  },
+  "sets": [
+    {
+      "id": "HDR-EX-01",
+      "scenario": "Erfolg, Eingabe pseudonymisiert",
+      "endpoint": "POST /v1/chat/completions",
+      "http_status": 200,
+      "request_headers": {
+        "Authorization": "Bearer <gateway-token>",
+        "Content-Type": "application/json"
+      },
+      "response_headers": {
+        "X-Request-Id": "req_000000000000000000000000000a0001",
+        "X-Privacy-Decision": "pseudonymize",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "body_excerpt": {
+        "id": "req_000000000000000000000000000a0001",
+        "object": "chat.completion"
+      }
+    },
+    {
+      "id": "HDR-EX-02",
+      "scenario": "Erfolg, Client sendet eigene X-Request-Id (wird ignoriert)",
+      "endpoint": "POST /v1/chat/completions",
+      "http_status": 200,
+      "request_headers": {
+        "Authorization": "Bearer <gateway-token>",
+        "Content-Type": "application/json",
+        "X-Request-Id": "client-chosen-id-0001"
+      },
+      "response_headers": {
+        "X-Request-Id": "req_000000000000000000000000000a0002",
+        "X-Privacy-Decision": "redact",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "body_excerpt": {
+        "id": "req_000000000000000000000000000a0002",
+        "object": "chat.completion"
+      }
+    },
+    {
+      "id": "HDR-EX-03",
+      "scenario": "Block durch Richtlinie (Eingabeprüfung)",
+      "endpoint": "POST /v1/chat/completions",
+      "http_status": 403,
+      "request_headers": {
+        "Authorization": "Bearer <gateway-token>",
+        "Content-Type": "application/json"
+      },
+      "response_headers": {
+        "X-Request-Id": "req_000000000000000000000000000a0003",
+        "X-Privacy-Decision": "block",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "error": {
+          "code": "POLICY_BLOCKED",
+          "message": "Die Anfrage wurde gemäss Organisationsrichtlinie gesperrt. Es wurde nichts an einen KI-Anbieter gesendet. Entfernen Sie vertrauliche Angaben und senden Sie die Anfrage erneut.",
+          "request_id": "req_000000000000000000000000000a0003"
+        }
+      }
+    },
+    {
+      "id": "HDR-EX-04",
+      "scenario": "429, kurzes Ratenlimit, wiederholbar",
+      "endpoint": "POST /v1/chat/completions",
+      "http_status": 429,
+      "request_headers": {
+        "Authorization": "Bearer <gateway-token>",
+        "Content-Type": "application/json"
+      },
+      "response_headers": {
+        "X-Request-Id": "req_000000000000000000000000000a0004",
+        "Retry-After": "30",
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "error": {
+          "code": "RATE_LIMITED",
+          "message": "Das Limit für Anfragen ist erreicht. Die Anfrage wurde nicht verarbeitet. Warten Sie die im Header Retry-After genannte Zeit ab und senden Sie die Anfrage dann erneut.",
+          "request_id": "req_000000000000000000000000000a0004"
+        }
+      }
+    },
+    {
+      "id": "HDR-EX-05",
+      "scenario": "429, Budget aufgebraucht (Vorschlag X-Should-Retry, API-ABW-09)",
+      "endpoint": "POST /v1/chat/completions",
+      "http_status": 429,
+      "request_headers": {
+        "Authorization": "Bearer <gateway-token>",
+        "Content-Type": "application/json"
+      },
+      "response_headers": {
+        "X-Request-Id": "req_000000000000000000000000000a0005",
+        "Retry-After": "43200",
+        "X-Should-Retry": "false",
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "error": {
+          "code": "RATE_LIMITED",
+          "message": "Das Limit für Anfragen ist erreicht. Die Anfrage wurde nicht verarbeitet. Warten Sie die im Header Retry-After genannte Zeit ab und senden Sie die Anfrage dann erneut.",
+          "request_id": "req_000000000000000000000000000a0005"
+        }
+      }
+    },
+    {
+      "id": "HDR-EX-06",
+      "scenario": "503, lokale Datenschutzprüfung nicht verfügbar, vor Providerversand",
+      "endpoint": "POST /v1/chat/completions",
+      "http_status": 503,
+      "request_headers": {
+        "Authorization": "Bearer <gateway-token>",
+        "Content-Type": "application/json"
+      },
+      "response_headers": {
+        "X-Request-Id": "req_000000000000000000000000000a0006",
+        "X-Policy-Version": "12",
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "error": {
+          "code": "PRIVACY_UNAVAILABLE",
+          "message": "Die Datenschutzprüfung ist vorübergehend nicht verfügbar. Ohne abgeschlossene Prüfung gibt das Gateway keine Inhalte weiter. Versuchen Sie es in einigen Minuten erneut.",
+          "request_id": "req_000000000000000000000000000a0006"
+        }
+      }
+    },
+    {
+      "id": "HDR-EX-07",
+      "scenario": "503, Warteschlange der lokalen Prüfung voll, mit Retry-After (setzt ÄV-FK-06 voraus)",
+      "endpoint": "POST /api/v1/privacy/preview",
+      "http_status": 503,
+      "request_headers": {
+        "Authorization": "Bearer <gateway-token>",
+        "Content-Type": "application/json"
+      },
+      "response_headers": {
+        "X-Request-Id": "req_000000000000000000000000000a0007",
+        "X-Policy-Version": "12",
+        "Retry-After": "5",
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "error": {
+          "code": "PRIVACY_UNAVAILABLE",
+          "message": "Die Datenschutzprüfung ist vorübergehend nicht verfügbar. Ohne abgeschlossene Prüfung gibt das Gateway keine Inhalte weiter. Versuchen Sie es in einigen Minuten erneut.",
+          "request_id": "req_000000000000000000000000000a0007"
+        }
+      }
+    }
+  ]
+}

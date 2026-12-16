@@ -2,7 +2,7 @@
 
 **LeLu Gateway AI** ist ein B2B-Gateway, das KI-Anfragen vor dem Versand an freigegebene Modelle **lokal prüft**, vertrauliche Inhalte nach Regeln **minimiert, sperrt oder pseudonymisiert** und die Entscheidungen **nachvollziehbar** macht. Initialer Zielmarkt sind Schweizer KMU.
 
-> **Status: Konzeptionsphase (Stand 14.12.2026).**
+> **Status: Demo-Release D1 vorführbereit mit erfundenen Testdaten (Stand 15.12.2026).** Phasentor 1 mit Auflagen bestanden. Echte Daten erst nach der Datenschutz- und Security-Freigabe.
 > Dieses Repository enthält Vorab-Software und Konzeptdokumente. Es ist keine implementierte, geprüfte oder zertifizierte Lösung. Es wird weder vollständige Erkennung vertraulicher Inhalte noch automatische Rechtskonformität zugesichert. Pseudonymisierte Daten können personenbezogen bleiben.
 
 ## Was Gateway AI ist — und was nicht
@@ -18,8 +18,39 @@ Grundsätze: *deny by default*, *fail closed*, kein persistenter Prompt-/Antwort
 
 ## Stand und Vorgehen
 
-1. **Konzeption** (laufend): Anforderungen, Gap-Analyse, Architekturvalidierung, lokale KI, Sicherheit, Infrastruktur, Backlog → `docs/`
-2. **Implementierung** erst nach abgeschlossener Konzeption, in kleinen, überprüfbaren Pull Requests mit unabhängigem Review und CI als Merge-Gate.
+1. **Konzeption** (abgeschlossen für D1): Anforderungen, Gap-Analyse, Architekturvalidierung, lokale KI, Sicherheit, Infrastruktur, Backlog → `docs/`
+2. **Demo-Release D1** (vorführbereit seit 15.12.2026): Tickets in `docs/backlog/release-d1-demo.md`, umgesetzt in kleinen Pull Requests mit unabhängigem Review und CI als Merge-Gate. Ablauf der Vorführung: `docs/runbooks/demo-d1-drehbuch.md`. Bekannte Grenzen stehen dort und in den Pull Requests.
+
+## Demo D1 starten
+
+Voraussetzungen: [uv](https://docs.astral.sh/uv/) und Node.js 22. Nur erfundene Testdaten verwenden.
+
+```bash
+./scripts/demo.sh
+```
+
+Das Skript erzeugt beim ersten Start ein Demo-Passwort in `var/demo.env`, baut die Oberfläche und startet das Gateway auf `http://127.0.0.1:8080`. Ohne Admin-Passwort und Pepper bricht der Start mit einer klaren Meldung ab.
+
+| Variable | Bedeutung | Standard |
+|---|---|---|
+| `GATEWAY_ADMIN_PASSWORD` | Passwort des Demo-Administrators (mindestens 12 Zeichen) | Pflicht |
+| `GATEWAY_KEY_PEPPER` | Geheimer Pepper für API-Schlüssel-Digests (mindestens 32 Zeichen) | Pflicht |
+| `GATEWAY_ALLOW_REAL_PROVIDERS` | Echte KI-Anbieter freischalten | `false` |
+| `GATEWAY_OPENAI_API_KEY`, `GATEWAY_OPENAI_MODEL` | Schlüssel und Modell-ID für OpenAI | leer |
+| `GATEWAY_ANTHROPIC_API_KEY`, `GATEWAY_ANTHROPIC_MODEL` | Schlüssel und Modell-ID für Anthropic | leer |
+| `GATEWAY_CLASSIFIER` | `heuristic` oder `ollama` (lokales Modell, siehe ADR-003) | `heuristic` |
+
+Alternativ mit Docker: `GATEWAY_ADMIN_PASSWORD=... GATEWAY_KEY_PEPPER=... docker compose up --build`.
+
+## Entwicklung
+
+```bash
+uv sync --locked
+uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lint-imports && uv run pytest
+cd apps/web && npm ci && npm run typecheck && npm test && npm run build
+```
+
+Aufbau nach ADR-014: `apps/gateway` (Dienst), `packages/privacy` (reiner Kern `gw_privacy`), `packages/inference` (lokales Modell), `packages/contracts` (OpenAPI und TypeScript-Typen), `apps/web` (Oberfläche), `tools/fake_provider` (Testanbieter).
 
 Die Dokumentation ist auf Deutsch (Schweizer Rechtschreibung), Code und Commits sind auf Englisch.
 

@@ -1,0 +1,702 @@
+req_id,source_doc,spec_ref,tests,epic,priority,d1
+CON-001,anforderungskatalog-teil-a.md,Kopfteil Auftrag,keine,offen,Must,offen
+CON-002,anforderungskatalog-teil-a.md,Kopfteil Auftrag; §03 Lokaler KI-Classifier,keine,offen,Must,offen
+CON-003,anforderungskatalog-teil-a.md,Kopfteil Auftrag,keine,offen,Must,offen
+CON-004,anforderungskatalog-teil-a.md,Kopfteil Auftrag; §01 Zielkunden und Personas,keine,offen,Must,offen
+CON-005,anforderungskatalog-teil-a.md,Kopfteil Verwendung,keine,offen,Must,offen
+CON-006,anforderungskatalog-teil-a.md,Kopfteil Entscheidungen des Auftraggebers,keine,ARCH-01,Must,offen
+CON-007,anforderungskatalog-teil-a.md,Kopfteil Entscheidungen des Auftraggebers; §01 Discovery vor Implementierung; §02 ADRs,keine,ARCH-01,Must,offen
+CON-008,anforderungskatalog-teil-a.md,Kopfteil Entscheidungen des Auftraggebers,keine,offen,Must,offen
+CON-009,anforderungskatalog-teil-a.md,Kopfteil Entscheidungen des Auftraggebers; §04 Grenzen,keine,SEC-01,Must,offen
+CON-010,anforderungskatalog-teil-a.md,Kopfteil Entscheidungen des Auftraggebers,keine,offen,Must,offen
+CON-011,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 7,keine,offen,Must,offen
+CON-012,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 7,keine,SEC-01,Must,offen
+CON-013,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 5,keine,LEG-01,Must,offen
+CON-014,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 5; §02 Trust Boundaries,keine,LEG-01,Must,offen
+CON-015,anforderungskatalog-teil-a.md,§01 Problem und Positionierung; §04 Grenzen,keine,offen,Must,offen
+CON-016,anforderungskatalog-teil-a.md,§01 Discovery vor Implementierung,keine,DISC-01,Must,offen
+CON-017,anforderungskatalog-teil-a.md,§01 Discovery vor Implementierung,keine,DISC-01,Must,offen
+CON-018,anforderungskatalog-teil-a.md,§01 Discovery vor Implementierung,keine,DISC-01,Must,offen
+CON-019,anforderungskatalog-teil-a.md,§01 Discovery vor Implementierung,keine,DISC-01,Must,offen
+CON-020,anforderungskatalog-teil-a.md,§01 Discovery vor Implementierung,keine,DISC-01,Must,offen
+CON-021,anforderungskatalog-teil-a.md,§01 Discovery vor Implementierung,keine,DISC-01,Must,offen
+CON-022,anforderungskatalog-teil-a.md,§01 Discovery vor Implementierung,keine,DISC-01,Must,offen
+CON-023,anforderungskatalog-teil-a.md,§01 Nicht-Ziele,keine,LEG-01,Must,offen
+CON-024,anforderungskatalog-teil-a.md,§01 Nicht-Ziele,keine,offen,Must,offen
+CON-025,anforderungskatalog-teil-a.md,§01 Nicht-Ziele,keine,offen,Must,offen
+CON-026,anforderungskatalog-teil-a.md,§01 Nicht-Ziele,T07,offen,Must,offen
+CON-027,anforderungskatalog-teil-a.md,§01 Nicht-Ziele,keine,offen,Must,offen
+CON-028,anforderungskatalog-teil-a.md,§01 Kommerzielle Hypothese,keine,offen,Must,offen
+CON-029,anforderungskatalog-teil-a.md,§01 Nicht-Ziele; Kopfteil Leitplanke 6,keine,offen,Must,offen
+CON-030,anforderungskatalog-teil-a.md,§01 Nicht-Ziele,keine,LEG-01,Must,offen
+CON-031,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 6,keine,offen,Must,offen
+CON-032,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 6; §01 P11,T07,offen,Must,offen
+CON-033,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 6; §01 P11,T04;T13,offen,Must,offen
+CON-034,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 6; §03 Datenklassen,T01,offen,Must,offen
+CON-035,anforderungskatalog-teil-a.md,§01 Kommerzielle Hypothese,keine,offen,Must,offen
+CON-036,anforderungskatalog-teil-a.md,§01 Kommerzielle Hypothese,keine,offen,Should,offen
+CON-037,anforderungskatalog-teil-a.md,§02 Architekturentscheidung,keine,ARCH-01,Should,offen
+CON-038,anforderungskatalog-teil-a.md,§02 Architekturentscheidung,keine,ARCH-01,Should,offen
+CON-039,anforderungskatalog-teil-a.md,§02 Stack-Vorschlag,keine,offen,Should,offen
+CON-040,anforderungskatalog-teil-a.md,§02 Stack-Vorschlag,keine,offen,Should,offen
+CON-041,anforderungskatalog-teil-a.md,§02 Stack-Vorschlag; §03 Lokaler KI-Classifier,T16;T18;T20,PRIV-01;ST-CLS-02;ST-CLS-03,Should,teilweise
+CON-042,anforderungskatalog-teil-a.md,§02 Stack-Vorschlag; §03 Lokaler KI-Classifier,T20,PRIV-01;ST-CLS-15,Should,nein
+CON-043,anforderungskatalog-teil-a.md,§02 Stack-Vorschlag,keine,offen,Must,offen
+CON-044,anforderungskatalog-teil-a.md,§02 ADRs,keine,ARCH-01,Must,offen
+CON-045,anforderungskatalog-teil-a.md,§02 ADRs,keine,ARCH-01,Must,offen
+CON-046,anforderungskatalog-teil-a.md,§03 Lokaler KI-Classifier,T20,offen,Must,offen
+FR-001,anforderungskatalog-teil-a.md,Kopfteil Auftrag; §01 Problem und Positionierung,T01;T03,offen,Must,offen
+FR-002,anforderungskatalog-teil-a.md,Kopfteil Auftrag,T01,offen,Must,offen
+FR-003,anforderungskatalog-teil-a.md,Kopfteil Auftrag; §01 Problem und Positionierung; §01 Zielkunden und Personas,T09,offen,Must,offen
+FR-004,anforderungskatalog-teil-a.md,§01 Problem und Positionierung; §01 P06,T07,offen,Must,offen
+FR-005,anforderungskatalog-teil-a.md,§01 Problem und Positionierung; §01 Zielkunden und Personas,T07,offen,Must,offen
+FR-006,anforderungskatalog-teil-a.md,§01 P01,T06,IAM-01,Must,offen
+FR-007,anforderungskatalog-teil-a.md,§01 P01,T06,IAM-01,Must,offen
+FR-008,anforderungskatalog-teil-a.md,§01 P01; §01 Zielkunden und Personas,T06,IAM-01,Must,offen
+FR-009,anforderungskatalog-teil-a.md,§01 P01; §04 Auth und Schlüssel,T12,IAM-01,Must,offen
+FR-010,anforderungskatalog-teil-a.md,§01 P01,T06,IAM-01,Must,offen
+FR-011,anforderungskatalog-teil-a.md,§01 P02,T05,IAM-01,Must,offen
+FR-012,anforderungskatalog-teil-a.md,§01 P02,keine,IAM-01,Must,offen
+FR-013,anforderungskatalog-teil-a.md,§01 P02,T05,IAM-01,Must,offen
+FR-014,anforderungskatalog-teil-a.md,§01 P03; Kopfteil Änderung zu v0.1,T01;T16;T17,PRIV-01;ST-CLS-01,Must,ja
+FR-015,anforderungskatalog-teil-a.md,§01 P03; Kopfteil Änderung zu v0.1,T16;T18;T20,PRIV-01;ST-CLS-01;ST-CLS-03,Must,teilweise
+FR-016,anforderungskatalog-teil-a.md,§01 P03; §03 Detektion,T01,PRIV-01,Must,offen
+FR-017,anforderungskatalog-teil-a.md,§01 P03,T01,PRIV-01;ST-RULE-04,Must,ja
+FR-018,anforderungskatalog-teil-a.md,§01 P03,T01,PRIV-01;ST-RULE-05,Must,ja
+FR-019,anforderungskatalog-teil-a.md,§01 P03,T01;T02,PRIV-01;ST-RULE-07,Must,ja
+FR-020,anforderungskatalog-teil-a.md,§01 P03,T01;T02,PRIV-01;ST-RULE-08,Must,ja
+FR-021,anforderungskatalog-teil-a.md,§01 P03,T01,PRIV-01,Must,offen
+FR-022,anforderungskatalog-teil-a.md,§01 P03,T01,PRIV-01,Must,offen
+FR-023,anforderungskatalog-teil-a.md,§01 P03,T01,PRIV-01;ST-RULE-09,Must,ja
+FR-024,anforderungskatalog-teil-a.md,§01 P03; §01 Zielkunden und Personas,T01;T02,PRIV-01;ST-RULE-16,Must,teilweise
+FR-025,anforderungskatalog-teil-a.md,§01 P04,T01,POL-01;ST-POL-03,Must,ja
+FR-026,anforderungskatalog-teil-a.md,§01 P04,T01;T02;T17,POL-01;ST-POL-04,Must,ja
+FR-027,anforderungskatalog-teil-a.md,§01 P04; Kopfteil Leitplanke 4,T03;T09,POL-01;ST-POL-01;ST-POL-11,Must,ja
+FR-028,anforderungskatalog-teil-a.md,§01 P05,T10,ROUTE-01,Must,offen
+FR-029,anforderungskatalog-teil-a.md,§01 P05,T15,ROUTE-01,Must,offen
+FR-030,anforderungskatalog-teil-a.md,§01 P05,T07,ROUTE-01,Must,offen
+FR-031,anforderungskatalog-teil-a.md,§01 P06,T06;T07,offen,Must,offen
+FR-032,anforderungskatalog-teil-a.md,§01 P06; Kopfteil Leitplanke 6,keine,UI-01,Must,offen
+FR-033,anforderungskatalog-teil-a.md,§01 P06; §02 Request Lifecycle 7,T04;T13,offen,Must,offen
+FR-034,anforderungskatalog-teil-a.md,§01 P06; §02 Request Lifecycle 7,T04,offen,Must,offen
+FR-035,anforderungskatalog-teil-a.md,§01 P07,T04,PRIV-03,Must,offen
+FR-036,anforderungskatalog-teil-a.md,§01 P07; §03 Transformation; Kopfteil Änderung zu v0.1,T01;T08,PRIV-02;PRIV-03;ST-POL-19,Must,ja
+FR-037,anforderungskatalog-teil-a.md,§01 P08,T08;T14,AUD-01,Must,offen
+FR-038,anforderungskatalog-teil-a.md,§01 P08; §01 Zielkunden und Personas,keine,COST-01,Must,offen
+FR-039,anforderungskatalog-teil-a.md,§01 P08,T11,COST-01,Must,offen
+FR-040,anforderungskatalog-teil-a.md,§01 P08,T11,COST-01,Must,offen
+FR-041,anforderungskatalog-teil-a.md,§01 P08,T09,POL-01;ST-POL-07;ST-POL-10,Must,ja
+FR-042,anforderungskatalog-teil-a.md,§01 P09,keine,offen,Must,offen
+FR-043,anforderungskatalog-teil-a.md,§01 P09,T15,offen,Must,offen
+FR-044,anforderungskatalog-teil-a.md,§01 P10,T07,POL-01;ST-POL-12,Should,teilweise
+FR-045,anforderungskatalog-teil-a.md,§01 P10,T09,POL-01;ST-POL-13,Should,nein
+FR-046,anforderungskatalog-teil-a.md,§01 P10,T05;T08,offen,Should,offen
+FR-047,anforderungskatalog-teil-a.md,§01 P11,keine,Nach-MVP-R1.2,Later,nein
+FR-048,anforderungskatalog-teil-a.md,§01 P11; Kopfteil Änderung zu v0.1,keine,Nach-MVP-R2,Later,nein
+FR-049,anforderungskatalog-teil-a.md,§01 P11,keine,Nach-MVP,Later,nein
+FR-050,anforderungskatalog-teil-a.md,§01 P11,keine,Nach-MVP-R3,Later,nein
+FR-051,anforderungskatalog-teil-a.md,§01 P11,keine,Nach-MVP,Later,teilweise
+FR-052,anforderungskatalog-teil-a.md,§01 Kommerzielle Hypothese,keine,offen,Should,offen
+FR-053,anforderungskatalog-teil-a.md,§01 Kommerzielle Hypothese,keine,offen,Should,offen
+FR-054,anforderungskatalog-teil-a.md,§01 Zielkunden und Personas,keine,UI-01,Must,offen
+PRV-001,anforderungskatalog-teil-a.md,§03 Datenklassen,T01,POL-01;ST-POL-03,Must,ja
+PRV-002,anforderungskatalog-teil-a.md,§03 Datenklassen,T01,POL-01;ST-POL-03,Must,ja
+PRV-003,anforderungskatalog-teil-a.md,§03 Datenklassen,T01,POL-01;ST-POL-03,Must,ja
+PRV-004,anforderungskatalog-teil-a.md,§03 Datenklassen,T01,POL-01;ST-POL-03,Must,ja
+PRV-005,anforderungskatalog-teil-a.md,§03 Datenklassen,T01,POL-01;ST-POL-03,Must,ja
+PRV-006,anforderungskatalog-teil-a.md,§03 Datenklassen,T01,POL-01;ST-POL-03,Must,ja
+PRV-007,anforderungskatalog-teil-a.md,§03 Datenklassen,T01,POL-01;ST-POL-03,Must,ja
+PRV-008,anforderungskatalog-teil-a.md,§03 Datenklassen,T01,POL-01;ST-POL-03,Must,ja
+PRV-009,anforderungskatalog-teil-a.md,§03 Datenklassen; §02 Request Lifecycle 4,T01;T17,POL-01;ST-POL-03;ST-POL-05,Must,ja
+PRV-010,anforderungskatalog-teil-a.md,§03 Datenklassen,T03,POL-01;ROUTE-01;ST-POL-14,Must,nein
+PRV-011,anforderungskatalog-teil-a.md,§03 Datenklassen,T06;T08,POL-01,Must,offen
+PRV-012,anforderungskatalog-teil-a.md,§03 Lokaler KI-Classifier; Kopfteil Leitplanke 1,T16;T19,PRIV-01,Must,offen
+PRV-013,anforderungskatalog-teil-a.md,§03 Lokaler KI-Classifier; §02 Stack-Vorschlag; Kopfteil Leitplanke 4,T15;T19,PRIV-01;ST-CLS-14,Must,teilweise
+PRV-014,anforderungskatalog-teil-a.md,§03 Detector-Port,T16,PRIV-01;ST-CLS-01,Must,ja
+PRV-015,anforderungskatalog-teil-a.md,§03 Detector-Port,T16,PRIV-01;ST-CLS-01,Must,ja
+PRV-016,anforderungskatalog-teil-a.md,§03 Detector-Port,T19,PRIV-01;ST-CLS-14,Must,teilweise
+PRV-017,anforderungskatalog-teil-a.md,§03 Detector-Port; §03 Verarbeitungsstrategie,T17;T19,PRIV-01;ST-CLS-14,Must,teilweise
+PRV-018,anforderungskatalog-teil-a.md,§03 Detector-Port,T15;T19,PRIV-01;ST-CLS-14,Must,teilweise
+PRV-019,anforderungskatalog-teil-a.md,§03 Detector-Port,T19,PRIV-01;ST-CLS-14,Must,teilweise
+PRV-020,anforderungskatalog-teil-a.md,§03 Detector-Port,T16;T18,PRIV-01;ST-CLS-02,Must,ja
+PRV-021,anforderungskatalog-teil-a.md,§03 Detector-Port,T18;T20,PRIV-01;ST-CLS-07,Must,teilweise
+PRV-022,anforderungskatalog-teil-a.md,§03 Detector-Port,T15;T18;T19;T20,PRIV-01;ST-CLS-07,Must,teilweise
+PRV-023,anforderungskatalog-teil-a.md,§03 Detector-Port; Kopfteil Leitplanke 2,T03;T16,PRIV-01;ST-CLS-08,Must,ja
+PRV-024,anforderungskatalog-teil-a.md,§03 Detector-Port; §02 Stack-Vorschlag,T18;T20,PRIV-01;ST-CLS-16,Must,nein
+PRV-025,anforderungskatalog-teil-a.md,§03 Detector-Port,T16;T17,PRIV-01;ST-CLS-04,Must,ja
+PRV-026,anforderungskatalog-teil-a.md,§03 Detector-Port,T02;T16;T17,PRIV-01;ST-CLS-05,Must,ja
+PRV-027,anforderungskatalog-teil-a.md,§03 Detector-Port; §02 Request Lifecycle 4,T16;T17,PRIV-01;ST-CLS-04,Must,ja
+PRV-028,anforderungskatalog-teil-a.md,§03 Detector-Port; §03 Fail closed,T16;T17,PRIV-01;ST-CLS-05,Must,ja
+PRV-029,anforderungskatalog-teil-a.md,§03 Detector-Port,T08;T19,PRIV-01;ST-CLS-14,Must,teilweise
+PRV-030,anforderungskatalog-teil-a.md,§03 Detector-Port,T08;T19,PRIV-01;ST-CLS-14,Must,teilweise
+PRV-031,anforderungskatalog-teil-a.md,§03 Detector-Port; §02 Request Lifecycle 4,T16;T17;T18,PRIV-01;ST-CLS-04;ST-CLS-09,Must,ja
+PRV-032,anforderungskatalog-teil-a.md,§03 Detector-Port,T17,PRIV-01;ST-CLS-06,Must,offen
+PRV-033,anforderungskatalog-teil-a.md,§03 Detector-Port,T01;T16;T17,PRIV-01;POL-01;ST-CLS-04;ST-POL-04,Must,ja
+PRV-034,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie; §02 Stack-Vorschlag,T01;T03;T16,PRIV-01;ST-RULE-15,Must,ja
+PRV-035,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie; §03 Detektion,T01;T20,PRIV-01,Must,offen
+PRV-036,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie; §02 Request Lifecycle 4,T17,PRIV-01;ST-CLS-13,Must,ja
+PRV-037,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie; Kopfteil Leitplanke 1,T17,PRIV-01;ST-CLS-13,Must,ja
+PRV-038,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie; Kopfteil Änderung zu v0.1,T01;T17,POL-01;ST-POL-04,Must,ja
+PRV-039,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie,T01,PRIV-01;POL-01,Must,offen
+PRV-040,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie; §02 Request Lifecycle 5; Kopfteil Änderung zu v0.1; Kopfteil Leitplanke 1,T01,PRIV-01;PRIV-02,Must,offen
+PRV-041,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie; §02 Request Lifecycle 5; §04 Schutzgüter und Risiken,T01;T03;T08,PRIV-02;ST-POL-20,Must,ja
+PRV-042,anforderungskatalog-teil-a.md,§02 Request Lifecycle 5,T01;T03,PRIV-01;PRIV-02,Must,offen
+PRV-043,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie,T04,PRIV-01;PRIV-03,Must,offen
+PRV-044,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie,T13;T17,PRIV-01;ST-CLS-11,Must,teilweise
+PRV-045,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie,T16;T17;T18,PRIV-01;ST-CLS-02,Must,ja
+PRV-046,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie,T18,PRIV-01;ST-CLS-12,Must,teilweise
+PRV-047,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie,T17;T18,PRIV-01;ST-CLS-09,Must,ja
+PRV-048,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie; §03 Fail closed,T03;T16,PRIV-01;ST-CLS-08,Must,ja
+PRV-049,anforderungskatalog-teil-a.md,§03 Verarbeitungsstrategie,T13;T17,PRIV-01;ST-CLS-11,Must,teilweise
+PRV-050,anforderungskatalog-teil-a.md,§03 Modellvergleich vor Pilot,T20,PRIV-01;QA-01;ST-CLS-15,Must,nein
+PRV-051,anforderungskatalog-teil-a.md,§03 Modellvergleich vor Pilot,T20,PRIV-01;QA-01;ST-CLS-15,Must,nein
+PRV-052,anforderungskatalog-teil-a.md,§03 Modellvergleich vor Pilot,T20,PRIV-01;QA-01;ST-CLS-15,Must,nein
+PRV-053,anforderungskatalog-teil-a.md,§03 Modellvergleich vor Pilot,T20,PRIV-01;QA-01;ST-CLS-15,Must,nein
+PRV-054,anforderungskatalog-teil-a.md,§03 Modellvergleich vor Pilot,keine,PRIV-01;QA-01,Must,offen
+PRV-055,anforderungskatalog-teil-a.md,§03 Detektion; §02 Request Lifecycle 2,T02,PRIV-01;ST-RULE-01,Must,ja
+PRV-056,anforderungskatalog-teil-a.md,§03 Detektion,T02,PRIV-01;ST-RULE-02,Must,ja
+PRV-057,anforderungskatalog-teil-a.md,§03 Detektion,T02,PRIV-01;ST-RULE-02,Must,ja
+PRV-058,anforderungskatalog-teil-a.md,§03 Detektion; §03 Fail closed,T02,PRIV-01;PRIV-02;ST-POL-18;ST-RULE-03,Must,ja
+PRV-059,anforderungskatalog-teil-a.md,§03 Detektion,T01,PRIV-01;ST-RULE-04,Must,ja
+PRV-060,anforderungskatalog-teil-a.md,§03 Detektion,T01,PRIV-01;ST-RULE-05,Must,ja
+PRV-061,anforderungskatalog-teil-a.md,§03 Detektion,T02,PRIV-01;ST-RULE-06,Must,ja
+PRV-062,anforderungskatalog-teil-a.md,§03 Detektion,T02,PRIV-01;ST-RULE-11,Must,ja
+PRV-063,anforderungskatalog-teil-a.md,§03 Detektion,T01;T02,PRIV-01;ST-RULE-08,Must,ja
+PRV-064,anforderungskatalog-teil-a.md,§03 Detektion; §02 Stack-Vorschlag; Kopfteil Änderung zu v0.1,T05,PRIV-01,Should,offen
+PRV-065,anforderungskatalog-teil-a.md,§03 Detektion,keine,PRIV-01,Later,nein
+PRV-066,anforderungskatalog-teil-a.md,§03 Detektion,T02;T18,PRIV-01;ST-CLS-10,Must,teilweise
+PRV-067,anforderungskatalog-teil-a.md,§03 Detektion; §03 Fail closed; §03 Policy-Format,T18,PRIV-01;ST-CLS-10,Must,teilweise
+PRV-068,anforderungskatalog-teil-a.md,§03 Detektion,T01,PRIV-01;ST-RULE-09;ST-RULE-10,Must,teilweise
+PRV-069,anforderungskatalog-teil-a.md,§03 Detektion,T01;T03;T16;T19,PRIV-01;ST-RULE-09;ST-RULE-15,Must,ja
+PRV-070,anforderungskatalog-teil-a.md,§03 Detektion,T02,PRIV-01;ST-RULE-12;ST-RULE-13,Must,teilweise
+PRV-071,anforderungskatalog-teil-a.md,§03 Detektion,T02,PRIV-01;ST-RULE-13,Must,ja
+PRV-072,anforderungskatalog-teil-a.md,§03 Detektion; §02 Request Lifecycle 4,T02;T17,PRIV-01;ST-RULE-14,Must,ja
+PRV-073,anforderungskatalog-teil-a.md,§03 Detektion,T20,PRIV-01,Must,offen
+PRV-074,anforderungskatalog-teil-a.md,§03 Policy-Format,T09,POL-01;ST-POL-02,Should,ja
+PRV-075,anforderungskatalog-teil-a.md,§03 Policy-Format,T20,POL-01,Must,offen
+PRV-076,anforderungskatalog-teil-a.md,§03 Policy-Format,T01;T17,POL-01;ST-POL-04,Must,ja
+PRV-077,anforderungskatalog-teil-a.md,§03 Policy-Format,T09,POL-01;ST-POL-06,Must,ja
+PRV-078,anforderungskatalog-teil-a.md,§03 Policy-Format; Kopfteil Leitplanke 4; §04 Schutzgüter und Risiken,T09,POL-01;ST-POL-07,Must,ja
+PRV-079,anforderungskatalog-teil-a.md,§03 Policy-Format; §04 Schutzgüter und Risiken,T06;T09,POL-01;ST-POL-08,Must,teilweise
+PRV-080,anforderungskatalog-teil-a.md,§03 Policy-Format; §04 Rollen und Rechte,T09,POL-01;ST-POL-09,Must,nein
+PRV-081,anforderungskatalog-teil-a.md,§03 Policy-Format; §04 Schutzgüter und Risiken,T09,POL-01;ST-POL-08;ST-POL-10,Must,teilweise
+PRV-082,anforderungskatalog-teil-a.md,§03 Policy-Format,T07,POL-01;ST-POL-12,Must,teilweise
+PRV-083,anforderungskatalog-teil-a.md,§02 Request Lifecycle 4; §03 Policy-Format,T17,PRIV-01;POL-01;ST-CLS-13;ST-POL-05,Must,ja
+PRV-084,anforderungskatalog-teil-a.md,§02 Request Lifecycle 3; §03 Fail closed,T03;T09,POL-01;ST-POL-01;ST-POL-11,Must,ja
+PRV-085,anforderungskatalog-teil-a.md,§02 Request Lifecycle 4; §06 Data Plane,T01;T08,PRIV-02,Must,offen
+PRV-086,anforderungskatalog-teil-a.md,§03 Transformation,T01,PRIV-02;ST-POL-15,Must,ja
+PRV-087,anforderungskatalog-teil-a.md,§03 Transformation,T01,PRIV-02;ST-POL-15,Must,ja
+PRV-088,anforderungskatalog-teil-a.md,§03 Transformation,T02,PRIV-02;ST-POL-17,Must,ja
+PRV-089,anforderungskatalog-teil-a.md,§03 Transformation; §05 Retention,T08,PRIV-02;ST-POL-19,Must,ja
+PRV-090,anforderungskatalog-teil-a.md,§03 Transformation,T01,PRIV-02;ST-POL-16,Must,ja
+PRV-091,anforderungskatalog-teil-a.md,§03 Transformation,T08,PRIV-02;ST-POL-19,Must,ja
+PRV-092,anforderungskatalog-teil-a.md,§03 Transformation; §06 Fehlervertrag,T08,PRIV-02;ST-POL-19,Must,ja
+PRV-093,anforderungskatalog-teil-a.md,§03 Output; §02 Request Lifecycle 7,T04,PRIV-03,Must,offen
+PRV-094,anforderungskatalog-teil-a.md,§03 Output,T04,PRIV-03,Must,offen
+PRV-095,anforderungskatalog-teil-a.md,§03 Output,T04,PRIV-03,Must,offen
+PRV-096,anforderungskatalog-teil-a.md,§03 Output; §02 Request Lifecycle 7,T04,PRIV-03,Must,offen
+PRV-097,anforderungskatalog-teil-a.md,§03 Output,T04,PRIV-03,Must,offen
+PRV-098,anforderungskatalog-teil-a.md,§03 Output,T13,PRIV-03,Must,offen
+PRV-099,anforderungskatalog-teil-a.md,§03 Output,T13,PRIV-03;UI-01,Must,offen
+PRV-100,anforderungskatalog-teil-a.md,§03 Fail closed,T04,PRIV-03,Must,offen
+PRV-101,anforderungskatalog-teil-a.md,§03 Fail closed,T04;T14,PRIV-03,Must,offen
+PRV-102,anforderungskatalog-teil-a.md,§03 Fail closed; §02 Request Lifecycle 2,T07,API-01,Must,offen
+SEC-001,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 1; Kopfteil Änderung zu v0.1; §04 Schutzgüter und Risiken,T13;T17,offen,Must,offen
+SEC-002,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 2,T03;T06;T07,offen,Must,offen
+SEC-003,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 2; §03 Fail closed,T01;T03;T08;T16,PRIV-02;ST-POL-20;ST-POL-21,Must,ja
+SEC-004,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 2,T01;T03;T08,PRIV-02;ST-POL-20,Must,ja
+SEC-005,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 2,T15;T19,offen,Must,offen
+SEC-006,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 2,T10,offen,Must,offen
+SEC-007,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 3; §05 Retention,T08,offen,Must,offen
+SEC-008,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 3,T08;T19,offen,Must,offen
+SEC-009,anforderungskatalog-teil-a.md,Kopfteil Leitplanke 4; §04 Schutzgüter und Risiken,T13,offen,Must,offen
+SEC-010,anforderungskatalog-teil-a.md,§02 Request Lifecycle 1; Kopfteil Leitplanke 4; §04 Schutzgüter und Risiken,T05,offen,Must,offen
+SEC-011,anforderungskatalog-teil-a.md,§02 Architekturentscheidung,T19,offen,Must,offen
+SEC-012,anforderungskatalog-teil-a.md,§02 Architekturentscheidung,keine,offen,Must,offen
+SEC-013,anforderungskatalog-teil-a.md,§02 Architekturentscheidung,T06,offen,Must,offen
+SEC-014,anforderungskatalog-teil-a.md,§02 Architekturentscheidung,keine,offen,Should,offen
+SEC-015,anforderungskatalog-teil-a.md,§02 Stack-Vorschlag,T08,offen,Must,offen
+SEC-016,anforderungskatalog-teil-a.md,§02 Request Lifecycle 6; §02 Stack-Vorschlag,T07,ROUTE-01,Must,offen
+SEC-017,anforderungskatalog-teil-a.md,§02 Request Lifecycle 6; §04 Schutzgüter und Risiken,T07,ROUTE-01,Must,offen
+SEC-018,anforderungskatalog-teil-a.md,§02 Request Lifecycle 6; §04 Schutzgüter und Risiken,T07;T15,ROUTE-01,Must,offen
+SEC-019,anforderungskatalog-teil-a.md,§02 Request Lifecycle 6,T07,ROUTE-01,Must,offen
+SEC-020,anforderungskatalog-teil-a.md,§02 Request Lifecycle 6,T07;T10,ROUTE-01,Must,offen
+SEC-021,anforderungskatalog-teil-a.md,§02 Request Lifecycle 1,T08,offen,Must,offen
+SEC-022,anforderungskatalog-teil-a.md,§02 Request Lifecycle 2; §06 Data Plane,T07,offen,Must,offen
+SEC-023,anforderungskatalog-teil-a.md,§02 Request Lifecycle 7; §06 Fehlervertrag,T10,offen,Must,offen
+SEC-024,anforderungskatalog-teil-a.md,§02 Request Lifecycle 8; §05 Retention,T08,offen,Must,offen
+SEC-025,anforderungskatalog-teil-a.md,§02 Request Lifecycle 8,T08,OPS-01,Must,offen
+SEC-026,anforderungskatalog-teil-a.md,§02 Request Lifecycle 8,keine,offen,Must,offen
+SEC-027,anforderungskatalog-teil-a.md,§02 Trust Boundaries,keine,ARCH-01,Must,offen
+SEC-028,anforderungskatalog-teil-a.md,§02 Trust Boundaries,T08,offen,Must,offen
+SEC-029,anforderungskatalog-teil-a.md,§02 Trust Boundaries,T08,offen,Must,offen
+SEC-030,anforderungskatalog-teil-a.md,§02 Trust Boundaries,keine,offen,Must,offen
+SEC-031,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,keine,ARCH-01,Must,offen
+SEC-032,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T05;T06,offen,Must,offen
+SEC-033,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T05,QA-01,Must,offen
+SEC-034,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T08;T19,QA-01,Must,offen
+SEC-035,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T13;T17,PRIV-01;ST-CLS-11,Must,teilweise
+SEC-036,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T13,offen,Must,offen
+SEC-037,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T07,ROUTE-01,Must,offen
+SEC-038,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T07;T15,ROUTE-01,Must,offen
+SEC-039,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken; §02 Stack-Vorschlag,T08,ROUTE-01,Must,offen
+SEC-040,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,keine,offen,Must,offen
+SEC-041,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T12,offen,Must,offen
+SEC-042,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,keine,SEC-01,Must,offen
+SEC-043,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T06,IAM-01,Must,offen
+SEC-044,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T06,IAM-01,Must,offen
+SEC-045,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,keine,IAM-01;UI-01,Must,offen
+SEC-046,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,keine,IAM-01;UI-01,Must,offen
+SEC-047,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T06,IAM-01,Must,offen
+SEC-048,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T13,offen,Must,offen
+SEC-049,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T12,OPS-01,Must,offen
+SEC-050,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,keine,OPS-01,Must,offen
+SEC-051,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T10;T11;T16,COST-01,Must,offen
+SEC-052,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T11,COST-01,Must,offen
+SEC-053,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T11,COST-01,Must,offen
+SEC-054,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,T10;T11,COST-01,Must,offen
+SEC-055,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,keine,SEC-01,Must,offen
+SEC-056,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,keine,SEC-01,Must,offen
+SEC-057,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,keine,SEC-01,Must,offen
+SEC-058,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken; §02 Stack-Vorschlag,keine,SEC-01,Must,offen
+SEC-059,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken,keine,SEC-01,Must,offen
+SEC-060,anforderungskatalog-teil-a.md,§04 Schutzgüter und Risiken; §02 Stack-Vorschlag,T18;T20,SEC-01;PRIV-01;ST-CLS-16,Must,nein
+SEC-061,anforderungskatalog-teil-a.md,§04 Rollen und Rechte,T05,IAM-01,Must,offen
+SEC-062,anforderungskatalog-teil-a.md,§04 Rollen und Rechte,T06,IAM-01,Must,offen
+SEC-063,anforderungskatalog-teil-a.md,§04 Rollen und Rechte,T09,IAM-01;POL-01;ST-POL-09,Must,nein
+SEC-064,anforderungskatalog-teil-a.md,§04 Rollen und Rechte,T06,IAM-01,Must,offen
+SEC-065,anforderungskatalog-teil-a.md,§04 Rollen und Rechte,T06,IAM-01,Must,offen
+SEC-066,anforderungskatalog-teil-a.md,§04 Rollen und Rechte,T06;T07,IAM-01,Must,offen
+SEC-067,anforderungskatalog-teil-a.md,§04 Rollen und Rechte,T05,IAM-01,Must,offen
+SEC-068,anforderungskatalog-teil-a.md,§04 Rollen und Rechte,keine,IAM-01,Must,offen
+SEC-069,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel,keine,IAM-01,Must,offen
+SEC-070,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel; §06 Control Plane,keine,IAM-01,Must,offen
+SEC-071,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel,keine,IAM-01,Must,offen
+SEC-072,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel,keine,IAM-01,Must,offen
+SEC-073,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel; §05 Retention,T06,IAM-01,Must,offen
+SEC-074,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel,T06,IAM-01,Must,offen
+SEC-075,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel,T08,IAM-01;UI-01,Must,offen
+SEC-076,anforderungskatalog-teil-a.md,§02 Stack-Vorschlag,keine,IAM-01,Must,offen
+SEC-077,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel,keine,ROUTE-01,Must,offen
+SEC-078,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel; §05 Retention,T12,OPS-01,Must,offen
+SEC-079,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel,keine,offen,Must,offen
+SEC-080,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel; §02 Request Lifecycle 1,keine,offen,Must,offen
+SEC-081,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel,keine,offen,Must,offen
+SEC-082,anforderungskatalog-teil-a.md,§04 Auth und Schlüssel; §06 Einleitung,T07;T08,ROUTE-01,Must,offen
+SEC-083,anforderungskatalog-teil-a.md,§04 Audit und Fehler,T08,AUD-01,Must,offen
+SEC-084,anforderungskatalog-teil-a.md,§04 Audit und Fehler,T08,AUD-01,Must,offen
+SEC-085,anforderungskatalog-teil-a.md,§04 Audit und Fehler,keine,AUD-01,Must,offen
+SEC-086,anforderungskatalog-teil-a.md,§04 Audit und Fehler,T03,AUD-01,Must,offen
+SEC-087,anforderungskatalog-teil-a.md,§04 Audit und Fehler,T14,AUD-01,Must,offen
+SEC-088,anforderungskatalog-teil-a.md,§04 Audit und Fehler,T14,AUD-01,Must,offen
+SEC-089,anforderungskatalog-teil-a.md,§04 Audit und Fehler,T14,AUD-01,Must,offen
+SEC-090,anforderungskatalog-teil-a.md,§02 Request Lifecycle 8,T14,AUD-01,Must,offen
+SEC-091,anforderungskatalog-teil-a.md,§04 Incident Response,keine,LEG-01,Must,offen
+SEC-092,anforderungskatalog-teil-a.md,§04 Incident Response,T07,offen,Must,offen
+SEC-093,anforderungskatalog-teil-a.md,§04 Incident Response,keine,LEG-01,Must,offen
+SEC-094,anforderungskatalog-teil-a.md,§04 Incident Response,keine,offen,Must,offen
+SEC-095,anforderungskatalog-teil-a.md,§04 Incident Response,keine,offen,Must,offen
+SEC-096,anforderungskatalog-teil-a.md,§04 Grenzen,keine,offen,Must,offen
+SEC-097,anforderungskatalog-teil-a.md,§04 Grenzen,keine,QA-01,Must,offen
+SEC-098,anforderungskatalog-teil-a.md,§02 Stack-Vorschlag,T08,offen,Must,offen
+DAT-001,anforderungskatalog-teil-a.md,§05 Datenmodell; §02 Stack-Vorschlag,keine,DB-01,Must,offen
+DAT-002,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-003,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-004,anforderungskatalog-teil-a.md,§05 Datenmodell,T05,DB-01,Must,offen
+DAT-005,anforderungskatalog-teil-a.md,§05 Datenmodell,T08,DB-01,Must,offen
+DAT-006,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-007,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-008,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-009,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-010,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-011,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-012,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-013,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-014,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01;ROUTE-01,Must,offen
+DAT-015,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01;ROUTE-01,Must,offen
+DAT-016,anforderungskatalog-teil-a.md,§05 Datenmodell,T09,DB-01;POL-01;ST-POL-07,Must,ja
+DAT-017,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-018,anforderungskatalog-teil-a.md,§05 Datenmodell,T08,DB-01;AUD-01,Must,offen
+DAT-019,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01;COST-01,Must,offen
+DAT-020,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01;AUD-01,Must,offen
+DAT-021,anforderungskatalog-teil-a.md,§05 Datenmodell,keine,DB-01,Must,offen
+DAT-022,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,keine,DB-01,Must,offen
+DAT-023,anforderungskatalog-teil-a.md,§05 Tenant Enforcement; §04 Schutzgüter und Risiken,T05,DB-01,Must,offen
+DAT-024,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,T05,DB-01,Must,offen
+DAT-025,anforderungskatalog-teil-a.md,§05 Tenant Enforcement; §04 Schutzgüter und Risiken; Kopfteil Leitplanke 4,T05,DB-01,Must,offen
+DAT-026,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,keine,DB-01,Must,offen
+DAT-027,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,keine,DB-01,Must,offen
+DAT-028,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,T05,DB-01,Must,offen
+DAT-029,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,T05,DB-01,Must,offen
+DAT-030,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,T05,DB-01,Must,offen
+DAT-031,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,T06,DB-01,Must,offen
+DAT-032,anforderungskatalog-teil-a.md,§05 Tenant Enforcement; §04 Schutzgüter und Risiken,T12,DB-01;AUD-01,Must,offen
+DAT-033,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,keine,DB-01;OPS-01,Must,offen
+DAT-034,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,T05,DB-01,Must,offen
+DAT-035,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,keine,DB-01,Must,offen
+DAT-036,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,T09,DB-01;POL-01;ST-POL-08,Must,teilweise
+DAT-037,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,keine,DB-01,Should,offen
+DAT-038,anforderungskatalog-teil-a.md,§05 Tenant Enforcement,T12,DB-01,Must,offen
+DAT-039,anforderungskatalog-teil-a.md,§05 Retention,T08,offen,Must,offen
+DAT-040,anforderungskatalog-teil-a.md,§05 Retention,keine,AUD-01,Must,offen
+DAT-041,anforderungskatalog-teil-a.md,§05 Retention,keine,OPS-01,Must,offen
+DAT-042,anforderungskatalog-teil-a.md,§05 Retention,keine,OPS-01,Must,offen
+DAT-043,anforderungskatalog-teil-a.md,§05 Retention,T12,OPS-01,Must,offen
+DAT-044,anforderungskatalog-teil-a.md,§05 Retention,T12,OPS-01,Must,offen
+DAT-045,anforderungskatalog-teil-a.md,§05 Retention,T12,OPS-01,Must,offen
+DAT-046,anforderungskatalog-teil-a.md,§05 Retention,T06,OPS-01,Must,offen
+DAT-047,anforderungskatalog-teil-a.md,§05 Retention,T12,OPS-01,Must,offen
+DAT-048,anforderungskatalog-teil-a.md,§05 Retention,T08,offen,Must,offen
+DAT-049,anforderungskatalog-teil-a.md,§02 Stack-Vorschlag,T08,COST-01,Must,offen
+API-001,anforderungskatalog-teil-a.md,§06 Einleitung,keine,API-01,Must,offen
+API-002,anforderungskatalog-teil-a.md,§06 Einleitung,keine,API-01,Must,offen
+API-003,anforderungskatalog-teil-a.md,§06 Einleitung,keine,API-01,Must,offen
+API-004,anforderungskatalog-teil-a.md,§06 Einleitung,keine,API-01,Must,offen
+API-005,anforderungskatalog-teil-a.md,§06 Einleitung; §06 Data Plane; §02 Request Lifecycle 2,T07,API-01,Must,offen
+API-006,anforderungskatalog-teil-a.md,§06 Einleitung,T07,API-01,Must,offen
+API-007,anforderungskatalog-teil-a.md,§06 Einleitung; §02 Request Lifecycle 1,T06,API-01,Must,offen
+API-008,anforderungskatalog-teil-a.md,§06 Einleitung,keine,API-01,Must,offen
+API-009,anforderungskatalog-teil-a.md,§06 Data Plane; §01 Zielkunden und Personas,keine,API-01,Must,offen
+API-010,anforderungskatalog-teil-a.md,§06 Data Plane,keine,API-01,Must,offen
+API-011,anforderungskatalog-teil-a.md,§06 Data Plane,T07,API-01,Must,offen
+API-012,anforderungskatalog-teil-a.md,§06 Data Plane,keine,API-01,Must,offen
+API-013,anforderungskatalog-teil-a.md,§06 Data Plane,T07,API-01,Must,offen
+API-014,anforderungskatalog-teil-a.md,§06 Data Plane; §02 Request Lifecycle 7,T07,API-01,Must,offen
+API-015,anforderungskatalog-teil-a.md,§06 Data Plane,T07;T13,API-01,Must,offen
+API-016,anforderungskatalog-teil-a.md,§06 Data Plane,T07,API-01,Must,offen
+API-017,anforderungskatalog-teil-a.md,§06 Data Plane,T07,API-01,Must,offen
+API-018,anforderungskatalog-teil-a.md,§06 Data Plane,T07,API-01,Must,offen
+API-019,anforderungskatalog-teil-a.md,§06 Data Plane,T11,API-01,Must,offen
+API-020,anforderungskatalog-teil-a.md,§06 Data Plane,T11,API-01,Must,offen
+API-021,anforderungskatalog-teil-a.md,§06 Data Plane; §02 Request Lifecycle 1,T11,API-01,Must,offen
+API-022,anforderungskatalog-teil-a.md,§06 Data Plane,keine,API-01,Must,offen
+API-023,anforderungskatalog-teil-a.md,§02 Request Lifecycle 2,T11;T18,API-01,Must,offen
+API-024,anforderungskatalog-teil-a.md,§06 Data Plane,keine,API-01,Must,offen
+API-025,anforderungskatalog-teil-a.md,§06 Data Plane,keine,API-01,Must,offen
+API-026,anforderungskatalog-teil-a.md,§06 Data Plane,keine,API-01,Must,offen
+API-027,anforderungskatalog-teil-a.md,§06 Data Plane,T09,API-01,Must,offen
+API-028,anforderungskatalog-teil-a.md,§06 Data Plane,T08,API-01,Must,offen
+API-029,anforderungskatalog-teil-a.md,§06 Data Plane,keine,API-01,Must,offen
+API-030,anforderungskatalog-teil-a.md,§06 Data Plane,keine,API-01;UI-01,Must,offen
+API-031,anforderungskatalog-teil-a.md,§06 Data Plane,keine,offen,Should,offen
+API-032,anforderungskatalog-teil-a.md,§06 Data Plane,T07,offen,Must,offen
+API-033,anforderungskatalog-teil-a.md,§06 Data Plane,T08,offen,Must,offen
+API-034,anforderungskatalog-teil-a.md,§06 Data Plane,keine,offen,Must,offen
+API-035,anforderungskatalog-teil-a.md,§06 Data Plane,T11,offen,Must,offen
+API-036,anforderungskatalog-teil-a.md,§06 Data Plane,T06,offen,Must,offen
+API-037,anforderungskatalog-teil-a.md,§06 Data Plane,T05;T06,offen,Must,offen
+API-038,anforderungskatalog-teil-a.md,§06 Data Plane,keine,offen,Must,offen
+API-039,anforderungskatalog-teil-a.md,§06 Control Plane,T05,offen,Must,offen
+API-040,anforderungskatalog-teil-a.md,§06 Control Plane,T06,offen,Must,offen
+API-041,anforderungskatalog-teil-a.md,§06 Control Plane,T09,offen,Must,offen
+API-042,anforderungskatalog-teil-a.md,§06 Control Plane,T09,POL-01;ST-POL-09,Must,nein
+API-043,anforderungskatalog-teil-a.md,§06 Control Plane,T05;T06,offen,Must,offen
+API-044,anforderungskatalog-teil-a.md,§06 Control Plane,keine,offen,Must,offen
+API-045,anforderungskatalog-teil-a.md,§06 Control Plane,T06,offen,Must,offen
+API-046,anforderungskatalog-teil-a.md,§06 Control Plane,keine,offen,Must,offen
+API-047,anforderungskatalog-teil-a.md,§06 Control Plane,T06,offen,Must,offen
+API-048,anforderungskatalog-teil-a.md,§06 Control Plane,keine,offen,Must,offen
+API-049,anforderungskatalog-teil-a.md,§06 Control Plane,T08,offen,Must,offen
+API-050,anforderungskatalog-teil-a.md,§06 Control Plane,keine,offen,Must,offen
+API-051,anforderungskatalog-teil-a.md,§06 Control Plane,T05,offen,Must,offen
+API-052,anforderungskatalog-teil-a.md,§06 Control Plane,T05,offen,Must,offen
+API-053,anforderungskatalog-teil-a.md,§06 Control Plane; §04 Schutzgüter und Risiken,T05,offen,Must,offen
+API-054,anforderungskatalog-teil-a.md,§06 Control Plane,keine,offen,Must,offen
+API-055,anforderungskatalog-teil-a.md,§06 Control Plane,keine,offen,Must,offen
+API-056,anforderungskatalog-teil-a.md,§06 Control Plane; §01 Nicht-Ziele,T07,offen,Must,offen
+API-057,anforderungskatalog-teil-a.md,§06 Fehlervertrag; §01 Zielkunden und Personas,keine,API-01,Must,offen
+API-058,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T07,API-01,Must,offen
+API-059,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T06,API-01,Must,offen
+API-060,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T06,API-01,Must,offen
+API-061,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T01,API-01,Must,offen
+API-062,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T05,API-01,Must,offen
+API-063,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T11,API-01,Must,offen
+API-064,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T11,API-01,Must,offen
+API-065,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T10,API-01,Must,offen
+API-066,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T03;T16,API-01,Must,offen
+API-067,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T10,API-01,Must,offen
+API-068,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T08,API-01,Must,offen
+API-069,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T10,API-01,Must,offen
+API-070,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T10,API-01,Must,offen
+API-071,anforderungskatalog-teil-a.md,§06 Fehlervertrag,T08,API-01,Must,offen
+API-072,anforderungskatalog-teil-a.md,§06 Fehlervertrag,keine,API-01,Must,offen
+UX-001,anforderungskatalog-teil-b.md,§07 Navigation,keine,UI-01,Must,offen
+UX-002,anforderungskatalog-teil-b.md,§07 Navigation,keine,UI-01,Must,offen
+UX-003,anforderungskatalog-teil-b.md,§07 Navigation,T06,UI-01,Must,offen
+UX-004,anforderungskatalog-teil-b.md,§07 Navigation,keine,UI-01,Must,offen
+UX-005,anforderungskatalog-teil-b.md,§07 Navigation,keine,UI-01,Later,nein
+UX-006,anforderungskatalog-teil-b.md,§07 Navigation,keine,UI-01,Must,offen
+UX-007,anforderungskatalog-teil-b.md,§07 User Journey 1,keine,UI-01,Must,offen
+UX-008,anforderungskatalog-teil-b.md,§07 User Journey 1,keine,UI-01,Must,offen
+UX-009,anforderungskatalog-teil-b.md,§07 User Journey 1,keine,UI-01,Must,offen
+UX-010,anforderungskatalog-teil-b.md,§07 User Journey 2,keine,UI-01,Must,offen
+UX-011,anforderungskatalog-teil-b.md,§07 User Journey 2,keine,UI-01,Must,offen
+UX-012,anforderungskatalog-teil-b.md,§07 User Journey 2,keine,UI-01,Should,offen
+UX-013,anforderungskatalog-teil-b.md,§07 User Journey 2,T08,UI-01,Must,offen
+UX-014,anforderungskatalog-teil-b.md,§07 User Journey 2,T08,UI-01,Must,offen
+UX-015,anforderungskatalog-teil-b.md,§07 User Journey 2,keine,UI-01,Must,offen
+UX-016,anforderungskatalog-teil-b.md,§07 User Journey 2,keine,UI-01,Must,offen
+UX-017,anforderungskatalog-teil-b.md,§07 User Journey 3,keine,UI-01,Must,offen
+UX-018,anforderungskatalog-teil-b.md,§07 User Journey 3,keine,UI-01,Must,offen
+UX-019,anforderungskatalog-teil-b.md,§07 User Journey 3,keine,UI-01,Must,offen
+UX-020,anforderungskatalog-teil-b.md,§07 User Journey 3,keine,UI-01,Must,offen
+UX-021,anforderungskatalog-teil-b.md,§07 User Journey 4,T13,UI-01,Must,offen
+UX-022,anforderungskatalog-teil-b.md,§07 User Journey 4,keine,UI-01,Must,offen
+UX-023,anforderungskatalog-teil-b.md,§07 User Journey 4,keine,UI-01,Must,offen
+UX-024,anforderungskatalog-teil-b.md,§07 User Journey 4,keine,UI-01,Must,offen
+UX-025,anforderungskatalog-teil-b.md,§07 User Journey 4,keine,UI-01,Must,offen
+UX-026,anforderungskatalog-teil-b.md,§07 User Journey 4,keine,UI-01,Must,offen
+UX-027,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-028,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-029,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-030,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-031,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Should,offen
+UX-032,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Should,offen
+UX-033,anforderungskatalog-teil-b.md,§07 Admin Screens,T09,UI-01,Must,offen
+UX-034,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-035,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-036,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-037,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-038,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-039,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-040,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-041,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-042,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Should,offen
+UX-043,anforderungskatalog-teil-b.md,§07 Admin Screens,T08,UI-01,Must,offen
+UX-044,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Should,offen
+UX-045,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-046,anforderungskatalog-teil-b.md,§07 Admin Screens,T06,UI-01,Must,offen
+UX-047,anforderungskatalog-teil-b.md,§07 Admin Screens,keine,UI-01,Must,offen
+UX-048,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-049,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-050,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-051,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Should,offen
+UX-052,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-053,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-054,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-055,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-056,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-057,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-058,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-059,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-060,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-061,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+UX-062,anforderungskatalog-teil-b.md,§07 UX Acceptance,keine,UI-01,Must,offen
+OPS-001,anforderungskatalog-teil-b.md,§08 Varianten,keine,offen,Must,offen
+OPS-002,anforderungskatalog-teil-b.md,§08 Varianten,T07,offen,Must,offen
+OPS-003,anforderungskatalog-teil-b.md,§08 Varianten,T15,offen,Must,offen
+OPS-004,anforderungskatalog-teil-b.md,§08 Varianten,T15,offen,Must,offen
+OPS-005,anforderungskatalog-teil-b.md,§08 Varianten,keine,offen,Must,offen
+OPS-006,anforderungskatalog-teil-b.md,§08 Varianten,keine,offen,Must,offen
+OPS-073,anforderungskatalog-teil-b.md,§08 Varianten,keine,offen,Must,offen
+OPS-007,anforderungskatalog-teil-b.md,§08 Environments,keine,offen,Must,offen
+OPS-008,anforderungskatalog-teil-b.md,§08 Environments,keine,offen,Must,offen
+OPS-009,anforderungskatalog-teil-b.md,§08 Environments,keine,offen,Must,offen
+OPS-010,anforderungskatalog-teil-b.md,§08 Environments,keine,offen,Must,offen
+OPS-011,anforderungskatalog-teil-b.md,§08 Environments,keine,offen,Must,offen
+OPS-012,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T19,PRIV-01;ST-CLS-14,Must,teilweise
+OPS-013,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T19,PRIV-01;ST-CLS-14,Must,teilweise
+OPS-014,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T19,PRIV-01;ST-CLS-14,Must,teilweise
+OPS-015,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T19,PRIV-01;ST-CLS-14,Must,teilweise
+OPS-016,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T19,PRIV-01;ST-CLS-14,Must,teilweise
+OPS-017,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T18;T19,PRIV-01;ST-CLS-12,Must,teilweise
+OPS-018,anforderungskatalog-teil-b.md,§08 Local AI Deployment,keine,PRIV-01,Must,offen
+OPS-019,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T18;T20,PRIV-01;ST-CLS-07,Must,teilweise
+OPS-020,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T18;T20,PRIV-01;ST-CLS-07,Must,teilweise
+OPS-021,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T15;T18;T20,PRIV-01;ST-CLS-16,Must,nein
+OPS-022,anforderungskatalog-teil-b.md,§08 Local AI Deployment,keine,PRIV-01,Must,offen
+OPS-023,anforderungskatalog-teil-b.md,§08 Local AI Deployment,keine,PRIV-01,Must,offen
+OPS-024,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T03;T16,PRIV-01;ST-CLS-08,Must,ja
+OPS-025,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T03;T16,PRIV-01;ST-CLS-08,Must,ja
+OPS-026,anforderungskatalog-teil-b.md,§08 Local AI Deployment,keine,PRIV-01,Must,offen
+OPS-027,anforderungskatalog-teil-b.md,§08 Local AI Deployment,keine,PRIV-01,Must,offen
+OPS-028,anforderungskatalog-teil-b.md,§08 Local AI Deployment,T19,PRIV-01,Must,offen
+OPS-029,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Must,offen
+OPS-030,anforderungskatalog-teil-b.md,§08 Baseline,T07;T19,offen,Must,offen
+OPS-031,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Must,offen
+OPS-032,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Must,offen
+OPS-033,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Should,offen
+OPS-034,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Must,offen
+OPS-035,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Must,offen
+OPS-036,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Must,offen
+OPS-037,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Must,offen
+OPS-038,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Must,offen
+OPS-039,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Must,offen
+OPS-040,anforderungskatalog-teil-b.md,§08 Baseline,keine,offen,Must,offen
+OPS-041,anforderungskatalog-teil-b.md,§08 CI/CD,keine,offen,Must,offen
+OPS-042,anforderungskatalog-teil-b.md,§08 CI/CD,T05,offen,Must,offen
+OPS-043,anforderungskatalog-teil-b.md,§08 CI/CD,keine,offen,Must,offen
+OPS-044,anforderungskatalog-teil-b.md,§08 CI/CD,keine,offen,Must,offen
+OPS-045,anforderungskatalog-teil-b.md,§08 CI/CD,keine,offen,Must,offen
+OPS-046,anforderungskatalog-teil-b.md,§08 CI/CD,keine,offen,Must,offen
+OPS-047,anforderungskatalog-teil-b.md,§08 CI/CD,keine,offen,Must,offen
+OPS-048,anforderungskatalog-teil-b.md,§08 CI/CD,keine,offen,Must,offen
+OPS-049,anforderungskatalog-teil-b.md,§08 CI/CD,T12,offen,Must,offen
+OPS-050,anforderungskatalog-teil-b.md,§08 CI/CD,keine,offen,Must,offen
+OPS-051,anforderungskatalog-teil-b.md,§08 Beobachtbarkeit und Betrieb,keine,offen,Must,offen
+OPS-052,anforderungskatalog-teil-b.md,§08 Beobachtbarkeit und Betrieb,T08,offen,Must,offen
+OPS-053,anforderungskatalog-teil-b.md,§08 Beobachtbarkeit und Betrieb,T08,offen,Must,offen
+OPS-054,anforderungskatalog-teil-b.md,§08 Beobachtbarkeit und Betrieb,keine,offen,Must,offen
+OPS-055,anforderungskatalog-teil-b.md,§08 Beobachtbarkeit und Betrieb,T14,offen,Must,offen
+OPS-056,anforderungskatalog-teil-b.md,§08 Beobachtbarkeit und Betrieb,keine,offen,Must,offen
+OPS-057,anforderungskatalog-teil-b.md,§08 Beobachtbarkeit und Betrieb,keine,offen,Must,offen
+OPS-058,anforderungskatalog-teil-b.md,§08 Beobachtbarkeit und Betrieb,keine,offen,Must,offen
+OPS-059,anforderungskatalog-teil-b.md,§08 Initiale technische Ziele,T03;T11,offen,Must,offen
+OPS-060,anforderungskatalog-teil-b.md,§08 Initiale technische Ziele,keine,offen,Must,offen
+OPS-074,anforderungskatalog-teil-b.md,§08 Initiale technische Ziele,keine,offen,Should,offen
+NFR-001,anforderungskatalog-teil-b.md,§08 Initiale technische Ziele,keine,offen,Must,offen
+NFR-002,anforderungskatalog-teil-b.md,§08 Initiale technische Ziele,keine,offen,Must,offen
+NFR-003,anforderungskatalog-teil-b.md,§08 Initiale technische Ziele,keine,offen,Must,offen
+NFR-004,anforderungskatalog-teil-b.md,§08 Initiale technische Ziele,T20,offen,Must,offen
+NFR-005,anforderungskatalog-teil-b.md,§08 Initiale technische Ziele,keine,offen,Must,offen
+NFR-006,anforderungskatalog-teil-b.md,§08 Initiale technische Ziele,keine,offen,Must,offen
+NFR-007,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+NFR-008,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+NFR-009,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+NFR-010,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+NFR-011,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+NFR-012,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+NFR-013,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+NFR-014,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+NFR-015,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+NFR-016,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+CMP-001,anforderungskatalog-teil-b.md,§09 Einleitung,keine,offen,Must,offen
+CMP-002,anforderungskatalog-teil-b.md,§09 Einleitung,keine,offen,Must,offen
+CMP-003,anforderungskatalog-teil-b.md,§09 Rechtsrahmen,keine,offen,Must,offen
+CMP-004,anforderungskatalog-teil-b.md,§09 Rechtsrahmen,keine,offen,Must,offen
+CMP-005,anforderungskatalog-teil-b.md,§09 Rechtsrahmen,keine,offen,Must,offen
+CMP-006,anforderungskatalog-teil-b.md,§09 Rechtsrahmen,keine,offen,Must,offen
+CMP-007,anforderungskatalog-teil-b.md,§09 Rechtsrahmen,keine,offen,Must,offen
+CMP-008,anforderungskatalog-teil-b.md,§09 Rechtsrahmen,keine,offen,Must,offen
+CMP-009,anforderungskatalog-teil-b.md,§09 Rechtsrahmen,keine,offen,Must,offen
+CMP-010,anforderungskatalog-teil-b.md,§09 Rollen und Datenflüsse,keine,offen,Must,offen
+CMP-011,anforderungskatalog-teil-b.md,§09 Rollen und Datenflüsse,keine,offen,Must,offen
+CMP-012,anforderungskatalog-teil-b.md,§09 Rollen und Datenflüsse,keine,offen,Must,offen
+CMP-013,anforderungskatalog-teil-b.md,§09 Rollen und Datenflüsse,keine,offen,Must,offen
+CMP-014,anforderungskatalog-teil-b.md,§09 Rollen und Datenflüsse,keine,offen,Must,offen
+CMP-015,anforderungskatalog-teil-b.md,§09 TOM,keine,offen,Must,offen
+CMP-016,anforderungskatalog-teil-b.md,§09 TOM,keine,offen,Must,offen
+CMP-017,anforderungskatalog-teil-b.md,§09 TOM,T05,offen,Must,offen
+CMP-018,anforderungskatalog-teil-b.md,§09 TOM,T08,offen,Must,offen
+CMP-019,anforderungskatalog-teil-b.md,§09 Vor Providerfreigabe dokumentieren,keine,offen,Must,offen
+CMP-020,anforderungskatalog-teil-b.md,§09 Vor Providerfreigabe dokumentieren,keine,offen,Must,offen
+CMP-021,anforderungskatalog-teil-b.md,§09 Vor Providerfreigabe dokumentieren,T07,offen,Must,offen
+CMP-022,anforderungskatalog-teil-b.md,§09 Kundendokumentation,keine,offen,Must,offen
+CMP-023,anforderungskatalog-teil-b.md,§09 Kundendokumentation,keine,offen,Must,offen
+CMP-024,anforderungskatalog-teil-b.md,§09 Kundendokumentation,keine,offen,Must,offen
+CMP-025,anforderungskatalog-teil-b.md,§09 Kundendokumentation,T01,offen,Must,offen
+CMP-026,anforderungskatalog-teil-b.md,§09 Primärquellen,keine,offen,Must,offen
+CMP-027,anforderungskatalog-teil-b.md,§09 Primärquellen,keine,offen,Should,offen
+QA-001,anforderungskatalog-teil-b.md,§10 Testdaten,keine,offen,Must,offen
+QA-002,anforderungskatalog-teil-b.md,§10 Testdaten,keine,offen,Must,offen
+QA-003,anforderungskatalog-teil-b.md,§10 Testdaten,keine,offen,Must,offen
+QA-004,anforderungskatalog-teil-b.md,§10 Testdaten,keine,offen,Must,offen
+QA-005,anforderungskatalog-teil-b.md,§10 Testdaten,keine,offen,Must,offen
+QA-006,anforderungskatalog-teil-b.md,§10 Testdaten,keine,offen,Must,offen
+QA-007,anforderungskatalog-teil-b.md,§10 Testmatrix; §10 Zusätzliche Local-AI-Abnahmetests,T01;T02;T03;T04;T05;T06;T07;T08;T09;T10;T11;T12;T13;T14;T15;T16;T17;T18;T19;T20,offen,Must,offen
+QA-008,anforderungskatalog-teil-b.md,§10 Testmatrix,keine,offen,Must,offen
+QA-009,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+QA-010,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+QA-011,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+QA-012,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+QA-013,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+QA-014,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+QA-015,anforderungskatalog-teil-b.md,§10 Erkennungsbenchmark,keine,offen,Must,offen
+OPS-061,anforderungskatalog-teil-b.md,§08 Release Gate,keine,OPS-01,Must,offen
+OPS-062,anforderungskatalog-teil-b.md,§08 Release Gate,keine,OPS-01,Must,offen
+OPS-063,anforderungskatalog-teil-b.md,§08 Release Gate,keine,OPS-01,Must,offen
+OPS-064,anforderungskatalog-teil-b.md,§08 Release Gate,T12,OPS-01,Must,offen
+OPS-065,anforderungskatalog-teil-b.md,§08 Release Gate,keine,OPS-01,Must,offen
+OPS-066,anforderungskatalog-teil-b.md,§08 Release Gate,keine,OPS-01,Must,offen
+OPS-067,anforderungskatalog-teil-b.md,§08 Release Gate,T12,OPS-01,Must,offen
+OPS-068,anforderungskatalog-teil-b.md,§08 Release Gate,keine,OPS-01,Must,offen
+OPS-069,anforderungskatalog-teil-b.md,§08 Release Gate,keine,OPS-01,Must,offen
+OPS-070,anforderungskatalog-teil-b.md,§08 Release Gate,keine,OPS-01,Must,offen
+OPS-071,anforderungskatalog-teil-b.md,§08 Release Gate,T15,OPS-01,Must,offen
+OPS-072,anforderungskatalog-teil-b.md,§08 Release Gate,keine,OPS-01,Must,offen
+QA-016,anforderungskatalog-teil-b.md,§10 Release Gates,keine,QA-01,Must,offen
+QA-017,anforderungskatalog-teil-b.md,§10 Release Gates,T01;T02;T03;T04;T05;T06;T07;T08;T09;T10;T11;T12;T13;T14;T16;T17;T18;T19;T20,QA-01,Must,offen
+QA-018,anforderungskatalog-teil-b.md,§10 Release Gates,T15,QA-01,Must,offen
+QA-019,anforderungskatalog-teil-b.md,§10 Release Gates,keine,QA-01,Must,offen
+QA-020,anforderungskatalog-teil-b.md,§10 Release Gates,keine,QA-01,Must,offen
+QA-021,anforderungskatalog-teil-b.md,§10 Release Gates,T20,QA-01,Must,offen
+QA-022,anforderungskatalog-teil-b.md,§10 Release Gates,keine,QA-01,Must,offen
+QA-023,anforderungskatalog-teil-b.md,§10 Release Gates,keine,QA-01,Must,offen
+QA-024,anforderungskatalog-teil-b.md,§10 Release Gates,keine,QA-01,Must,offen
+QA-025,anforderungskatalog-teil-b.md,§10 Release Gates,keine,QA-01,Must,offen
+PRC-035,anforderungskatalog-teil-b.md,§12 Definition of Done,keine,offen,Must,offen
+PRC-036,anforderungskatalog-teil-b.md,§12 Definition of Done,keine,offen,Must,offen
+PRC-037,anforderungskatalog-teil-b.md,§12 Definition of Done,T07;T08,offen,Must,offen
+PRC-038,anforderungskatalog-teil-b.md,§12 Definition of Done,keine,offen,Must,offen
+PRC-039,anforderungskatalog-teil-b.md,§12 Definition of Done,keine,offen,Must,offen
+PRC-040,anforderungskatalog-teil-b.md,§12 Definition of Done,keine,offen,Must,offen
+PRC-041,anforderungskatalog-teil-b.md,§12 Definition of Done,keine,offen,Must,offen
+PRC-042,anforderungskatalog-teil-b.md,§12 Definition of Done,keine,offen,Must,offen
+PRC-001,anforderungskatalog-teil-b.md,§11 Einleitung,keine,offen,Must,offen
+PRC-002,anforderungskatalog-teil-b.md,§11 Einleitung,keine,offen,Must,offen
+PRC-003,anforderungskatalog-teil-b.md,§11 Einleitung,keine,offen,Must,offen
+PRC-004,anforderungskatalog-teil-b.md,§11 Einleitung,keine,offen,Must,offen
+PRC-005,anforderungskatalog-teil-b.md,§11 Phasenplan,keine,offen,Must,offen
+PRC-006,anforderungskatalog-teil-b.md,§11 Phasenplan,T05;T06,offen,Must,offen
+PRC-007,anforderungskatalog-teil-b.md,§11 Phasenplan,keine,offen,Must,offen
+PRC-008,anforderungskatalog-teil-b.md,§11 Phasenplan,T03;T04;T07;T10;T11;T14,offen,Must,offen
+PRC-009,anforderungskatalog-teil-b.md,§11 Phasenplan,keine,offen,Must,offen
+PRC-010,anforderungskatalog-teil-b.md,§11 Phasenplan,keine,offen,Must,offen
+PRC-011,anforderungskatalog-teil-b.md,§11 Phasenplan,keine,offen,Must,offen
+PRC-012,anforderungskatalog-teil-b.md,§11 Priorisierter Backlog,keine,offen,Must,offen
+PRC-013,anforderungskatalog-teil-b.md,§11 Priorisierter Backlog,keine,offen,Must,offen
+PRC-014,anforderungskatalog-teil-b.md,§11 Priorisierter Backlog,T08;T14,offen,Must,offen
+PRC-015,anforderungskatalog-teil-b.md,§11 Priorisierter Backlog,keine,offen,Must,offen
+PRC-016,anforderungskatalog-teil-b.md,§12 Einleitung,keine,offen,Must,offen
+PRC-017,anforderungskatalog-teil-b.md,§12 Einleitung,keine,offen,Must,offen
+PRC-018,anforderungskatalog-teil-b.md,§12 Einleitung,keine,offen,Must,offen
+PRC-019,anforderungskatalog-teil-b.md,§12 Einleitung,keine,offen,Must,offen
+PRC-020,anforderungskatalog-teil-b.md,§12 Arbeitsweise 1,keine,offen,Must,offen
+PRC-021,anforderungskatalog-teil-b.md,§12 Arbeitsweise 1,keine,offen,Must,offen
+PRC-022,anforderungskatalog-teil-b.md,§12 Arbeitsweise 1,keine,offen,Must,offen
+PRC-023,anforderungskatalog-teil-b.md,§12 Arbeitsweise 2,keine,offen,Must,offen
+PRC-024,anforderungskatalog-teil-b.md,§12 Arbeitsweise 3,keine,offen,Must,offen
+PRC-025,anforderungskatalog-teil-b.md,§12 Arbeitsweise 3,keine,offen,Must,offen
+PRC-026,anforderungskatalog-teil-b.md,§12 Arbeitsweise 3,keine,offen,Must,offen
+PRC-027,anforderungskatalog-teil-b.md,§12 Arbeitsweise 3,keine,offen,Must,offen
+PRC-028,anforderungskatalog-teil-b.md,§12 Arbeitsweise 3,keine,offen,Must,offen
+PRC-029,anforderungskatalog-teil-b.md,§12 Arbeitsweise 4,keine,offen,Must,offen
+PRC-030,anforderungskatalog-teil-b.md,§12 Arbeitsweise 4,keine,offen,Must,offen
+PRC-031,anforderungskatalog-teil-b.md,§12 Arbeitsweise 5,T07;T19,offen,Must,offen
+PRC-032,anforderungskatalog-teil-b.md,§12 Arbeitsweise 5,T08,offen,Must,offen
+PRC-033,anforderungskatalog-teil-b.md,§12 Arbeitsweise 5,keine,offen,Must,offen
+PRC-034,anforderungskatalog-teil-b.md,§12 Arbeitsweise 6,keine,offen,Must,offen
+PRC-043,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-044,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-045,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-046,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-047,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-048,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,DISC-01,offen,offen
+PRC-049,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-050,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-051,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-052,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-053,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-054,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-055,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-056,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-057,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,SEC-01;API-01,offen,offen
+PRC-058,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,API-01,offen,offen
+PRC-059,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,SEC-01,offen,offen
+PRC-060,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,DB-01,offen,offen
+PRC-061,anforderungskatalog-teil-b.md,§12 Erster Sprint,keine,offen,offen,offen
+PRC-062,anforderungskatalog-teil-b.md,§11 Nach MVP,keine,Nach-MVP-R1.1,Later,nein
+PRC-063,anforderungskatalog-teil-b.md,§11 Nach MVP,keine,Nach-MVP-R1.1,Later,nein
+PRC-064,anforderungskatalog-teil-b.md,§11 Nach MVP,keine,Nach-MVP-R1.1,Later,nein
+PRC-065,anforderungskatalog-teil-b.md,§11 Nach MVP; §01 P11,keine,Nach-MVP-R1.2,Later,nein
+PRC-066,anforderungskatalog-teil-b.md,§11 Nach MVP; §01 P11,keine,Nach-MVP-R2,Later,nein
+PRC-067,anforderungskatalog-teil-b.md,§11 Nach MVP,keine,Nach-MVP-R2,Later,nein
+PRC-068,anforderungskatalog-teil-b.md,§11 Nach MVP,keine,Nach-MVP-R2,Later,nein
+PRC-069,anforderungskatalog-teil-b.md,§11 Nach MVP; §01 P11,keine,Nach-MVP-R3,Later,nein
+PRC-070,anforderungskatalog-teil-b.md,§11 Nach MVP,keine,Nach-MVP-R3,Later,nein
+PRC-071,anforderungskatalog-teil-b.md,§11 Nach MVP,keine,Nach-MVP-R3,Later,nein
+PRC-072,anforderungskatalog-teil-b.md,§11 Nach MVP,keine,Nach-MVP-R3,Later,nein
+PRC-073,anforderungskatalog-teil-b.md,§11 Nach MVP,keine,Nach-MVP,Later,nein
+PRC-074,anforderungskatalog-teil-b.md,§01 P11,keine,Nach-MVP,Later,nein
+PRC-075,anforderungskatalog-teil-b.md,§01 P11,T07;T10,Nach-MVP,Later,nein
+PRC-076,anforderungskatalog-teil-b.md,§01 P11,keine,Nach-MVP-R1.2,Later,nein

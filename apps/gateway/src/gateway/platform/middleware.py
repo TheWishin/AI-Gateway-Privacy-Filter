@@ -1,0 +1,179 @@
+"""ASGI middleware: request id, security headers, minimal access log, last-resort error
+envelope (D1-01).
+
+The access log contains method, route template, status, duration and request id only. Never
+paths with values, query strings, headers or bodies.
+"""
+
+from __future__ import annotations
+
+import logging
+import secrets
+import time
+from collections.abc import MutableMapping
+from pathlib import Path
+from typing import Any, Final
+
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from gateway.platform.errors import HTTP_STATUS, ErrorCode, error_body
+
+logger = logging.getLogger("gateway.access")
+error_logger = logging.getLogger("gateway.errors")
+
+REQUEST_ID_HEADER: Final = "X-Request-Id"
+
+#: CSP of ADR-010: only own origin, no inline script or style, no framing.
+CONTENT_SECURITY_POLICY: Final = (
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+    "connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+    "form-action 'self'; object-src 'none'"
+)
+
+SECURITY_HEADERS: Final = (
+    (b"content-security-policy", CONTENT_SECURITY_POLICY.encode()),
+    (b"x-content-type-options", b"nosniff"),
+    (b"referrer-policy", b"no-referrer"),
+    (b"x-frame-options", b"DENY"),
+    (b"cross-origin-opener-policy", b"same-origin"),
+    (b"cross-origin-resource-policy", b"same-origin"),
+    (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), interest-cohort=()"),
+    (b"cache-control", b"no-store"),
+)
+
+
+def new_request_id() -> str:
+    """``req_`` plus 32 random alphanumerics (matches ``RequestId`` of the contract)."""
+    return "req_" + secrets.token_hex(16)
+
+
+def request_id_of(scope: MutableMapping[str, Any]) -> str:
+    state = scope.setdefault("state", {})
+    rid = state.get("request_id")
+    if not isinstance(rid, str):
+        rid = new_request_id()
+        state["request_id"] = rid
+    return rid
+
+
+def response_headers(request_id: str) -> dict[str, str]:
+    """Request id and security headers as a plain mapping, for responses that are sent outside
+    ``GatewayMiddleware`` (Starlette's outermost error middleware)."""
+    headers = {name.decode(): value.decode() for name, value in SECURITY_HEADERS}
+    headers[REQUEST_ID_HEADER] = request_id
+    return headers
+
+
+def _error_origin(exc: BaseException) -> str:
+    """``file.py:line:function`` of the innermost frame. Code location only, never the
+    exception message or local values (they can hold request content)."""
+    tb = exc.__traceback__
+    if tb is None:
+        return "unknown"
+    while tb.tb_next is not None:
+        tb = tb.tb_next
+    code = tb.tb_frame.f_code
+    return f"{Path(code.co_filename).name}:{tb.tb_lineno}:{code.co_name}"
+
+
+def _log_failure(request_id: str, error_type: str, error_origin: str) -> None:
+    error_logger.error(
+        "unexpected_error",
+        extra={"request_id": request_id, "error_type": error_type, "error_origin": error_origin},
+    )
+
+
+def log_unexpected_error(request_id: str, exc: BaseException) -> None:
+    """The only log line for an unexpected exception: type and code location, no message, no
+    traceback (``exc_info`` would print the message)."""
+    _log_failure(request_id, type(exc).__name__, _error_origin(exc))
+
+
+class GatewayMiddleware:
+    """Assigns a server-side request id (client values are ignored), adds security headers to
+    every HTTP response and writes one access log line without content.
+
+    It is also the last resort for exceptions that no handler mapped: it answers 503
+    ``PRIVACY_UNAVAILABLE`` itself (with request id and security headers) and does not re-raise.
+    Otherwise Starlette's outermost ``ServerErrorMiddleware`` would answer without these headers
+    and re-raise, and the server would log the traceback including the exception message.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        rid = request_id_of(scope)
+        started = time.perf_counter()
+        status_holder = {"status": 0}
+
+        async def send_wrapper(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                status_holder["status"] = message["status"]
+                headers = [
+                    (k, v)
+                    for k, v in message.get("headers", [])
+                    if k.lower() not in {b"x-request-id", b"server"}
+                    and k.lower() not in {name for name, _ in SECURITY_HEADERS}
+                ]
+                headers.append((b"x-request-id", rid.encode()))
+                headers.extend(SECURITY_HEADERS)
+                message["headers"] = headers
+            await send(message)
+
+        try:
+            failure = await self._call_app(scope, receive, send_wrapper)
+            if failure is not None:
+                # Fail closed. Deliberately no re-raise: see the class docstring.
+                _log_failure(rid, *failure)
+                if status_holder["status"] == 0:
+                    await _send_unavailable(scope, receive, send_wrapper, rid)
+                # A response that had already started stays incomplete; the server then closes
+                # the connection instead of delivering a partial answer as complete.
+        finally:
+            route = scope.get("route")
+            template = getattr(route, "path", None) or "<unmatched>"
+            logger.info(
+                "request_done",
+                extra={
+                    "request_id": rid,
+                    "method": scope.get("method", ""),
+                    "route": template,
+                    "status": status_holder["status"],
+                    "duration_ms": int((time.perf_counter() - started) * 1000),
+                },
+            )
+
+    async def _call_app(self, scope: Scope, receive: Receive, send: Send) -> tuple[str, str] | None:
+        """Run the app; on an exception return its type and code location only.
+
+        Nothing is logged inside the ``except`` block: a failing log handler prints the
+        exception being handled, message included (``--- Logging error ---``).
+        """
+        try:
+            await self.app(scope, receive, send)
+        except Exception as exc:  # noqa: BLE001 - last resort, see the class docstring
+            return type(exc).__name__, _error_origin(exc)
+        return None
+
+
+async def _send_unavailable(scope: Scope, receive: Receive, send: Send, request_id: str) -> None:
+    code = ErrorCode.PRIVACY_UNAVAILABLE
+    response = JSONResponse(
+        error_body(code, request_id),
+        status_code=HTTP_STATUS[code],
+        headers={"x-should-retry": "false"},
+    )
+    failed_type: str | None = None
+    try:
+        await response(scope, receive, send)
+    except Exception as exc:  # noqa: BLE001 - client gone; nothing left to answer
+        failed_type = type(exc).__name__
+    if failed_type is not None:
+        error_logger.warning(
+            "error_response_failed", extra={"request_id": request_id, "error_type": failed_type}
+        )

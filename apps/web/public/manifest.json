@@ -1,0 +1,16 @@
+{
+  "name": "Gateway AI",
+  "short_name": "Gateway AI",
+  "description": "Konsole des Gateway AI",
+  "lang": "de-CH",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ECECEC",
+  "theme_color": "#ECECEC",
+  "icons": [
+    { "src": "/app-icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/app-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/app-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

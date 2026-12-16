@@ -1,0 +1,31 @@
+{
+  "description": "Zahl als Text: usage verworfen",
+  "expect": {
+    "text": "Guten Tag [PERSON_1]\n\nGerne bestätigen wir Ihren Termin. Die Einladung senden wir an [EMAIL_1].",
+    "finish_reason": "stop",
+    "usage": [
+      0,
+      0
+    ]
+  },
+  "response": {
+    "id": "msg_synthetic_0001",
+    "type": "message",
+    "role": "assistant",
+    "model": "test-model-b",
+    "content": [
+      {
+        "type": "text",
+        "text": "Guten Tag [PERSON_1]\n\nGerne bestätigen wir Ihren Termin. Die Einladung senden wir an [EMAIL_1]."
+      }
+    ],
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "usage": {
+      "input_tokens": 61,
+      "output_tokens": "27",
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
+    }
+  }
+}

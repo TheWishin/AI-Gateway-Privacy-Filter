@@ -1,0 +1,31 @@
+{
+  "description": "Eingabe = Summe der drei Zähler, null zählt 0",
+  "expect": {
+    "text": "Guten Tag [PERSON_1]\n\nGerne bestätigen wir Ihren Termin. Die Einladung senden wir an [EMAIL_1].",
+    "finish_reason": "stop",
+    "usage": [
+      30,
+      5
+    ]
+  },
+  "response": {
+    "id": "msg_synthetic_0001",
+    "type": "message",
+    "role": "assistant",
+    "model": "test-model-b",
+    "content": [
+      {
+        "type": "text",
+        "text": "Guten Tag [PERSON_1]\n\nGerne bestätigen wir Ihren Termin. Die Einladung senden wir an [EMAIL_1]."
+      }
+    ],
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "usage": {
+      "input_tokens": 10,
+      "output_tokens": 5,
+      "cache_creation_input_tokens": 20,
+      "cache_read_input_tokens": null
+    }
+  }
+}

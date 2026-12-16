@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Audit-Protokoll – Gateway AI (Prototyp)</title>
+<!--
+  Static throwaway prototype (concept phase). Screen S-50 audit view.
+  Refs: Master v0.2 §07 Admin Screens (Audit), §04 Audit und Fehler (field allowlist),
+  §06 Control Plane (GET /api/v1/audit/events: time/action/route filter, cursor),
+  §05 Retention (request audit 90 days, start proposal); docs/ux/ux-konzept.md 5.3, RISK-UX-08, RISK-UX-09.
+  Shown fields only: time, decision (action), route, policy_version, request_id, category counts,
+  status code for errors, pseudonymous actor_id. No raw text, no match text, no prompt hashes.
+  All sample data is synthetic. No external resources, no framework, no storage.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #F6F5F0;
+    --surface: #FFFFFF;
+    --text: #101915;
+    --text-muted: #4A554F;
+    --brand: #1F4633;
+    --on-brand: #FFFFFF;
+    --header: #12271D;
+    --on-header: #E8F1EC;
+    --accent-soft: #DCE9DF;
+    --line: #D8DFD9;
+    --field-border: #767F7A;
+    --danger: #B3271E;
+    --focus: #B3271E;
+    --focus-on-header: #B4F5DC;
+    --brand-hover: #173626;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-12: 48px;
+    --radius-control: 10px;
+    --radius-card: 20px;
+    --gutter: 20px;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-code: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0D1411;
+      --surface: #151F1A;
+      --text: #E8F1EC;
+      --text-muted: #A5B5AD;
+      --brand: #7ECBA8;
+      --on-brand: #0D1411;
+      --header: #0A120F;
+      --on-header: #E8F1EC;
+      --accent-soft: #223B2D;
+      --line: #34473B;
+      --field-border: #8D9E94;
+      --danger: #F08A7C;
+      --focus: #B4F5DC;
+      --focus-on-header: #B4F5DC;
+      --brand-hover: #9BDABD;
+    }
+  }
+  @media (min-width: 768px) {
+    :root { --gutter: 32px; }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: 16px; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 1rem;
+    line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+  h1, h2, h3, p, ol, ul, dl, dd, table, fieldset, legend { margin: 0; padding: 0; }
+  ol, ul { list-style: none; }
+  fieldset { border: 0; min-width: 0; }
+
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+  .code {
+    font-family: var(--font-code);
+    font-size: .9375rem;
+    overflow-wrap: anywhere;
+  }
+
+  .nur-vorlesen {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+
+  .sprung {
+    position: absolute; left: var(--gutter); top: -200px; z-index: 2;
+    display: inline-flex; align-items: center; min-height: 48px; padding: 0 var(--space-4);
+    background: var(--surface); color: var(--brand); font-weight: 600;
+    border: 2px solid var(--brand); border-radius: var(--radius-control);
+  }
+  .sprung:focus { top: var(--space-2); outline-color: var(--focus-on-header); }
+
+  /* Shell */
+  .kopf { background: var(--header); color: var(--on-header); }
+  .kopf-innen {
+    max-width: 1208px; margin: 0 auto; padding: var(--space-3) var(--gutter);
+    min-height: 64px; display: flex; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; gap: var(--space-1) var(--space-6);
+  }
+  .marke { font-size: 1.125rem; font-weight: 700; letter-spacing: .01em; }
+  .kopf-konto { font-size: .875rem; }
+
+  .inhalt { max-width: 1208px; margin: 0 auto; padding: var(--space-6) var(--gutter) var(--space-12); }
+  .inhalt > * + * { margin-top: var(--space-6); }
+
+  .prototyp {
+    border: 1px dashed var(--field-border); border-radius: var(--radius-card);
+    padding: var(--space-3) var(--space-4); font-size: .875rem; color: var(--text-muted);
+  }
+  .prototyp strong { color: var(--text); }
+
+  .titel h1 { font-size: 1.5rem; line-height: 1.25; font-weight: 700; }
+  .titel p { margin-top: var(--space-1); color: var(--text-muted); max-width: 70ch; }
+
+  /* Metadata-only notice */
+  .hinweis {
+    background: var(--accent-soft); border-left: 4px solid var(--brand);
+    border-radius: var(--radius-control); padding: var(--space-4) var(--space-6);
+  }
+  .hinweis h2 { font-size: 1rem; font-weight: 700; }
+  .hinweis ul { margin-top: var(--space-2); }
+  .hinweis li { position: relative; padding-left: var(--space-6); max-width: 80ch; }
+  .hinweis li + li { margin-top: var(--space-1); }
+  .hinweis li::before {
+    content: ""; position: absolute; left: var(--space-1); top: .62em;
+    width: 8px; height: 8px; background: var(--text); border-radius: 2px;
+  }
+
+  /* Cards */
+  .karte {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card);
+    padding: var(--space-6);
+  }
+  @media (max-width: 480px) { .karte { padding: var(--space-4); } }
+  .karte h2 { font-size: 1.125rem; font-weight: 700; }
+
+  /* Filter */
+  .filter-felder { display: grid; gap: var(--space-4); margin-top: var(--space-3); }
+  @media (min-width: 640px) { .filter-felder { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1100px) { .filter-felder { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .feld label { display: block; font-weight: 600; }
+  .feld-hinweis { margin-top: var(--space-1); font-size: .875rem; color: var(--text-muted); }
+  select, input[type="text"] {
+    display: block; width: 100%; min-height: 48px; margin-top: var(--space-1);
+    font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--field-border); border-radius: var(--radius-control);
+    padding: 0 var(--space-3);
+  }
+  input[type="text"] { font-family: var(--font-code); font-size: 1rem; }
+
+  .aktionen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-6); }
+  .knopf {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 48px; padding: var(--space-2) var(--space-6);
+    font: inherit; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none;
+    border-radius: var(--radius-control); border: 2px solid var(--brand); cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+  .knopf-haupt { background: var(--brand); color: var(--on-brand); }
+  .knopf-haupt:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+  .knopf-neben { background: var(--surface); color: var(--brand); }
+  .knopf-neben:hover { background: var(--accent-soft); }
+  @media (max-width: 480px) { .aktionen .knopf { flex: 1 1 100%; } }
+
+  /* Result bar and export */
+  .ergebnis { display: grid; gap: var(--space-4); }
+  @media (min-width: 960px) {
+    .ergebnis { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; gap: var(--space-8); }
+  }
+  .anzahl { font-size: 1.125rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .anzahl-filter { margin-top: var(--space-1); font-size: .875rem; color: var(--text-muted); }
+  .export .knopf { margin-top: 0; }
+  .export-text { margin-top: var(--space-2); font-size: .875rem; color: var(--text-muted); max-width: 72ch; }
+  .export-text strong { color: var(--text); }
+  .export-status { margin-top: var(--space-2); font-size: .875rem; font-weight: 600; }
+  .export-status:empty { display: none; }
+
+  /* Table */
+  .tabelle { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .tabelle caption { text-align: left; font-size: 1.125rem; font-weight: 700; padding-bottom: var(--space-3); }
+  .tabelle caption span { display: block; font-size: .875rem; font-weight: 400; color: var(--text-muted); }
+  .tabelle th, .tabelle td { text-align: left; vertical-align: top; padding: var(--space-3) 10px; border-top: 1px solid var(--line); }
+  .tabelle th:first-child, .tabelle td:first-child { padding-left: 0; }
+  .tabelle th:last-child, .tabelle td:last-child { padding-right: 0; }
+  .tabelle thead th { border-top: 0; border-bottom: 2px solid var(--field-border); font-size: .875rem; font-weight: 700; color: var(--text-muted); }
+  .tabelle tbody th { font-weight: 400; white-space: nowrap; }
+  .feld-name { display: none; }
+  .route, .ref, .akteur { white-space: nowrap; }
+  .kategorien-liste li + li { margin-top: 2px; }
+  .keine { color: var(--text-muted); }
+
+  .entscheid {
+    display: inline-block; padding: 1px var(--space-2); border-radius: 6px;
+    font-size: .9375rem; font-weight: 600; line-height: 1.5; white-space: nowrap;
+    border: 1px solid var(--field-border); color: var(--text); background: var(--surface);
+  }
+  .entscheid-pseudonymisiert { background: var(--accent-soft); border-color: var(--accent-soft); }
+  .entscheid-redigiert { background: var(--accent-soft); border-color: var(--brand); }
+  .entscheid-blockiert { border: 2px solid var(--danger); color: var(--danger); font-weight: 700; padding: 0 7px; }
+  .entscheid-fehler { border: 2px dashed var(--text); padding: 0 7px; }
+  .status-code { display: block; margin-top: 2px; font-family: var(--font-code); font-size: .875rem; color: var(--text-muted); }
+
+  .tabelle-fuss { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--line); font-size: .875rem; color: var(--text-muted); }
+
+  /* Cards instead of columns below 960px; explicit ARIA roles keep table semantics */
+  @media (max-width: 959px) {
+    .tabelle thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .tabelle, .tabelle tbody, .tabelle tr, .tabelle th, .tabelle td { display: block; }
+    .tabelle caption { display: block; }
+    .tabelle tbody tr {
+      border: 1px solid var(--line); border-radius: var(--radius-control);
+      padding: var(--space-3) var(--space-4); background: var(--surface);
+    }
+    .tabelle tbody tr + tr { margin-top: var(--space-3); }
+    .tabelle tbody th, .tabelle tbody td { border: 0; padding: var(--space-1) 0; }
+    .tabelle tbody th { font-weight: 700; padding-bottom: var(--space-2); }
+    .tabelle tbody td { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: var(--space-3); }
+    .feld-name { display: block; font-size: .875rem; color: var(--text-muted); padding-top: 2px; }
+    .route, .ref, .akteur { white-space: normal; }
+  }
+  @media (min-width: 600px) and (max-width: 959px) {
+    .tabelle tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-6); }
+    .tabelle tbody th { grid-column: 1 / -1; }
+    .tabelle tbody td { grid-template-columns: 7.5rem minmax(0, 1fr); }
+  }
+  @media (max-width: 480px) {
+    .tabelle tbody td { grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-2); }
+    .tabelle tbody tr { padding: var(--space-3); }
+  }
+
+  /* Empty state */
+  .leer { border: 1px dashed var(--field-border); border-radius: var(--radius-control); padding: var(--space-6); }
+  .leer h2 { font-size: 1.125rem; font-weight: 700; }
+  .leer p { margin-top: var(--space-2); max-width: 70ch; }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+<a class="sprung" href="#inhalt">Zum Inhalt springen</a>
+
+<header class="kopf">
+  <div class="kopf-innen">
+    <span class="marke">Gateway AI</span>
+    <span class="kopf-konto">Muster AG (Demo), angemeldet mit der Rolle Auditor</span>
+  </div>
+</header>
+
+<main class="inhalt" id="inhalt" tabindex="-1">
+
+  <p class="prototyp"><strong>Prototyp.</strong> Alle Einträge sind synthetisch. Die Filter wirken nur auf die Beispielzeilen dieser Seite; es besteht keine Verbindung zu einem Gateway.</p>
+
+  <div class="titel">
+    <h1>Audit-Protokoll</h1>
+    <p>Jede Anfrage über das Gateway erzeugt einen Eintrag mit Entscheidung, Route und Richtlinienversion. Die lokale Route hat eine eigene Richtlinie mit eigener Versionsnummer. Zeiten in Ortszeit (Europe/Zurich).</p>
+  </div>
+
+  <section class="hinweis" aria-labelledby="hinweis-titel">
+    <h2 id="hinweis-titel">Diese Ansicht enthält nur Metadaten</h2>
+    <ul>
+      <li>Texte aus Anfragen und Antworten, erkannte Werte (Treffertexte) und Prompt-Hashes werden nicht gespeichert. Sie erscheinen deshalb weder hier noch im Export.</li>
+      <li>Personen erscheinen nur als pseudonyme Kennung, zum Beispiel <span class="code">act_3f9c</span>, nie mit Namen.</li>
+      <li>Jeder Aufruf dieser Ansicht und jeder Export wird selbst protokolliert.</li>
+    </ul>
+  </section>
+
+  <form class="karte" id="filter" aria-labelledby="filter-titel" novalidate>
+    <h2 id="filter-titel">Einträge filtern</h2>
+    <div class="filter-felder">
+      <div class="feld">
+        <label for="f-zeitraum">Zeitraum</label>
+        <select id="f-zeitraum" name="zeitraum">
+          <option value="heute">Heute (14.12.2026)</option>
+          <option value="7" selected>Letzte 7 Tage</option>
+          <option value="30">Letzte 30 Tage</option>
+          <option value="90">Letzte 90 Tage (alle)</option>
+        </select>
+      </div>
+      <div class="feld">
+        <label for="f-entscheidung">Entscheidung</label>
+        <select id="f-entscheidung" name="entscheidung">
+          <option value="alle" selected>Alle Entscheidungen</option>
+          <option value="erlaubt">erlaubt</option>
+          <option value="pseudonymisiert">pseudonymisiert</option>
+          <option value="redigiert">redigiert</option>
+          <option value="blockiert">blockiert</option>
+          <option value="fehler">Fehler</option>
+        </select>
+      </div>
+      <div class="feld">
+        <label for="f-route">Route</label>
+        <select id="f-route" name="route">
+          <option value="alle" selected>Alle Routen</option>
+          <option value="approved-general">approved-general</option>
+          <option value="approved-summary">approved-summary</option>
+          <option value="local-general">local-general</option>
+          <option value="demo-simulation">demo-simulation</option>
+        </select>
+      </div>
+      <div class="feld">
+        <label for="f-ref">Request-ID (optional)</label>
+        <input type="text" id="f-ref" name="ref" autocomplete="off" spellcheck="false" aria-describedby="f-ref-hinweis">
+        <p class="feld-hinweis" id="f-ref-hinweis">Beginnt mit <span class="code">req_</span>. Teil der ID genügt.</p>
+      </div>
+    </div>
+    <div class="aktionen">
+      <button type="submit" class="knopf knopf-haupt" id="anwenden">Filter anwenden</button>
+      <button type="button" class="knopf knopf-neben" id="zuruecksetzen">Filter zurücksetzen</button>
+    </div>
+  </form>
+
+  <div class="ergebnis">
+    <div>
+      <p class="anzahl" id="anzahl" role="status" aria-live="polite">12 von 12 Einträgen</p>
+      <p class="anzahl-filter" id="anzahl-filter">Zeitraum: letzte 90 Tage · Entscheidung: alle · Route: alle</p>
+    </div>
+    <div class="export">
+      <button type="button" class="knopf knopf-neben" id="exportieren">Exportieren (CSV)</button>
+      <p class="export-text"><strong>Nur mit Berechtigung zum Audit-Export (Rolle Auditor).</strong> Der Export enthält die gefilterten Einträge mit denselben Feldern wie die Tabelle, Zeiten in UTC (ISO 8601). Einträge werden nach 90 Tagen gelöscht (Startvorschlag, vertraglich abzustimmen). Felder werden so geschrieben, dass Tabellenprogramme keine Formeln ausführen.</p>
+      <p class="export-status" id="export-status" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+
+  <section class="karte" aria-label="Audit-Einträge">
+    <table class="tabelle" id="tabelle" role="table">
+      <caption>Audit-Einträge, neueste zuerst <span>Nur Metadaten. Kategorien mit Anzahl, ohne Fundstelle und ohne Wert.</span></caption>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader">Zeit</th>
+          <th scope="col" role="columnheader">Entscheidung</th>
+          <th scope="col" role="columnheader">Route</th>
+          <th scope="col" role="columnheader">Richtlinie</th>
+          <th scope="col" role="columnheader">Request-ID</th>
+          <th scope="col" role="columnheader">Kategorien (Anzahl)</th>
+          <th scope="col" role="columnheader">Akteur (pseudonym)</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr role="row" data-zeit="2026-12-14T14:02:07+01:00" data-entscheidung="blockiert" data-route="approved-general">
+          <th scope="row" role="rowheader"><time datetime="2026-12-14T14:02:07+01:00">14.12.2026, 14:02:07</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-blockiert">blockiert</span><span class="status-code">403 POLICY_BLOCKED</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">approved-general</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v12</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demo4c1e8a2f</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><ul class="kategorien-liste"><li>Behördliche Identifikatoren 1</li><li>Besonders schützenswerte Angaben 1</li></ul></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_b21e</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-12-14T13:58:40+01:00" data-entscheidung="pseudonymisiert" data-route="approved-general">
+          <th scope="row" role="rowheader"><time datetime="2026-12-14T13:58:40+01:00">14.12.2026, 13:58:40</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-pseudonymisiert">pseudonymisiert</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">approved-general</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v12</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demo7f3a91c2</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><ul class="kategorien-liste"><li>Personennamen 1</li></ul></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_b21e</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-12-14T13:41:02+01:00" data-entscheidung="erlaubt" data-route="local-general">
+          <th scope="row" role="rowheader"><time datetime="2026-12-14T13:41:02+01:00">14.12.2026, 13:41:02</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-erlaubt">erlaubt</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">local-general</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v3</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demo2b6d0e47</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><span class="keine">keine erkannt</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_3f9c</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-12-14T11:41:19+01:00" data-entscheidung="redigiert" data-route="approved-summary">
+          <th scope="row" role="rowheader"><time datetime="2026-12-14T11:41:19+01:00">14.12.2026, 11:41:19</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-redigiert">redigiert</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">approved-summary</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v12</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demo9a05c3d8</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><ul class="kategorien-liste"><li>Finanzangaben 2</li><li>Personennamen 1</li></ul></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_7d40</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-12-14T10:15:53+01:00" data-entscheidung="fehler" data-route="approved-general">
+          <th scope="row" role="rowheader"><time datetime="2026-12-14T10:15:53+01:00">14.12.2026, 10:15:53</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-fehler">Fehler</span><span class="status-code">503 PRIVACY_UNAVAILABLE</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">approved-general</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v12</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demo51e7b0aa</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><span class="keine">nicht erhoben, Prüfung nicht abgeschlossen</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_3f9c</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-12-14T09:02:30+01:00" data-entscheidung="pseudonymisiert" data-route="demo-simulation">
+          <th scope="row" role="rowheader"><time datetime="2026-12-14T09:02:30+01:00">14.12.2026, 09:02:30</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-pseudonymisiert">pseudonymisiert</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">demo-simulation</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v12</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demo0d4f6b19</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><ul class="kategorien-liste"><li>Personennamen 2</li><li>Kontaktangaben 1</li></ul></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_e05a</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-12-13T16:47:05+01:00" data-entscheidung="blockiert" data-route="approved-summary">
+          <th scope="row" role="rowheader"><time datetime="2026-12-13T16:47:05+01:00">13.12.2026, 16:47:05</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-blockiert">blockiert</span><span class="status-code">403 POLICY_BLOCKED</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">approved-summary</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v11</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demoe8c2715f</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><ul class="kategorien-liste"><li>Zugangsdaten und Schlüssel 1</li></ul></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_7d40</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-12-13T08:30:44+01:00" data-entscheidung="erlaubt" data-route="approved-general">
+          <th scope="row" role="rowheader"><time datetime="2026-12-13T08:30:44+01:00">13.12.2026, 08:30:44</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-erlaubt">erlaubt</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">approved-general</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v11</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demo6a3b9d02</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><span class="keine">keine erkannt</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_e05a</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-12-09T15:12:38+01:00" data-entscheidung="redigiert" data-route="approved-general">
+          <th scope="row" role="rowheader"><time datetime="2026-12-09T15:12:38+01:00">09.12.2026, 15:12:38</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-redigiert">redigiert</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">approved-general</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v11</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_democ47e1f86</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><ul class="kategorien-liste"><li>Finanzangaben 1</li></ul></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_b21e</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-12-09T10:05:12+01:00" data-entscheidung="fehler" data-route="approved-summary">
+          <th scope="row" role="rowheader"><time datetime="2026-12-09T10:05:12+01:00">09.12.2026, 10:05:12</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-fehler">Fehler</span><span class="status-code">504 PROVIDER_TIMEOUT</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">approved-summary</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v11</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demo3d90a5e4</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><ul class="kategorien-liste"><li>Personennamen 1</li></ul></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_3f9c</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-11-28T14:20:00+01:00" data-entscheidung="pseudonymisiert" data-route="local-general">
+          <th scope="row" role="rowheader"><time datetime="2026-11-28T14:20:00+01:00">28.11.2026, 14:20:00</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-pseudonymisiert">pseudonymisiert</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">local-general</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v2</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demo8b1f2c6d</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><ul class="kategorien-liste"><li>Kontaktangaben 2</li></ul></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_7d40</span></td>
+        </tr>
+        <tr role="row" data-zeit="2026-10-03T09:44:27+02:00" data-entscheidung="erlaubt" data-route="demo-simulation">
+          <th scope="row" role="rowheader"><time datetime="2026-10-03T09:44:27+02:00">03.10.2026, 09:44:27</time></th>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Entscheidung</span><span><span class="entscheid entscheid-erlaubt">erlaubt</span></span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Route</span><span class="route">demo-simulation</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Richtlinie</span><span>v9</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Request-ID</span><span class="code ref">req_demo1e5a7b30</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Kategorien</span><span class="keine">keine erkannt</span></td>
+          <td role="cell"><span class="feld-name" aria-hidden="true">Akteur (pseudonym)</span><span class="code akteur">act_e05a</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="leer" id="leer" hidden>
+      <h2>Keine Einträge für diesen Filter</h2>
+      <p>Im gewählten Zeitraum gibt es keine Einträge mit dieser Kombination aus Entscheidung, Route und Request-ID. Einträge, die älter als 90 Tage sind, wurden bereits gelöscht.</p>
+      <p>Nächster Schritt: Wählen Sie einen längeren Zeitraum, «Alle» bei Entscheidung und Route oder leeren Sie das Feld Request-ID.</p>
+      <div class="aktionen">
+        <button type="button" class="knopf knopf-haupt" id="leer-zuruecksetzen">Filter zurücksetzen</button>
+      </div>
+    </div>
+
+    <p class="tabelle-fuss" id="tabelle-fuss">Alle passenden Einträge sind geladen. Im Produkt lädt die Ansicht weitere Einträge seitenweise nach.</p>
+  </section>
+
+</main>
+
+<script>
+  'use strict';
+  (function () {
+    // Synthetic "now" of the prototype; real code would use server time.
+    var NOW = new Date('2026-12-14T23:59:59+01:00').getTime();
+    var DAY = 24 * 60 * 60 * 1000;
+    var RANGE_TEXT = { heute: 'heute', 7: 'letzte 7 Tage', 30: 'letzte 30 Tage', 90: 'letzte 90 Tage' };
+    var form = document.getElementById('filter');
+    var rows = Array.prototype.slice.call(document.querySelectorAll('#tabelle tbody tr'));
+    var table = document.getElementById('tabelle');
+    var empty = document.getElementById('leer');
+    var foot = document.getElementById('tabelle-fuss');
+    var count = document.getElementById('anzahl');
+    var summary = document.getElementById('anzahl-filter');
+    var exportStatus = document.getElementById('export-status');
+
+    function label(select) {
+      return select.options[select.selectedIndex].text;
+    }
+
+    function apply() {
+      var range = form.zeitraum.value;
+      var decision = form.entscheidung.value;
+      var route = form.route.value;
+      var ref = form.ref.value.trim();
+      var shown = 0;
+      rows.forEach(function (row) {
+        var stamp = row.getAttribute('data-zeit');
+        var inRange = range === 'heute'
+          ? stamp.slice(0, 10) === '2026-12-14'
+          : new Date(stamp).getTime() > NOW - Number(range) * DAY;
+        var match = inRange
+          && (decision === 'alle' || row.getAttribute('data-entscheidung') === decision)
+          && (route === 'alle' || row.getAttribute('data-route') === route)
+          && (ref === '' || row.querySelector('.ref').textContent.indexOf(ref) !== -1);
+        row.hidden = !match;
+        if (match) { shown += 1; }
+      });
+      table.hidden = shown === 0;
+      foot.hidden = shown === 0;
+      empty.hidden = shown !== 0;
+      count.textContent = shown === 0 ? 'Keine Einträge für diesen Filter' : shown + ' von ' + rows.length + ' Einträgen';
+      summary.textContent = 'Zeitraum: ' + RANGE_TEXT[range]
+        + ' · Entscheidung: ' + (decision === 'alle' ? 'alle' : label(form.entscheidung))
+        + ' · Route: ' + (route === 'alle' ? 'alle' : route)
+        + (ref ? ' · Request-ID enthält: ' + ref : '');
+      exportStatus.textContent = '';
+      return shown;
+    }
+
+    function reset() {
+      form.reset();
+      apply();
+      form.zeitraum.focus();
+    }
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      apply();
+    });
+    document.getElementById('zuruecksetzen').addEventListener('click', reset);
+    document.getElementById('leer-zuruecksetzen').addEventListener('click', reset);
+    apply();
+    document.getElementById('exportieren').addEventListener('click', function () {
+      var shown = rows.filter(function (row) { return !row.hidden; }).length;
+      exportStatus.textContent = shown === 0
+        ? 'Kein Export: Der aktuelle Filter enthält keine Einträge.'
+        : 'Prototyp: Es wird keine Datei erstellt. Im Produkt erzeugt der Server eine CSV-Datei mit ' + shown + ' Einträgen und protokolliert den Export.';
+    });
+  })();
+</script>
+</body>
+</html>

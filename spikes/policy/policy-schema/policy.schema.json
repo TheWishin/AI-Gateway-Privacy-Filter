@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gateway-ai:schema:policy-definition:1",
+  "title": "PolicyDefinition",
+  "description": "Closed data model of one immutable policy version (content of policies.definition_json). Draft for the concept phase, not production code.",
+  "$comment": "Not expressible in JSON Schema and therefore checked by the reference validator: Z1 rules[].entity is unique within one policy; Z2 no duplicate JSON object keys; Z3 no NaN/Infinity literals; Z4 serialized size at most 65536 bytes. Semantics (default for entities without a rule, platform minimum, relaxation) are defined by the evaluation, not by this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mode",
+    "route",
+    "supported_languages",
+    "unknown_language",
+    "rules",
+    "uncertain",
+    "unknown_content",
+    "output_mode"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Format version of this document. Not the version number of the policy.",
+      "type": "integer",
+      "enum": [1]
+    },
+    "mode": {
+      "description": "Enforcement mode for the request path.",
+      "type": "string",
+      "enum": ["enforce"]
+    },
+    "route": {
+      "description": "Route class or route alias the policy is written for.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "supported_languages": {
+      "description": "Languages for which detection is released under this policy.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["de", "en", "fr"]
+      }
+    },
+    "unknown_language": {
+      "description": "Handling of text whose language is unknown or not listed in supported_languages.",
+      "type": "string",
+      "enum": ["block"]
+    },
+    "rules": {
+      "description": "One rule per entity type. An entity type without a rule is never allowed (deny by default, decided by the evaluation).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "$ref": "#/$defs/rule"
+      }
+    },
+    "uncertain": {
+      "description": "Handling of uncertain or unknown categories.",
+      "type": "string",
+      "enum": ["block"]
+    },
+    "unknown_content": {
+      "description": "Handling of unclassified content.",
+      "type": "string",
+      "enum": ["block", "block_unless_approved_low_risk_use_case"]
+    },
+    "output_mode": {
+      "description": "Enforcement mode for the check of the model response.",
+      "type": "string",
+      "enum": ["enforce"]
+    }
+  },
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity", "action", "threshold"],
+      "properties": {
+        "entity": {
+          "$ref": "#/$defs/entity"
+        },
+        "action": {
+          "$ref": "#/$defs/action"
+        },
+        "threshold": {
+          "description": "Start value, to be fixed by benchmark. Meaning is defined by the evaluation.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "entity": {
+      "description": "Closed list of entity types. Extending it requires a new schema_version.",
+      "type": "string",
+      "enum": [
+        "SECRET",
+        "HIGH_RISK",
+        "CH_AHV",
+        "IBAN",
+        "PAYMENT_CARD",
+        "EMAIL",
+        "PHONE",
+        "ADDRESS",
+        "PERSON",
+        "CONFIDENTIAL"
+      ]
+    },
+    "action": {
+      "description": "Strength order is block > redact > pseudonymize > allow.",
+      "type": "string",
+      "enum": ["block", "redact", "pseudonymize", "allow"]
+    }
+  }
+}

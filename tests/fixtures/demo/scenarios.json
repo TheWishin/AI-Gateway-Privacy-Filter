@@ -1,0 +1,147 @@
+[
+  {
+    "id": "harmloser-text",
+    "title": "Harmloser Text",
+    "input": "Fasse bitte die Vorteile von flexiblen Arbeitszeiten in drei Stichpunkten zusammen.",
+    "expected_decision": "ALLOW",
+    "expected_categories": {},
+    "expected_transformed": "Fasse bitte die Vorteile von flexiblen Arbeitszeiten in drei Stichpunkten zusammen.",
+    "note": "Kein Treffer: Text geht unverändert an den Anbieter."
+  },
+  {
+    "id": "person-und-email",
+    "title": "Person und E-Mail",
+    "input": "Bitte schreibe an Frau Anna Beispiel (anna.beispiel@example.com).",
+    "expected_decision": "PSEUDONYMIZE",
+    "expected_categories": {
+      "PERSON": 1,
+      "CONTACT": 1
+    },
+    "expected_transformed": "Bitte schreibe an Frau [PERSON_1] ([EMAIL_1]).",
+    "note": "Beispiel aus Spezifikation §03. Name nach Anrede (Heuristik), E-Mail per Regel. Die Anrede bleibt stehen."
+  },
+  {
+    "id": "telefon-schweiz",
+    "title": "Telefonnummern Schweiz",
+    "input": "Rufen Sie mich unter +41 79 123 45 67 an, oder ersatzweise unter 079 765 43 21.",
+    "expected_decision": "PSEUDONYMIZE",
+    "expected_categories": {
+      "CONTACT": 2
+    },
+    "expected_transformed": "Rufen Sie mich unter [PHONE_1] an, oder ersatzweise unter [PHONE_2].",
+    "note": "Internationales und nationales Format. Nummerierung nach erstem Auftreten."
+  },
+  {
+    "id": "iban-mit-person",
+    "title": "IBAN mit Person",
+    "input": "Bitte überweisen Sie das Honorar an Herr Hans Muster, IBAN CH93 0076 2011 6238 5295 7.",
+    "expected_decision": "REDACT",
+    "expected_categories": {
+      "PERSON": 1,
+      "FINANCIAL": 1
+    },
+    "expected_transformed": "Bitte überweisen Sie das Honorar an Herr [PERSON_1], IBAN [REDACTED].",
+    "note": "Gültige synthetische CH-IBAN (MOD-97 geprüft). Gemischte Treffer: REDACT ist stärker als PSEUDONYMIZE."
+  },
+  {
+    "id": "ahv-nummer-sperre",
+    "title": "AHV-Nummer sperrt",
+    "input": "Die AHV-Nummer der neuen Mitarbeiterin lautet 756.1234.5678.97.",
+    "expected_decision": "BLOCK",
+    "expected_categories": {
+      "CH_ID": 1
+    },
+    "note": "Gültige synthetische AHV-Nummer (EAN-13 geprüft). CH_ID ist Plattform-Minimum: 403 POLICY_BLOCKED, kein Anbieteraufruf."
+  },
+  {
+    "id": "schluessel-sperre",
+    "title": "API-Schlüssel sperrt",
+    "input_parts": [
+      "Der Zugangsschlüssel lautet ",
+      "sk-",
+      "FAKE1234567890FAKE1234567890FAKE",
+      " und gilt für das Testprojekt."
+    ],
+    "expected_decision": "BLOCK",
+    "expected_categories": {
+      "SECRET": 1
+    },
+    "note": "Der Test setzt die Teile zur Laufzeit zusammen. Schlüsselformat steht nie am Stück in der Datei."
+  },
+  {
+    "id": "vertraulichkeitsmarker",
+    "title": "Vertraulichkeitsmarker sperrt",
+    "input": "STRENG VERTRAULICH: Der Entwurf der Quartalsplanung darf nicht weitergegeben werden.",
+    "expected_decision": "BLOCK",
+    "expected_categories": {
+      "CONFIDENTIAL": 1
+    },
+    "note": "Marker \"STRENG VERTRAULICH\" ist ein Treffer (ein Treffer, nicht zwei). Standardaktion der Klasse CONFIDENTIAL: BLOCK."
+  },
+  {
+    "id": "ip-adresse",
+    "title": "IP-Adresse",
+    "input": "Der Server mit der Adresse 192.0.2.17 antwortet seit heute Morgen nicht mehr.",
+    "expected_decision": "PSEUDONYMIZE",
+    "expected_categories": {
+      "CONTACT": 1
+    },
+    "expected_transformed": "Der Server mit der Adresse [IP_1] antwortet seit heute Morgen nicht mehr.",
+    "note": "Adresse aus dem Dokumentationsbereich 192.0.2.0/24."
+  },
+  {
+    "id": "platzhalter-kollision",
+    "title": "Platzhalter im Eingabetext",
+    "input": "Frau [PERSON_1] hat geschrieben. Bitte antworte an Herr Max Beispiel.",
+    "expected_decision": "PSEUDONYMIZE",
+    "expected_categories": {
+      "PERSON": 1
+    },
+    "expected_transformed": "Frau [PERSON_1] hat geschrieben. Bitte antworte an Herr [PERSON_2].",
+    "note": "Der Platzhalter [PERSON_1] steht schon im Eingabetext. Er ist kein Treffer. Die Nummer wird übersprungen, der neue Name bekommt [PERSON_2]."
+  },
+  {
+    "id": "gleiche-person-zweimal",
+    "title": "Gleiche Person zweimal",
+    "input": "Herr Peter Muster ruft morgen an. Danach schreibt Herr Peter Muster eine Notiz.",
+    "expected_decision": "PSEUDONYMIZE",
+    "expected_categories": {
+      "PERSON": 2
+    },
+    "expected_transformed": "Herr [PERSON_1] ruft morgen an. Danach schreibt Herr [PERSON_1] eine Notiz.",
+    "note": "Gleiche Entität, gleicher Platzhalter. Die Anzahl zählt Treffer (2), nicht verschiedene Personen."
+  },
+  {
+    "id": "iban-pruefziffer-falsch",
+    "title": "IBAN mit falscher Prüfziffer",
+    "input": "Die IBAN CH39 0083 5012 3456 7890 1 steht im Formular, bitte prüfen.",
+    "expected_decision": "REDACT",
+    "expected_categories": {
+      "FINANCIAL": 1
+    },
+    "expected_transformed": "Die IBAN [REDACTED] steht im Formular, bitte prüfen.",
+    "note": "Prüfziffer stimmt nicht (MOD-97 ungleich 1). Aufbau passt zu einer CH-IBAN: heuristischer Treffer, trotzdem REDACT (fail closed)."
+  },
+  {
+    "id": "zero-width-in-email",
+    "title": "Zero-Width-Zeichen in E-Mail",
+    "input": "Schreiben Sie an max.mu\u200bster@example.com wegen der Rechnung.",
+    "expected_decision": "PSEUDONYMIZE",
+    "expected_categories": {
+      "CONTACT": 1
+    },
+    "expected_transformed": "Schreiben Sie an [EMAIL_1] wegen der Rechnung.",
+    "note": "Unsichtbares Zeichen (U+200B) mitten in der Adresse. Nach der Normalisierung wird die E-Mail erkannt. Ersetzt wird der ganze Originalbereich samt unsichtbarem Zeichen."
+  },
+  {
+    "id": "person-und-ahv-gemischt",
+    "title": "Person und AHV gemischt",
+    "input": "Frau Anna Beispiel hat die AHV-Nummer 756.9876.5432.17 angegeben.",
+    "expected_decision": "BLOCK",
+    "expected_categories": {
+      "PERSON": 1,
+      "CH_ID": 1
+    },
+    "note": "Gemischte Treffer: BLOCK ist die stärkste Aktion und sperrt die ganze Anfrage. Kein transformierter Text."
+  }
+]

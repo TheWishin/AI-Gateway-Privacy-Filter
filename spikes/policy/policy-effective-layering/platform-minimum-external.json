@@ -1,0 +1,28 @@
+{
+  "minimum_id": "platform-minimum-external",
+  "minimum_version": "0.1.0-proposal",
+  "status": "Annahme: Vorschlag des Feinkonzepts, nicht freigegeben (GAP-A07, GAP-RA-03, E-03)",
+  "route_kind": "external",
+  "derived_from": "Master v0.2 §03 'Datenklassen und Standardregeln für externe Route' und 'Policy-Format' (Schwellen 0.35)",
+  "supported_languages": ["de", "en", "fr"],
+  "unknown_language": "block",
+  "uncertain": "block",
+  "unknown_content": "block_unless_approved_low_risk_use_case",
+  "mode": "enforce",
+  "output_mode": "enforce",
+  "rules": [
+    {"entity": "SECRET", "data_class": "SECRET", "action": "block", "threshold": 0.35},
+    {"entity": "HIGH_RISK", "data_class": "HIGH_RISK", "action": "block", "threshold": 0.35},
+    {"entity": "CH_AHV", "data_class": "CH_ID", "action": "block", "threshold": 0.35}
+  ],
+  "derivation": [
+    {"data_class": "SECRET", "spec_default": "block", "floor": "block", "reason": "Schutzklasse, Standard BLOCK; Mindestregel gemäss E-03 (a)"},
+    {"data_class": "HIGH_RISK", "spec_default": "block", "floor": "block", "reason": "Schutzklasse; §03: Hochrisikodaten im MVP grundsätzlich ausgeschlossen"},
+    {"data_class": "CH_ID", "spec_default": "block", "floor": "block", "reason": "Schutzklasse; einziger Typ in Schema v1 ist CH_AHV"},
+    {"data_class": "FINANCIAL", "spec_default": "redact", "floor": null, "reason": "Standard ist Vorlage, Mandant darf abweichen (Lockerung mit Vier-Augen); fehlende Mandantenregel ergibt BLOCK"},
+    {"data_class": "CONTACT", "spec_default": "pseudonymize", "floor": null, "reason": "wie FINANCIAL"},
+    {"data_class": "PERSON", "spec_default": "pseudonymize", "floor": null, "reason": "wie FINANCIAL"},
+    {"data_class": "CONFIDENTIAL", "spec_default": "block", "floor": null, "reason": "mandantenspezifische Muster (§03); änderbar gemäss Entitätstypen-Katalog; fehlende Mandantenregel ergibt BLOCK"},
+    {"data_class": "UNKNOWN", "spec_default": "block_unless_approved_low_risk_use_case", "floor": "unknown_content", "reason": "kein Entitätstyp; Untergrenze über das globale Feld unknown_content"}
+  ]
+}

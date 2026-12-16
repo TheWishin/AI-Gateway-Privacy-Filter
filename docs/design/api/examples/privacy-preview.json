@@ -1,0 +1,218 @@
+{
+  "description": "Synthetische Beispielpaare zu POST /api/v1/privacy/preview (docs/design/api/privacy-preview.md). Nur erfundene Daten; E-Mail nur example.test; AHV-Nummer ist eine verbreitet verwendete Beispielnummer mit gültiger EAN-13-Prüfziffer; IBAN mit Clearing 00000 erfunden, Prüfziffer MOD-97 gültig. Kennungen und Policy-Version sind Beispielwerte. Entscheide und Zählungen sind Sollwerte unter den Annahmen des Dokuments, keine Messergebnisse.",
+  "conventions": {
+    "route": "approved-general: externe Route, Policy mit Standardwerten aus Master v0.2 §03 und freigegebenem Low-Risk-Anwendungsfall (Annahme A-PV-01)",
+    "category_counts": "Anzahl Treffer je Datenklasse nach Auflösung von Überlappungen; fehlende Klasse bedeutet 0 (Annahme A-PV-02)",
+    "placeholders": "[PERSON_n] und [EMAIL_n] je Anfrage, [REDACTED] für REDACT (Master v0.2 §03 Transformation)"
+  },
+  "pairs": [
+    {
+      "id": "PV-01",
+      "case": "allow",
+      "actor": "member (Session), Scope privacy:preview",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Cookie": "__Host-gw_session=<session-cookie>", "X-CSRF-Token": "<csrf-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Fasse die Vorteile einer Viertagewoche in drei Sätzen zusammen."}
+      },
+      "response": {
+        "status": 200,
+        "headers": {"X-Request-Id": "req_pv01", "Cache-Control": "no-store", "X-Privacy-Decision": "allow", "X-Policy-Version": "12"},
+        "body": {"decision": "allow", "category_counts": {}, "transformed_text": "Fasse die Vorteile einer Viertagewoche in drei Sätzen zusammen."}
+      }
+    },
+    {
+      "id": "PV-02",
+      "case": "pseudonymize",
+      "actor": "member (Session), Scope privacy:preview",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Cookie": "__Host-gw_session=<session-cookie>", "X-CSRF-Token": "<csrf-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Bitte schreibe an Lara Brunner (lara.brunner@example.test), dass der Termin am Montag stattfindet."}
+      },
+      "response": {
+        "status": 200,
+        "headers": {"X-Request-Id": "req_pv02", "Cache-Control": "no-store", "X-Privacy-Decision": "pseudonymize", "X-Policy-Version": "12"},
+        "body": {"decision": "pseudonymize", "category_counts": {"PERSON": 1, "CONTACT": 1}, "transformed_text": "Bitte schreibe an [PERSON_1] ([EMAIL_1]), dass der Termin am Montag stattfindet."}
+      }
+    },
+    {
+      "id": "PV-03",
+      "case": "redact",
+      "actor": "policy_admin (Session), Scope privacy:preview",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Cookie": "__Host-gw_session=<session-cookie>", "X-CSRF-Token": "<csrf-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Die Rechnung von Marco Keller ist auf das Konto CH52 0000 0000 0123 4567 8 zu überweisen."}
+      },
+      "response": {
+        "status": 200,
+        "headers": {"X-Request-Id": "req_pv03", "Cache-Control": "no-store", "X-Privacy-Decision": "redact", "X-Policy-Version": "12"},
+        "body": {"decision": "redact", "category_counts": {"PERSON": 1, "FINANCIAL": 1}, "transformed_text": "Die Rechnung von [PERSON_1] ist auf das Konto [REDACTED] zu überweisen."}
+      }
+    },
+    {
+      "id": "PV-04",
+      "case": "block",
+      "actor": "Servicekonto (API-Key), Scope privacy:preview ausdrücklich zugewiesen",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Authorization": "Bearer <gateway-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Die AHV-Nummer von Nina Frei lautet 756.1234.5678.97."}
+      },
+      "response": {
+        "status": 200,
+        "headers": {"X-Request-Id": "req_pv04", "Cache-Control": "no-store", "X-Privacy-Decision": "block", "X-Policy-Version": "12"},
+        "body": {"decision": "block", "category_counts": {"PERSON": 1, "CH_ID": 1}}
+      }
+    },
+    {
+      "id": "PV-05",
+      "case": "block ohne Kategorientreffer (nicht unterstützte Sprache, Annahme A-PV-03)",
+      "actor": "member (Session), Scope privacy:preview",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Cookie": "__Host-gw_session=<session-cookie>", "X-CSRF-Token": "<csrf-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Riassumi questo paragrafo in due frasi."}
+      },
+      "response": {
+        "status": 200,
+        "headers": {"X-Request-Id": "req_pv05", "Cache-Control": "no-store", "X-Privacy-Decision": "block", "X-Policy-Version": "12"},
+        "body": {"decision": "block", "category_counts": {}}
+      }
+    },
+    {
+      "id": "PV-E01",
+      "case": "fehlender Scope",
+      "actor": "Servicekonto (API-Key) nur mit chat:invoke",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Authorization": "Bearer <gateway-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Fasse die Vorteile einer Viertagewoche in drei Sätzen zusammen."}
+      },
+      "response": {
+        "status": 403,
+        "headers": {"X-Request-Id": "req_pve01", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "FORBIDDEN", "message": "Für diese Aktion fehlt die Berechtigung. Die Anfrage wurde nicht ausgeführt. Wenden Sie sich an die Administration Ihrer Organisation.", "request_id": "req_pve01", "details": {"reason": "INSUFFICIENT_SCOPE"}}}
+      }
+    },
+    {
+      "id": "PV-E02",
+      "case": "unbekanntes Feld (Versuch, die Vorschau mit Weiterleitung zu verbinden)",
+      "actor": "member (Session), Scope privacy:preview",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Cookie": "__Host-gw_session=<session-cookie>", "X-CSRF-Token": "<csrf-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Fasse die Vorteile einer Viertagewoche in drei Sätzen zusammen.", "forward": true}
+      },
+      "response": {
+        "status": 400,
+        "headers": {"X-Request-Id": "req_pve02", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "INVALID_REQUEST", "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.", "request_id": "req_pve02", "details": {"reason": "UNKNOWN_FIELD", "param": ""}}}
+      }
+    },
+    {
+      "id": "PV-E03",
+      "case": "doppelter JSON-Schlüssel",
+      "actor": "member (Session), Scope privacy:preview",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Cookie": "__Host-gw_session=<session-cookie>", "X-CSRF-Token": "<csrf-token>", "Content-Type": "application/json"},
+        "body_raw": "{\"model\":\"approved-general\",\"text\":\"Hallo Team\",\"text\":\"Hallo Lara Brunner\"}"
+      },
+      "response": {
+        "status": 400,
+        "headers": {"X-Request-Id": "req_pve03", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "INVALID_REQUEST", "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.", "request_id": "req_pve03", "details": {"reason": "DUPLICATE_KEY", "param": "/text"}}}
+      }
+    },
+    {
+      "id": "PV-E04",
+      "case": "nicht authentisiert",
+      "actor": "keiner",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Fasse die Vorteile einer Viertagewoche in drei Sätzen zusammen."}
+      },
+      "response": {
+        "status": 401,
+        "headers": {"X-Request-Id": "req_pve04", "Cache-Control": "no-store", "WWW-Authenticate": "Bearer"},
+        "body": {"error": {"code": "UNAUTHENTICATED", "message": "Die Anmeldung fehlt oder ist nicht mehr gültig. Die Anfrage wurde nicht verarbeitet. Melden Sie sich neu an oder verwenden Sie ein gültiges Gateway-Token.", "request_id": "req_pve04"}}
+      }
+    },
+    {
+      "id": "PV-E05",
+      "case": "Modellalias nicht freigegeben",
+      "actor": "member (Session), Scope privacy:preview",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Cookie": "__Host-gw_session=<session-cookie>", "X-CSRF-Token": "<csrf-token>", "Content-Type": "application/json"},
+        "body": {"model": "unapproved-route", "text": "Fasse die Vorteile einer Viertagewoche in drei Sätzen zusammen."}
+      },
+      "response": {
+        "status": 403,
+        "headers": {"X-Request-Id": "req_pve05", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "FORBIDDEN", "message": "Für diese Aktion fehlt die Berechtigung. Die Anfrage wurde nicht ausgeführt. Wenden Sie sich an die Administration Ihrer Organisation.", "request_id": "req_pve05", "details": {"reason": "MODEL_NOT_APPROVED"}}}
+      }
+    },
+    {
+      "id": "PV-E06",
+      "case": "Body grösser als 65536 Bytes (Text nicht abgebildet)",
+      "actor": "member (Session), Scope privacy:preview",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Cookie": "__Host-gw_session=<session-cookie>", "X-CSRF-Token": "<csrf-token>", "Content-Type": "application/json", "Content-Length": "70000"},
+        "body_omitted": "synthetischer Text mit 70000 Bytes, hier nicht abgebildet"
+      },
+      "response": {
+        "status": 413,
+        "headers": {"X-Request-Id": "req_pve06", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "PAYLOAD_TOO_LARGE", "message": "Die Anfrage ist zu gross und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Kürzen Sie den Text oder den Verlauf und senden Sie die Anfrage erneut.", "request_id": "req_pve06"}}
+      }
+    },
+    {
+      "id": "PV-E07",
+      "case": "Preview-Limit je Akteur erreicht",
+      "actor": "member (Session), Scope privacy:preview",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Cookie": "__Host-gw_session=<session-cookie>", "X-CSRF-Token": "<csrf-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Fasse die Vorteile einer Viertagewoche in drei Sätzen zusammen."}
+      },
+      "response": {
+        "status": 429,
+        "headers": {"X-Request-Id": "req_pve07", "Cache-Control": "no-store", "Retry-After": "45"},
+        "body": {"error": {"code": "RATE_LIMITED", "message": "Das Limit für Anfragen ist erreicht. Die Anfrage wurde nicht verarbeitet. Warten Sie die im Header Retry-After genannte Zeit ab und senden Sie die Anfrage dann erneut.", "request_id": "req_pve07", "details": {"reason": "RATE_LIMIT"}}}
+      }
+    },
+    {
+      "id": "PV-E08",
+      "case": "lokale Prüfung nicht verfügbar (fail closed)",
+      "actor": "member (Session), Scope privacy:preview",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Cookie": "__Host-gw_session=<session-cookie>", "X-CSRF-Token": "<csrf-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Bitte schreibe an Lara Brunner (lara.brunner@example.test), dass der Termin am Montag stattfindet."}
+      },
+      "response": {
+        "status": 503,
+        "headers": {"X-Request-Id": "req_pve08", "Cache-Control": "no-store", "X-Policy-Version": "12"},
+        "body": {"error": {"code": "PRIVACY_UNAVAILABLE", "message": "Die Datenschutzprüfung ist vorübergehend nicht verfügbar. Ohne abgeschlossene Prüfung gibt das Gateway keine Inhalte weiter. Versuchen Sie es in einigen Minuten erneut.", "request_id": "req_pve08", "details": {"provider_dispatched": false}}}
+      }
+    }
+  ]
+}
