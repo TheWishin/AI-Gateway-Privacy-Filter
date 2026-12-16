@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider, useSession } from "../../session";
+import { expectGuardedField, expectNoTranslate } from "../../test/browserLeaks";
 import { de } from "../../texts/de";
 import { fmt } from "../../texts/format";
 import PlaygroundPage from "./index";
@@ -421,5 +422,32 @@ describe("Playground states", () => {
     );
     expect(await screen.findByText(t.model.loadFailed)).toBeTruthy();
     expect(screen.getByRole("button", { name: t.model.reload })).toBeTruthy();
+  });
+});
+
+/** LP-11, UX-112, F-37: browser translation and spell check must not see the text. */
+describe("Playground browser features", () => {
+  it("keeps the draft away from translation, spell check, autofill and form submit", async () => {
+    await renderPage();
+    const field = screen.getByLabelText(t.input.label);
+    expectGuardedField(field);
+    expect(field.closest("form")).toBeNull();
+  });
+
+  it("keeps the preview, the original text in the history and the answer untranslated", async () => {
+    await renderPage();
+    const user = await typeText("Anna Muster");
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    expectNoTranslate(await screen.findByTestId("sent-text"));
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const answer = await screen.findByText(/<script>alert\(1\)<\/script>/);
+    const own = screen.getByText("Anna Muster");
+    const list = own.closest("ol");
+    expect(list).not.toBeNull();
+    expectNoTranslate(list as HTMLOListElement);
+    expect(answer.closest("ol")).toBe(list);
+    // The state the browser computes: inherited from the list, whatever the page root says.
+    expect(own.translate).toBe(false);
+    expect(answer.translate).toBe(false);
   });
 });

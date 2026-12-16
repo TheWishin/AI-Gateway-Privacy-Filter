@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { expectGuardedField, expectNoTranslate } from "../../test/browserLeaks";
 import { de } from "../../texts/de";
 import { apiError, json, mockApi, renderRoute } from "../shared/testing";
 import type { Call } from "../shared/testing";
@@ -201,6 +202,17 @@ describe("Policy", () => {
     renderRoute("/policy");
     await user.click(await screen.findByRole("button", { name: "Begriff Nordlicht entfernen" }));
     expect(screen.getByText(de.policy.terms.empty)).toBeTruthy();
+  });
+
+  it("keeps custom terms away from translation, spell check and autofill (LP-11)", async () => {
+    mockApi(server());
+    renderRoute("/policy");
+    expectGuardedField(await screen.findByLabelText(de.policy.terms.fieldLabel));
+    const list = screen.getByRole("list", { name: de.policy.terms.listLabel });
+    expectNoTranslate(list);
+    // Inherited by the term and by the remove button, whose label names the term.
+    expect(within(list).getByText("Nordlicht").translate).toBe(false);
+    expect(within(list).getByRole("button", { name: "Begriff Nordlicht entfernen" }).translate).toBe(false);
   });
 
   it("maps a server error pointer to the field without echoing values", async () => {

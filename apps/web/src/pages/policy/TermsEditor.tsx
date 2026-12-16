@@ -51,10 +51,16 @@ export function TermsEditor({
             </p>
           </div>
           <div className="group__control">
+            {/* Terms can be client or project names: no translation, spell check, autofill (LP-11). */}
             <input
               id={inputId}
               type="text"
+              className="notranslate"
+              translate="no"
               autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
               value={value}
               aria-invalid={error !== null}
               aria-describedby={error !== null ? `${inputId}-hint ${errorId}` : `${inputId}-hint`}
@@ -82,7 +88,7 @@ export function TermsEditor({
       {terms.length === 0 ? (
         <p className="muted">{t.empty}</p>
       ) : (
-        <ul className="group terms-list" aria-label={t.listLabel}>
+        <ul className="group terms-list notranslate" translate="no" aria-label={t.listLabel}>
           {terms.map((term, index) => (
             <li key={`${term}-${index}`} className="group__row">
               <span className="mono">{term}</span>

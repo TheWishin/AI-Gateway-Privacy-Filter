@@ -416,12 +416,16 @@ export default function PlaygroundPage() {
                   {t.input.keyboardHint}
                 </p>
               </div>
+              {/* LP-11, F-37: no translation, spell check, autofill or name for the raw text. */}
               <textarea
                 id="pg-text"
-                name="text"
+                className="notranslate"
+                translate="no"
                 value={text}
                 readOnly={busy}
                 autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
                 spellCheck={false}
                 aria-invalid={fieldError !== null}
                 aria-describedby={fieldError !== null ? "pg-text-hint pg-text-error" : "pg-text-hint"}
@@ -486,7 +490,8 @@ export default function PlaygroundPage() {
           </div>
         ) : (
           <>
-            <ol className="pg-messages">
+            {/* The own entries hold the original text: closed to page translation (LP-11). */}
+            <ol className="pg-messages notranslate" translate="no">
               {history.map((entry, index) => (
                 <li key={index} className="pg-message">
                   <p className="pg-message__label">{entry.label}</p>
@@ -595,7 +600,7 @@ function PreviewPanel({ preview, stale }: { preview: PreviewState | null; stale:
         </InfoBar>
       ) : (
         <>
-          <p className="text-output text-output--sent" data-testid="sent-text">
+          <p className="text-output text-output--sent notranslate" translate="no" data-testid="sent-text">
             <PlaceholderText text={transformed} />
           </p>
           {counts !== null && counts.numbered + counts.redacted > 0 ? (
