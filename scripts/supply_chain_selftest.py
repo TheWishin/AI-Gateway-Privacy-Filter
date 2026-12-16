@@ -14,9 +14,10 @@ queries the live advisory databases.
 and the repository configuration must report a shell call and eval() on paths with
 shipped code, scripts and tests (so a per-file ignore or an exclusion that hides the
 security rules there fails), and a blanket noqa (PGH004); the suppression check must
-refuse a suppression without a reason (in a module, a stub and a notebook cell) and a
-file-level one; the web rules (check.mjs) must report each of their rules in a planted
-component. Clean controls must pass.
+refuse a suppression without a reason (in a module, with a code that ruff redirects to a
+security rule, in a stub and in two notebook cells, one behind IPython syntax that Python's
+tokenizer reads as a string) and a file-level one; the web rules (check.mjs) must report
+each of their rules in a planted component. Clean controls must pass.
 Needs ruff and node (22.18 or newer) and the installed web dependencies.
 
 The fixtures exist only in a temporary directory or on standard input. Exit codes: 0 every
@@ -69,7 +70,8 @@ def calculate(expression: str) -> object:
 """
 PLANTED_PYTHON_RULES = ("S602", "S307")
 CLEAN_PYTHON = "def add(left: int, right: int) -> int:\n    return left + right\n"
-# A notebook whose code cell suppresses S307 without a reason; ruff would honour it.
+# A notebook whose code cells suppress S307 without a reason; ruff would honour both. In the
+# second cell, IPython syntax after "=" opens a string for Python's tokenizer, not for ruff.
 NOTEBOOK = {
     "cells": [
         {"cell_type": "markdown", "metadata": {}, "source": ["# Planted notebook\n"]},
@@ -79,6 +81,17 @@ NOTEBOOK = {
             "metadata": {},
             "outputs": [],
             "source": ["%load_ext autoreload\n", "value = eval(expression)  # noqa: S307\n"],
+        },
+        {
+            "cell_type": "code",
+            "execution_count": None,
+            "metadata": {},
+            "outputs": [],
+            "source": [
+                'start = %time """\n',
+                "value = eval(expression)  # noqa: S307\n",
+                'end = %time """\n',
+            ],
         },
     ],
     "metadata": {},
@@ -317,6 +330,9 @@ def selftest_sast(ruff: str, node: str) -> bool:
         base = Path(workdir)
         reasonless = base / "reasonless.py"
         reasonless.write_text("TOKEN_NAME = 'api'  # noqa: S105\n", encoding="utf-8")
+        # ruff redirects PGH001 to S307 and honours it in a noqa comment.
+        redirected = base / "redirected.py"
+        redirected.write_text("VALUE = eval(expression)  # noqa: PGH001\n", encoding="utf-8")
         file_level = base / "file_level.py"
         file_level.write_text("# ruff: noqa: S602\nVALUE = 1\n", encoding="utf-8")
         # ruff also checks stubs and notebooks and honours their noqa comments.
@@ -329,11 +345,12 @@ def selftest_sast(ruff: str, node: str) -> bool:
             "TOKEN_NAME = 'api'  # noqa: S105 - field name, not a secret\n", encoding="utf-8"
         )
         ok &= expect(
-            "Python: suppression without a reason (module, stub, notebook) and file-level "
-            "suppression",
+            "Python: suppression without a reason (module, redirected code, stub, notebook "
+            "cells) and file-level suppression",
             run_script(
                 "check_sast_suppressions.py",
                 str(reasonless),
+                str(redirected),
                 str(file_level),
                 str(stub),
                 str(notebook),
@@ -341,9 +358,11 @@ def selftest_sast(ruff: str, node: str) -> bool:
             1,
             listed=(
                 "reasonless.py:1",
+                "redirected.py:1",
                 "file_level.py:1",
                 "reasonless_stub.pyi:1",
                 "reasonless_notebook.ipynb[code cell 1]:2",
+                "reasonless_notebook.ipynb[code cell 2]:2",
             ),
         )
         ok &= expect(

@@ -17,16 +17,20 @@ every exception is a reviewed entry in ``.gitleaks.toml``. A shallow checkout is
 for the history scan, and both scans refuse a ``filter`` attribute in a ``.gitattributes``
 file (Git LFS and other filters): git stores what the filter returns, a pointer file or
 ciphertext, never the content. The worktree scan checks the files it scans, the history
-scan every version of a ``.gitattributes`` file in its commits.
+scan every version of a ``.gitattributes`` file in its commits. Whatever the attributes
+say, both scans also refuse a Git LFS pointer file: in the working tree, or as any blob of
+the commits reachable from HEAD.
 
 The rules are the default rules of the pinned gitleaks release, vendored in
 ``.github/supply-chain/gitleaks-default-rules.toml`` without the global path allowlist of
 the embedded default, which skips lockfiles, SVG files, archives, vendored packages and
 more. Only binary image and font formats stay skipped. Before every run the script checks
 that the vendored rules file is exactly the generated one, that its upstream parts are
-embedded in the gitleaks binary it runs, that ``.gitleaks.toml`` extends that file without
-redefining one of its rules, and that every exception is narrow: a few named rules for
-single tracked files, never a global or rule-wide exception.
+embedded in the gitleaks binary it runs, that ``.gitleaks.toml`` uses only the documented
+keys, spelled exactly (gitleaks matches keys regardless of case and reads a key with a dot
+as a nested key), that it extends that file without redefining one of its rules, and that
+every exception is narrow: a few named rules for single tracked files, never a global or
+rule-wide exception.
 
 ``selftest`` proves that the gate blocks: it plants fake secrets, generated at runtime,
 in the working tree and in the history of temporary git repositories (also in a lockfile,
@@ -133,6 +137,40 @@ _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # An exception covers the rules that match one false positive or one revoked secret: a
 # specific rule and the generic rules that match the same text.
 MAX_TARGET_RULES = 3
+# The keys that .gitleaks.toml may use, spelled exactly as gitleaks documents them, per
+# table. gitleaks reads the file with viper and mapstructure: they match a key regardless
+# of case (an exact spelling wins), and viper splits a key at "." into nested tables. A
+# check that reads rule["id"] or data["extend"] would miss ID = "generic-api-key" next to
+# id = "own-rule" (merged into the default rule), Paths = ['''.*'''] in an exception or a
+# top-level "extend.disabledRules" = [...], although gitleaks applies each of them.
+CONFIG_KEYS: Mapping[str, frozenset[str]] = {
+    "the top level": frozenset({"title", "extend", "rules", "allowlists"}),
+    "[extend]": frozenset({"path"}),
+    "rules": frozenset(
+        {"id", "description", "regex", "secretGroup", "entropy", "keywords", "path", "tags"}
+    ),
+    "allowlists": frozenset(
+        {
+            "description",
+            "targetRules",
+            "paths",
+            "condition",
+            "commits",
+            "regexes",
+            "regexTarget",
+            "stopwords",
+        }
+    ),
+}
+EXTEND_ONLY_PATH = (
+    "[extend] must hold only 'path' (the vendored default rules); 'useDefault' would bring "
+    "back the global allowlist of the embedded default, 'disabledRules' would switch rules off"
+)
+# A Git LFS pointer: the first line of a pointer file (spec v1 and the older names that
+# git-lfs still accepts). git-lfs reads a blob as a pointer from its first 1024 bytes,
+# leading white space stripped; the content lies on the LFS server, never in git.
+LFS_POINTER_HEAD = 1024
+LFS_SPEC_NAMES = ("git-lfs", "hawser", "git-media")
 # Rules the self-test must see: one default rule and the repository's own rule.
 SELFTEST_RULES = frozenset({"github-pat", "gateway-ai-api-key"})
 SELFTEST_GIT = (
@@ -252,9 +290,7 @@ def literal_path(pattern: object) -> str | None:
     return match.group(1).replace("\\.", ".") if match else None
 
 
-def _allowlist_problem(allowlist: object, exists: FileExists) -> str | None:
-    if not isinstance(allowlist, Mapping):
-        return "is not a table"
+def _allowlist_problem(allowlist: Mapping[str, Any], exists: FileExists) -> str | None:
     problem = _scope_problem(allowlist)
     if problem is not None:
         return problem
@@ -328,40 +364,87 @@ def default_rule_ids(rules: Path = DEFAULT_RULES) -> frozenset[str]:
     )
 
 
+def _table_key_problems(table: Mapping[str, Any], where: str) -> list[str]:
+    """Keys of one table that gitleaks could read differently from this script."""
+    allowed = CONFIG_KEYS[where]
+    by_case = {name.casefold(): name for name in allowed}
+    problems: list[str] = []
+    for key in table:
+        if key in allowed:
+            continue
+        if "." in key:
+            problems.append(
+                f"key {key!r} in {where} contains '.'; gitleaks would read it as a nested key"
+            )
+        elif key.casefold() in by_case:
+            problems.append(
+                f"key {key!r} in {where} differs only in case from {by_case[key.casefold()]!r}; "
+                "gitleaks would read it as that key"
+            )
+        elif where == "the top level" and key == "allowlist":
+            problems.append("a global [allowlist] table is not allowed")
+        elif where == "rules" and key in ("allowlist", "allowlists"):
+            problems.append(
+                f"rule {table.get('id', '?')} has its own allowlist; exceptions belong in "
+                "[[allowlists]] with targetRules and paths"
+            )
+        elif where == "[extend]":
+            problems.append(EXTEND_ONLY_PATH)
+        else:
+            problems.append(
+                f"unknown key {key!r} in {where}; allowed: {', '.join(sorted(allowed))}"
+            )
+    return problems
+
+
+def _key_problems(data: Mapping[str, Any]) -> list[str]:
+    """Keys and table types that the other checks rely on; checked before anything else.
+
+    Every key must be one of CONFIG_KEYS for its table, spelled exactly; ``rules`` and
+    ``allowlists`` must be arrays of tables (``[[rules]]``, ``[[allowlists]]``).
+    """
+    problems = _table_key_problems(data, "the top level")
+    extend = data.get("extend")
+    if isinstance(extend, Mapping):
+        problems += _table_key_problems(extend, "[extend]")
+    for name in ("rules", "allowlists"):
+        tables = data.get(name, [])
+        if not isinstance(tables, list) or not all(isinstance(t, Mapping) for t in tables):
+            problems.append(f"{name} must be an array of tables ([[{name}]])")
+            continue
+        for table in tables:
+            problems += _table_key_problems(table, name)
+    return problems
+
+
 def _config_problems(
     data: Mapping[str, Any], exists: FileExists, default_ids: Collection[str]
 ) -> list[str]:
     """Settings that would weaken the scan beyond narrow, reviewed exceptions.
 
-    Every exception names at most MAX_TARGET_RULES rules and single files as anchored
-    literal paths that exist in the repository; the vendored default rules are used in
-    full, with no rule switched off. A rule of this file must have an id of its own:
-    gitleaks merges a rule with the id of a default rule into that rule, so a single key
-    (a higher ``entropy``, a ``path`` or a ``regex`` that matches nothing) would switch
-    the default rule off, and a second rule with the same id replaces the first.
+    First the keys (``_key_problems``): only the documented keys, spelled exactly, so that
+    the checks below see what gitleaks applies. Every exception names at most
+    MAX_TARGET_RULES rules and single files as anchored literal paths that exist in the
+    repository; the vendored default rules are used in full, with no rule switched off. A
+    rule of this file must have an id of its own: gitleaks merges a rule with the id of a
+    default rule into that rule, so a single key (a higher ``entropy``, a ``path`` or a
+    ``regex`` that matches nothing) would switch the default rule off, and a second rule
+    with the same id replaces the first.
     """
-    problems: list[str] = []
+    problems = _key_problems(data)
+    if problems:
+        return problems
     extend = data.get("extend")
     if not isinstance(extend, Mapping) or set(extend) != {"path"}:
-        problems.append(
-            "[extend] must hold only 'path' (the vendored default rules); 'useDefault' would "
-            "bring back the global allowlist of the embedded default, 'disabledRules' would "
-            "switch rules off"
-        )
+        problems.append(EXTEND_ONLY_PATH)
     elif not isinstance(extend["path"], str) or Path(extend["path"]).is_absolute():
         problems.append("[extend] path must be relative to the repository root")
-    if "allowlist" in data:
-        problems.append("a global [allowlist] table is not allowed")
-    raw_allowlists = data.get("allowlists", [])
-    allowlists = raw_allowlists if isinstance(raw_allowlists, list) else [raw_allowlists]
-    for index, allowlist in enumerate(allowlists):
+    for index, allowlist in enumerate(data.get("allowlists", [])):
         problem = _allowlist_problem(allowlist, exists)
         if problem:
             problems.append(f"allowlists[{index}] {problem}")
     seen: set[str] = set()
     for rule in data.get("rules", []):
-        if not isinstance(rule, Mapping):
-            continue
         rule_id = str(rule.get("id", "?"))
         if rule_id in default_ids:
             problems.append(
@@ -371,11 +454,6 @@ def _config_problems(
         elif rule_id in seen:
             problems.append(f"rule {rule_id} is defined twice; the second would replace the first")
         seen.add(rule_id)
-        if "allowlist" in rule or "allowlists" in rule:
-            problems.append(
-                f"rule {rule_id} has its own allowlist; exceptions belong in "
-                "[[allowlists]] with targetRules and paths"
-            )
     return problems
 
 
@@ -562,6 +640,7 @@ def scan_history(
     if is_shallow(repository):
         raise SetupError("the checkout is shallow; the history scan needs fetch-depth: 0")
     refuse_filters(history_attributes(repository))
+    refuse_lfs_pointers(history_lfs_pointers(repository))
     findings = run_gitleaks(gitleaks, "history", repository, config, quiet=quiet)
     # An octopus merge shows once per parent: one finding per rule and place.
     octopus = run_gitleaks(gitleaks, "octopus", repository, config, quiet=quiet)
@@ -598,10 +677,77 @@ def refuse_filters(attributes: Mapping[str, bytes]) -> None:
         )
 
 
-def _git_output(repository: Path, *args: str) -> bytes:
+def is_lfs_pointer(head: bytes) -> bool:
+    """Whether a file or blob that begins with ``head`` is a Git LFS pointer.
+
+    git-lfs decodes the first LFS_POINTER_HEAD bytes with white space stripped and needs
+    the first line ``version <spec URL>``. Here any first line that begins with
+    ``version `` and names git-lfs or one of its older names counts, which is more than
+    git-lfs accepts.
+    """
+    text = head[:LFS_POINTER_HEAD].decode("utf-8", errors="replace").lstrip()
+    first = text.split("\n", 1)[0]
+    return first.startswith("version ") and any(name in first for name in LFS_SPEC_NAMES)
+
+
+def refuse_lfs_pointers(names: Sequence[str]) -> None:
+    """Refuse the scan if a file or blob is a Git LFS pointer, whatever the attributes say.
+
+    The content of an LFS file lies on the LFS server, which the scan never sees. A
+    pointer committed with a local attributes file (``.git/info/attributes``,
+    ``core.attributesFile``) leaves no trace in a ``.gitattributes`` file.
+    """
+    if names:
+        raise SetupError(
+            f"Git LFS pointer in {', '.join(names)}: the content lies on the LFS server, which "
+            "the scan cannot see; the gate allows no LFS "
+            "(docs/infrastructure/lieferketten-gate.md, section 3)"
+        )
+
+
+def history_lfs_pointers(repository: Path) -> list[str]:
+    """The blobs of the commits reachable from HEAD that are Git LFS pointers."""
+    paths: dict[str, str] = {}
+    listing = _git_output(repository, "rev-list", "--objects", "HEAD")
+    for line in os.fsdecode(listing).split("\n"):
+        name, _, path = line.partition(" ")
+        # A line without an object name continues a path that holds a line feed.
+        if _COMMIT.fullmatch(name):
+            paths[name] = path
+    kinds = _git_output(
+        repository,
+        "cat-file",
+        "--batch-check=%(objectname) %(objecttype)",
+        stdin="".join(f"{name}\n" for name in paths).encode(),
+    )
+    blobs = [
+        name
+        for name, _, kind in (line.partition(" ") for line in kinds.decode().split("\n"))
+        if kind == "blob"
+    ]
+    batch = _git_output(
+        repository, "cat-file", "--batch", stdin="".join(f"{blob}\n" for blob in blobs).encode()
+    )
+    pointers: list[str] = []
+    position = 0
+    for blob in blobs:
+        end = batch.find(b"\n", position)
+        header = batch[position:end].decode(errors="replace").split()
+        if end < 0 or len(header) != 3 or header[:2] != [blob, "blob"]:
+            raise SetupError(f"unexpected git cat-file output for blob {blob[:12]}")
+        size = int(header[2])
+        start = end + 1
+        if is_lfs_pointer(batch[start : start + min(size, LFS_POINTER_HEAD)]):
+            pointers.append(f"{paths[blob]} (blob {blob[:12]})")
+        # The content is followed by a line feed.
+        position = start + size + 1
+    return pointers
+
+
+def _git_output(repository: Path, *args: str, stdin: bytes | None = None) -> bytes:
     try:
         result = subprocess.run(
-            ["git", "-C", str(repository), *args], capture_output=True, check=False
+            ["git", "-C", str(repository), *args], input=stdin, capture_output=True, check=False
         )
     except OSError as error:
         raise SetupError(f"cannot run git: {error}") from error
@@ -698,6 +844,15 @@ def copy_worktree(repository: Path, destination: Path) -> int:
     return copied
 
 
+def _head(path: Path) -> bytes:
+    """The first bytes of a file, as many as git-lfs reads to find a pointer."""
+    try:
+        with path.open("rb") as handle:
+            return handle.read(LFS_POINTER_HEAD)
+    except OSError as error:
+        raise SetupError(f"cannot read {path.name} for the scan: {error}") from error
+
+
 def scan_worktree(
     gitleaks: str, repository: Path, config: Path, *, quiet: bool = False
 ) -> list[Mapping[str, Any]]:
@@ -711,6 +866,13 @@ def scan_worktree(
                 for path in copy.rglob(ATTRIBUTES)
                 if path.is_file()
             }
+        )
+        refuse_lfs_pointers(
+            [
+                path.relative_to(copy).as_posix()
+                for path in sorted(copy.rglob("*"))
+                if path.is_file() and is_lfs_pointer(_head(path))
+            ]
         )
         if not quiet:
             print(f"Secret scan (worktree): {count} files, tracked or new and not ignored.")

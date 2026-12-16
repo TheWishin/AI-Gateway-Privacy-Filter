@@ -268,10 +268,61 @@ def test_history_scan_refuses_a_filter_attribute_in_any_version(
         scan.scan_history(str(tmp_path / "not-executed"), checkout, scan.CONFIG)
 
 
+def lfs_pointer(spec: str = "https://git-lfs.github.com/spec/v1") -> bytes:
+    """A Git LFS pointer file; the object id is synthetic, not the hash of any content."""
+    return f"version {spec}\noid sha256:{'4' * 64}\nsize 104857600\n".encode()
+
+
+@pytest.mark.parametrize(
+    ("head", "expected"),
+    [
+        (lfs_pointer(), True),
+        (b"\n \t" + lfs_pointer(), True),  # git-lfs strips leading white space
+        (lfs_pointer("https://hawser.github.com/spec/v1"), True),  # older names
+        (lfs_pointer("http://git-media.io/v/2"), True),
+        (b"version 1.2.3\n", False),
+        (b"# Notes\n" + lfs_pointer(), False),  # not the first line
+        (b" " * 1024 + lfs_pointer(), False),  # beyond the bytes git-lfs reads
+        (b"", False),
+    ],
+)
+def test_lfs_pointer_is_recognised(head: bytes, expected: bool) -> None:
+    assert scan.is_lfs_pointer(head) is expected
+
+
+def test_worktree_scan_refuses_an_lfs_pointer_whatever_the_attributes(
+    tmp_path: Path, checkout: Path
+) -> None:
+    # Committed with a local attributes file only: no .gitattributes names a filter.
+    pointer = checkout / "assets" / "design.psd"
+    pointer.parent.mkdir()
+    pointer.write_bytes(lfs_pointer())
+    scan._git(checkout, "add", "assets/design.psd")
+    with pytest.raises(scan.SetupError, match=r"Git LFS pointer in assets/design\.psd:"):
+        scan.scan(str(tmp_path / "not-executed"), "worktree", source=checkout)
+
+
+def test_history_scan_refuses_an_lfs_pointer_in_any_commit(tmp_path: Path, checkout: Path) -> None:
+    scan._git(checkout, "commit", "-q", "-m", "first commit")
+    pointer = checkout / "assets" / "design file.psd"
+    pointer.parent.mkdir()
+    pointer.write_bytes(lfs_pointer())
+    scan._git(checkout, "add", "assets/design file.psd")
+    scan._git(checkout, "commit", "-q", "-m", "add design")
+    scan._git(checkout, "rm", "-q", "assets/design file.psd")
+    scan._git(checkout, "commit", "-q", "-m", "remove design")
+    with pytest.raises(
+        scan.SetupError, match=r"Git LFS pointer in assets/design file\.psd \(blob [0-9a-f]{12}\):"
+    ):
+        scan.scan_history(str(tmp_path / "not-executed"), checkout, scan.CONFIG)
+
+
 def test_attributes_without_a_filter_pass_both_scans(tmp_path: Path, checkout: Path) -> None:
     attributes = "*.txt text eol=lf\nops/** -diff\n# filter=lfs is not used\n"
     (checkout / ".gitattributes").write_text(attributes, encoding="utf-8")
-    scan._git(checkout, "add", ".gitattributes")
+    # A file that only mentions a pointer is no pointer.
+    (checkout / "notes.txt").write_bytes(b"Git LFS is not used. A pointer reads:\n" + lfs_pointer())
+    scan._git(checkout, "add", ".gitattributes", "notes.txt")
     scan._git(checkout, "commit", "-q", "-m", "add attributes")
     gitleaks = stand_in(tmp_path, 0, "[]")
     assert scan.scan_history(gitleaks, checkout, scan.CONFIG, quiet=True) == []
@@ -544,6 +595,10 @@ BASE_RULES = "title = 'base'\n\n[[rules]]\nid = 'base-rule'\nregex = '''base_[a-
 # sensitive change and must show up here; a rule with the id of a default rule is refused,
 # because gitleaks would merge it into the default rule.
 REPOSITORY_RULES = ["gateway-ai-api-key"]
+# The keys of .gitleaks.toml, of [extend] and of each rule above. gitleaks matches keys
+# regardless of case; the script refuses every other spelling and key.
+REPOSITORY_CONFIG_KEYS = {"title", "extend", "rules", "allowlists"}
+REPOSITORY_RULE_KEYS = [{"id", "description", "regex", "secretGroup", "entropy", "keywords"}]
 # The exceptions of .gitleaks.toml (rules, files). A new or wider exception is a sensitive
 # change (engineering handbook 9.3) and must show up in this list.
 REPOSITORY_EXCEPTIONS = [
@@ -591,7 +646,10 @@ def test_repository_config_holds_only_narrow_exceptions() -> None:
 
 def test_repository_rules_are_pinned() -> None:
     data = tomllib.loads(scan.CONFIG.read_text(encoding="utf-8"))
+    assert set(data) == REPOSITORY_CONFIG_KEYS
+    assert set(data["extend"]) == {"path"}
     assert [rule["id"] for rule in data["rules"]] == REPOSITORY_RULES
+    assert [set(rule) for rule in data["rules"]] == REPOSITORY_RULE_KEYS
     defaults = scan.default_rule_ids()
     assert {"generic-api-key", "github-pat"} <= defaults
     assert not defaults & set(REPOSITORY_RULES)
@@ -695,6 +753,45 @@ FULL_SHA = "0123456789abcdef0123456789abcdef01234567"
             "[[rules]]\nid = 'local-rule'\nregex = '''never_[0-9]{99}'''\n\n[[allowlists]]\n",
             "rule local-rule is defined twice",
         ),
+        # gitleaks matches keys regardless of case and an exact spelling wins: ID names the
+        # default rule (merged and switched off as above), Regexes and Paths widen the
+        # exception to every file. Each was reproduced with gitleaks 8.30.1.
+        (
+            "[[allowlists]]\n",
+            "[[rules]]\nid = 'own-rule'\nID = 'base-rule'\nregex = '''never_[0-9]{99}'''\n"
+            "entropy = 9.0\n\n[[allowlists]]\n",
+            "key 'ID' in rules differs only in case from 'id'",
+        ),
+        (
+            "[[allowlists]]\n",
+            "[[rules]]\nId = 'base-rule'\nentropy = 9.0\n\n[[allowlists]]\n",
+            "key 'Id' in rules differs only in case from 'id'",
+        ),
+        (
+            EXCEPTION_PATHS,
+            f"{EXCEPTION_PATHS}\nRegexes = ['''.''']",
+            "key 'Regexes' in allowlists differs only in case from 'regexes'",
+        ),
+        (
+            EXCEPTION_PATHS,
+            f"{EXCEPTION_PATHS}\nPaths = ['''.*''']",
+            "key 'Paths' in allowlists differs only in case from 'paths'",
+        ),
+        ("[[rules]]\n", "[Extend]\nuseDefault = true\n\n[[rules]]\n", "key 'Extend' in the top"),
+        # viper reads a key with a dot as a nested key: this one is [extend] disabledRules.
+        (
+            'title = "test"\n',
+            'title = "test"\n"extend.disabledRules" = ["base-rule"]\n',
+            r"key 'extend\.disabledRules' in the top level contains '\.'",
+        ),
+        (
+            "regex = '''local_[a-z]{20}'''",
+            "regex = '''local_[a-z]{20}'''\nskipReport = true",
+            "unknown key 'skipReport' in rules",
+        ),
+        ('title = "test"\n', 'title = "test"\nminVersion = "v8.0.0"\n', "unknown key 'minVersion'"),
+        ("[[rules]]\n", "[rules]\n", r"rules must be an array of tables \(\[\[rules\]\]\)"),
+        ("[[allowlists]]\n", "[allowlists]\n", "allowlists must be an array of tables"),
     ],
 )
 def test_weakening_configuration_is_refused(

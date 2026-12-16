@@ -3,11 +3,13 @@
 The self-tests use the defaults of the scripts, so a weaker argument in the workflow (a
 higher npm threshold, an SBOM left out of the licence check or moved to the dev scope, a
 narrower ruff selection) would leave them green. This test pins every command of the four
-gate jobs and the keys that decide whether and how a command runs: step conditions, the
-actions and their inputs, and no shell, environment, job condition or job dependency of
-its own. A change to one is a change to this test and a sensitive change (engineering
-handbook 9.3, 10.1 no. 5). The test runs in the python job, which must be a required check
-too (docs/infrastructure/lieferketten-gate.md, section 10).
+gate jobs and the keys that decide whether and how a command runs: step conditions and
+the step ids they name, the actions and their inputs, and no shell, environment, job
+condition or job dependency of its own. A change to one is a change to this test and a
+sensitive change (engineering handbook 9.3, 10.1 no. 5). The test runs in the python job,
+which must be a required check too (docs/infrastructure/lieferketten-gate.md, section 10):
+the same rules apply to it, its test step has no condition, and the pytest configuration
+cannot leave tests out.
 """
 
 from __future__ import annotations
@@ -174,6 +176,16 @@ STEP_CONDITIONS: dict[str, list[str | None]] = {
     "sbom-licenses": [None, None, None, None, None, SBOMS_WRITTEN, SBOMS_WRITTEN, NOT_CANCELLED],
     "sast": [None, None, None, None, NOT_CANCELLED, NOT_CANCELLED, NOT_CANCELLED, NOT_CANCELLED],
 }
+# The id of each gate step, in order (None: no id). A condition such as
+# "steps.tools.outcome == 'success'" reads an empty value when no step has that id: the
+# condition is false, the checks behind it are skipped and the job stays green.
+STEP_IDS: dict[str, list[str | None]] = {
+    "secret-scan": [None, "gitleaks", None, None, None],
+    "dependency-audit": [None, None, None, "tools", None, None, None],
+    "sbom-licenses": [None, None, None, None, "sbom", None, None, None],
+    "sast": [None, None, None, None, None, None, None, None],
+}
+_STEP_REFERENCE = re.compile(r"\bsteps\.([A-Za-z0-9_-]+)\.")
 # The actions of the gate jobs (pinned by commit SHA) and their inputs: the checkout of the
 # commit under test (no ref, repository, path or sparse checkout), uv and Node.js in the
 # pinned versions without cache. Another action, or another source for uv, could replace
@@ -231,6 +243,12 @@ def test_gate_jobs_cannot_pass_by_skipping_or_ignoring_a_failure() -> None:
         for step in gate["steps"]:
             assert set(step) <= STEP_KEYS, (name, step.get("name"), sorted(set(step) - STEP_KEYS))
         assert [step.get("if") for step in gate["steps"]] == STEP_CONDITIONS[name], name
+        assert [step.get("id") for step in gate["steps"]] == STEP_IDS[name], name
+        # Every step that a condition names is exactly one earlier step of the same job.
+        for index, step in enumerate(gate["steps"]):
+            earlier = [other.get("id") for other in gate["steps"][:index]]
+            for referenced in _STEP_REFERENCE.findall(str(step.get("if", ""))):
+                assert earlier.count(referenced) == 1, (name, step.get("name"), referenced)
 
 
 def test_workflow_sets_no_shell_or_environment_for_all_jobs() -> None:
@@ -275,6 +293,34 @@ def test_secret_scan_runs_the_release_of_the_vendored_rules_with_full_history() 
     (install,) = [step for step in gate["steps"] if "\n" in str(step.get("run", "")).strip()]
     assert install["id"] == "gitleaks"
     assert "sha256sum --check --strict" in install["run"]
+
+
+def test_python_job_runs_the_tests_without_condition_or_ignored_failure() -> None:
+    # The python job runs this test and the other pins of the gate (tests/unit/supply_chain);
+    # the rules of the gate jobs apply to it, and none of its steps has a condition.
+    python = job("python")
+    assert set(python) <= JOB_KEYS - {"env"}, sorted(set(python) - JOB_KEYS)
+    assert python["runs-on"] == "ubuntu-24.04"
+    for step in python["steps"]:
+        assert set(step) <= STEP_KEYS - {"if"}, (step.get("name"), sorted(step))
+    (tests,) = [step for step in python["steps"] if step.get("name") == "Tests"]
+    assert tests == {"name": "Tests", "run": "uv run --locked pytest"}
+
+
+def test_pytest_configuration_cannot_deselect_the_gate_tests() -> None:
+    # A run without arguments collects testpaths; addopts (--deselect, -k, --ignore) or a
+    # key such as norecursedirs or python_files could leave tests/unit/supply_chain out.
+    # pytest 9.2 reads pytest.toml, .pytest.toml, pytest.ini and .pytest.ini before
+    # pyproject.toml, and also a [tool.pytest] table of its own there.
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    tool = pyproject["tool"]["pytest"]
+    assert set(tool) == {"ini_options"}
+    options = tool["ini_options"]
+    assert set(options) == {"testpaths", "addopts", "markers"}
+    assert options["testpaths"] == ["packages/privacy/tests", "tests"]
+    assert options["addopts"] == "-q --strict-markers -p no:cacheprovider"
+    for name in ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini"):
+        assert not (REPO_ROOT / name).exists(), name
 
 
 def test_web_sast_script_and_python_tests_are_wired() -> None:
