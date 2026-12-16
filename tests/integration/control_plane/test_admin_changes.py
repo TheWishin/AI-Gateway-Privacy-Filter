@@ -3,14 +3,15 @@ its admin event. In-memory fakes; the SQLite side is tested in ``tests/integrati
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 import pytest
-from gateway.api.control.routes import router as control_router
 from gateway.application.control.use_cases import admin_change
 from gateway.application.services import Services
+from gateway.bootstrap import create_app
 from gateway.domain.auth import Principal
 from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID
+from gateway.platform.config import Settings
 from gateway.platform.errors import ErrorCode, GatewayError
 from gw_privacy.policy.defaults import default_policy_document
 from httpx import Response
@@ -20,14 +21,22 @@ from tests.integration.control_plane.fakes import FakeStores
 
 KEYS_PATH = f"/api/v1/service-accounts/{DEMO_SERVICE_ACCOUNT_ID}/keys"
 ADMIN = Principal(kind="session", actor_ref="act_demoadmin01")
-#: Every mutating control route with its admin events. Login and logout are not listed: they
-#: only change the in-memory session store and write nothing to the database.
+#: Every mutating route of the app that changes the control plane, with its admin events.
 AUDITED_ROUTES = {
     ("POST", "/api/v1/policies"): {"policy.created"},
     ("POST", "/api/v1/policies/{policy_id}/activate"): {"policy.activated"},
     ("POST", "/api/v1/service-accounts/{service_account_id}/keys"): {"api_key.created"},
     ("DELETE", "/api/v1/keys/{key_id}"): {"api_key.revoked"},
     ("POST", "/api/v1/provider-configs"): {"provider_config.created", "provider_config.updated"},
+}
+#: The other mutating routes of the app: they change nothing in the control plane.
+NOT_ADMIN_CHANGES = {
+    # Only the in-memory session store changes; nothing is written to the database.
+    ("POST", "/api/v1/auth/login"),
+    ("POST", "/api/v1/auth/logout"),
+    # Data plane: request events of the audit stream (INV-33), no admin events.
+    ("POST", "/v1/chat/completions"),
+    ("POST", "/api/v1/privacy/preview"),
 }
 
 Setup = Callable[[AdminClient], str]
@@ -96,16 +105,31 @@ CHANGE_IDS = [
 ]
 
 
-def test_every_mutating_control_route_is_an_audited_change() -> None:
-    """A new mutating route fails here until it writes its admin event in ``admin_change``
-    and the failure injection tests cover it."""
-    mutating = {
-        (method, route.path)
-        for route in control_router.routes
-        for method in getattr(route, "methods", ())
-        if method not in {"GET", "HEAD", "OPTIONS"}
-    }
-    assert mutating == set(AUDITED_ROUTES)
+def _mutating_routes(routes: Iterable[object], prefix: str = "") -> set[tuple[str, str]]:
+    """(method, path) of every route that is not read-only. FastAPI keeps an included router
+    as one nested route object; its routes are collected with the prefix of the include."""
+    found: set[tuple[str, str]] = set()
+    for route in routes:
+        nested = getattr(route, "original_router", None)
+        if nested is not None:
+            include = getattr(route, "include_context", None)
+            found |= _mutating_routes(nested.routes, prefix + getattr(include, "prefix", ""))
+            continue
+        for method in getattr(route, "methods", None) or ():
+            if method not in {"GET", "HEAD", "OPTIONS"}:
+                found.add((method, prefix + str(getattr(route, "path", ""))))
+    return found
+
+
+def test_every_mutating_route_of_the_app_is_an_audited_change(
+    settings: Settings, services: Services
+) -> None:
+    """All routers of the app, not only the control router: a new mutating route fails here
+    until it writes its admin event in ``admin_change`` and the failure injection tests cover
+    it, or is listed in ``NOT_ADMIN_CHANGES`` with the reason why it changes nothing."""
+    mutating = _mutating_routes(create_app(settings, services).routes)
+    assert not set(AUDITED_ROUTES) & NOT_ADMIN_CHANGES
+    assert mutating == set(AUDITED_ROUTES) | NOT_ADMIN_CHANGES
     assert set().union(*AUDITED_ROUTES.values()) == set(CHANGE_IDS)
 
 

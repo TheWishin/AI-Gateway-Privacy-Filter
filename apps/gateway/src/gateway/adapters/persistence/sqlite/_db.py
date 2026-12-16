@@ -94,6 +94,9 @@ class _OpenTransaction:
     def __init__(self, conn: Connection) -> None:
         self.conn = conn
         self.open = True
+        #: A store call raised. SQLite usually undoes only the failed statement, so earlier
+        #: writes of that call may still be in the transaction: it must not be committed.
+        self.failed = False
 
     def active(self) -> bool:
         # SQLite rolls a transaction back by itself after some errors (I/O, full disk). Without
@@ -102,9 +105,21 @@ class _OpenTransaction:
         return isinstance(raw, sqlite3.Connection) and raw.in_transaction
 
     def join(self) -> Connection:
-        if not (self.open and self.active()):
+        if not self.open or self.failed or not self.active():
             raise StoreError()
         return self.conn
+
+    @contextmanager
+    def call(self) -> Iterator[Connection]:
+        """One store call inside the unit. If it raises, the unit is marked failed: later
+        calls raise ``StoreError`` and ``atomic()`` rolls back instead of committing, also
+        when the caller handles the exception and ends the block normally."""
+        conn = self.join()
+        try:
+            yield conn
+        except BaseException:
+            self.failed = True
+            raise
 
 
 class Db:
@@ -112,7 +127,8 @@ class Db:
 
     ``atomic()`` yields a ``Db`` bound to one open write transaction: its ``tx()`` reuses that
     connection and neither begins nor commits, so every store built on it writes into the same
-    transaction (INV-35).
+    transaction (INV-35). A store call that raises there marks the transaction failed, and it
+    is rolled back instead of committed.
     """
 
     def __init__(self, engine: Engine, *, transaction: _OpenTransaction | None = None) -> None:
@@ -124,7 +140,8 @@ class Db:
         try:
             if self._transaction is not None:
                 # Part of a unit of work: ``atomic()`` begins and commits, not this call.
-                yield self._transaction.join()
+                with self._transaction.call() as conn:
+                    yield conn
             else:
                 with (
                     self.engine.connect().execution_options(gw_read_only=read_only) as conn,
@@ -142,8 +159,9 @@ class Db:
         """One write transaction (``BEGIN IMMEDIATE``) for several stores (``UnitOfWork``).
 
         Commits when the block ends normally and rolls back when it raises; the exception of
-        the block is passed on unchanged. A transaction that cannot be opened, was lost or
-        cannot be committed raises ``StoreError`` and nothing of the block is stored.
+        the block is passed on unchanged. A transaction that cannot be opened, was lost, saw a
+        store call raise or cannot be committed raises ``StoreError`` and nothing of the block
+        is stored.
         """
         if self._transaction is not None:
             raise StoreError()  # no nesting: the outer block owns the transaction
@@ -159,6 +177,8 @@ class Db:
                 raise StoreError() from None
             try:
                 yield Db(self.engine, transaction=bound)
+                if bound.failed:
+                    raise StoreError()  # the block went on after a failed store call
             except BaseException:
                 bound.open = False
                 with suppress(*_DRIVER_ERRORS):

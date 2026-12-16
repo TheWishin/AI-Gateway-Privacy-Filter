@@ -6,12 +6,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from gateway.adapters.persistence.sqlite import _keys
 from gateway.adapters.persistence.sqlite._audit import SqliteAuditStore
 from gateway.adapters.persistence.sqlite._db import Db, open_engine
 from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID, AuditStore, StoreError, Stores
 from gw_privacy.policy.defaults import default_policy_document
+from sqlalchemy import event
 
-from .conftest import failing_admin_events, row_counts
+from .conftest import committed_rows, failing_admin_events, failing_after_write, row_counts
 
 ACTOR = "act_uowtest01"
 #: An activation of a policy that does not exist; with deferred foreign keys only COMMIT fails.
@@ -136,6 +138,91 @@ def test_units_of_work_do_not_nest(stores: Stores, db_path: Path) -> None:
         _event(tx.audit)
     # The refused inner block left the outer transaction intact.
     assert row_counts(db_path)["admin_events"] == 1
+
+
+def test_a_nested_unit_is_refused_without_a_second_connection(
+    stores: Stores, db_path: Path
+) -> None:
+    """Refused by the guard, not by the write lock: a second connection would wait for the
+    lock of the outer transaction for the whole busy timeout and only then fail."""
+    db = Db(open_engine(db_path))  # schema and seed from ``stores``
+    checkouts: list[object] = []
+
+    def checkout(*args: object) -> None:
+        checkouts.append(args)
+
+    with db.atomic() as bound:
+        event.listen(db.engine, "checkout", checkout)
+        try:
+            with pytest.raises(StoreError), bound.atomic():
+                pass
+        finally:
+            event.remove(db.engine, "checkout", checkout)
+        _event(SqliteAuditStore(bound))
+    assert checkouts == []
+    assert row_counts(db_path)["admin_events"] == 1
+
+
+def test_a_block_that_goes_on_after_a_failed_store_call_is_not_committed(
+    stores: Stores, db_path: Path
+) -> None:
+    """``policies.create`` inserts the version, then its read-back fails: SQLite undoes only
+    that statement, the version stays in the transaction. The unit does not commit it, also
+    when the caller handles the error and ends the block normally."""
+    before = committed_rows(db_path)
+    with pytest.raises(StoreError), stores.unit_of_work.atomic() as tx:
+        _event(tx.audit)
+        with failing_after_write("policies") as failed, pytest.raises(StoreError):
+            tx.policies.create(default_policy_document(), actor=ACTOR)
+        assert failed == ["SELECT"]
+        with pytest.raises(StoreError):  # later calls of the block fail as well
+            _event(tx.audit, "req_uow0002")
+    assert committed_rows(db_path) == before
+    # The store keeps working after the rollback.
+    with stores.unit_of_work.atomic() as tx:
+        _event(tx.audit)
+    assert row_counts(db_path)["admin_events"] == 1
+
+
+def _prefixes(monkeypatch: pytest.MonkeyPatch, *letters: str) -> None:
+    """``secrets.choice`` as ``_keys`` sees it: the n-th key prefix drawn is eight times
+    ``letters[n]``; drawing more prefixes than given fails the test."""
+    chars = iter("".join(letter * 8 for letter in letters))
+
+    def choice(_alphabet: str) -> str:
+        char = next(chars, None)
+        assert char is not None, "more key prefixes drawn than the test expects"
+        return char
+
+    monkeypatch.setattr(_keys.secrets, "choice", choice)
+
+
+def test_a_taken_prefix_is_retried_inside_the_unit(
+    stores: Stores, db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _prefixes(monkeypatch, "a", "a", "b")
+    taken = stores.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=30, actor=ACTOR)
+    assert taken.record.prefix == "gwk_" + "a" * 8
+    with stores.unit_of_work.atomic() as tx:
+        issued = tx.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=30, actor=ACTOR)
+        _event(tx.audit)
+    assert issued.record.prefix == "gwk_" + "b" * 8
+    assert row_counts(db_path)["api_keys"] == 2  # the collision left no row behind
+    assert row_counts(db_path)["admin_events"] == 1
+    assert stores.api_keys.verify(issued.secret, now=issued.record.created_at) == issued.record
+
+
+def test_a_key_is_not_issued_when_every_prefix_is_taken(
+    stores: Stores, db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _prefixes(monkeypatch, *"a" * (1 + 2 * _keys._PREFIX_RETRIES))
+    stores.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=30, actor=ACTOR)
+    before = committed_rows(db_path)
+    with pytest.raises(StoreError):
+        stores.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=30, actor=ACTOR)
+    with pytest.raises(StoreError), stores.unit_of_work.atomic() as tx:
+        tx.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=30, actor=ACTOR)
+    assert committed_rows(db_path) == before
 
 
 def test_bound_stores_are_unusable_after_the_block(stores: Stores, db_path: Path) -> None:

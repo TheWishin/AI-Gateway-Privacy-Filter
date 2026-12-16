@@ -1,14 +1,16 @@
 """Control plane changes and their admin event in one transaction (INV-35, ADR-006).
 
-Through the API against the real SQLite store: while the audit cannot be written, every change
-answers 503 and leaves nothing behind. Once it can be written again, the same request succeeds
-and writes exactly one admin event. Synthetic data only.
+Through the API against the real SQLite store: while the audit cannot be written, or when a
+statement of the change fails with a driver error, every change answers 503 and leaves nothing
+behind. Once the fault is gone, the same request succeeds and writes exactly one admin event.
+Synthetic data only.
 """
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +24,14 @@ from httpx import Response
 
 from tests.integration.control_plane.conftest import AdminClient
 
-from .conftest import admin_rows, failing_admin_events, make_settings, row_counts
+from .conftest import (
+    admin_rows,
+    committed_rows,
+    failing_admin_events,
+    failing_after_write,
+    make_settings,
+    row_counts,
+)
 
 KEYS_PATH = f"/api/v1/service-accounts/{DEMO_SERVICE_ACCOUNT_ID}/keys"
 CUSTOM_TERM = "Projekt Falkenstein"
@@ -190,6 +199,111 @@ def test_provider_config_update_is_stored_only_with_its_admin_event(
     assert updated.status_code == 201
     assert updated.json()["status"] == "disabled"
     assert admin_rows(db_path) == [("provider_config.updated", "provider_config", demo["id"])]
+
+
+Setup = Callable[[AdminClient], str]
+Change = Callable[[AdminClient, str], Response]
+
+
+def _nothing(admin: AdminClient) -> str:
+    return ""
+
+
+def _draft_policy(admin: AdminClient) -> str:
+    return str(admin.post("/api/v1/policies", json={"definition": _definition()}).json()["id"])
+
+
+def _key(admin: AdminClient) -> str:
+    return str(admin.post(KEYS_PATH, json={"expires_in_days": 30}).json()["id"])
+
+
+DEMO_DISABLED = {
+    "name": "demo",
+    "adapter_type": "demo_offline",
+    "endpoint_ref": "demo-offline",
+    "region_claim": "CH",
+    "enabled": False,
+}
+
+
+@dataclass(frozen=True)
+class Fault:
+    """A change, its admin event and the table it writes first (the next statement fails)."""
+
+    event: str
+    setup: Setup
+    change: Change
+    table: str
+
+
+DRIVER_FAULTS = [
+    Fault(
+        "policy.created",
+        _nothing,
+        lambda admin, _: admin.post("/api/v1/policies", json={"definition": _definition()}),
+        "policies",
+    ),
+    Fault(
+        "policy.activated",
+        _draft_policy,
+        lambda admin, policy_id: admin.post(f"/api/v1/policies/{policy_id}/activate"),
+        "policy_activations",
+    ),
+    Fault(
+        "api_key.created",
+        _nothing,
+        lambda admin, _: admin.post(KEYS_PATH, json={"expires_in_days": 30}),
+        "api_keys",
+    ),
+    Fault(
+        "api_key.revoked",
+        _key,
+        lambda admin, key_id: admin.delete(f"/api/v1/keys/{key_id}"),
+        "api_keys",
+    ),
+    Fault(
+        "provider_config.created",
+        _nothing,
+        lambda admin, _: admin.post(
+            "/api/v1/provider-configs", json=_gemini(secret=_provider_secret())
+        ),
+        "provider_configs",
+    ),
+    Fault(
+        "provider_config.updated",
+        _nothing,
+        lambda admin, _: admin.post("/api/v1/provider-configs", json=DEMO_DISABLED),
+        "provider_configs",
+    ),
+]
+
+
+@pytest.mark.parametrize("fault", DRIVER_FAULTS, ids=lambda fault: fault.event)
+def test_a_driver_error_inside_a_change_leaves_nothing_behind(
+    admin: AdminClient, sqlite_services: Services, db_path: Path, fault: Fault
+) -> None:
+    """The statement after the change's own write fails once (the read-back, or for the
+    revocation the admin event). SQLite undoes only that statement, so the change must not go
+    on. Key creation used to catch a failed read-back as a prefix collision: it stored a second
+    key and committed the first one with it, never shown and never audited."""
+    target = fault.setup(admin)
+    before = committed_rows(db_path)
+    with failing_after_write(fault.table) as failed:
+        response = fault.change(admin, target)
+    assert failed, "the injected fault did not fire"
+    _assert_unavailable(response)
+    assert "secret" not in response.text
+    assert CUSTOM_TERM not in response.text
+    assert committed_rows(db_path) == before  # the change is not visible, not even in part
+    assert not sqlite_services.secrets.has("gemini")
+
+    retried = fault.change(admin, target)
+    assert retried.status_code in {200, 201, 204}
+    (event,) = admin_rows(db_path)[len(before["admin_events"]) :]
+    assert event[0] == fault.event
+    if fault.event == "api_key.created":  # exactly one key, the one that was shown
+        (key,) = set(committed_rows(db_path)["api_keys"]) - set(before["api_keys"])
+        assert key[1] == retried.json()["id"] == event[2]
 
 
 def test_audit_is_not_returned_when_its_read_cannot_be_audited(

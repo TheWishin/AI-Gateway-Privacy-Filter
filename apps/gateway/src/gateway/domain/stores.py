@@ -283,8 +283,11 @@ class UnitOfWork(Protocol):
         exception and are all rolled back when it raises, so a control plane change and its
         admin event are stored together or not at all. Raises ``StoreError`` if the transaction
         cannot be opened, was lost or cannot be committed; nothing of the block is stored then.
-        Writes through other store objects are not part of the transaction. The yielded stores
-        are unusable after the block, and units of work do not nest.
+        A store call that raises may already have written part of its change: let its
+        exception end the block instead of going on (an implementation may refuse to commit a
+        block that went on). Writes through other store objects are not part of the
+        transaction. The yielded stores are unusable after the block, and units of work do not
+        nest.
         """
         ...
 

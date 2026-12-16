@@ -82,7 +82,8 @@ def _seed(db: Db) -> None:
 
 
 class SqliteUnitOfWork:
-    """``UnitOfWork`` on SQLite: one ``BEGIN IMMEDIATE`` transaction that all stores share."""
+    """``UnitOfWork`` on SQLite: one ``BEGIN IMMEDIATE`` transaction that all stores share.
+    A block that went on after a failed store call is rolled back (``StoreError``)."""
 
     def __init__(self, db: Db, pepper: bytes) -> None:
         self._db = db

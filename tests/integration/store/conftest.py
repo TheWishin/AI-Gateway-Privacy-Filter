@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -12,6 +13,7 @@ import pytest
 from gateway.adapters.persistence.sqlite import build_stores
 from gateway.domain.stores import Stores
 from gateway.platform.config import Settings, load_settings
+from sqlalchemy import Engine, event
 
 PEPPER = "test-only-pepper-000000000000000000000001"
 
@@ -46,10 +48,26 @@ COUNT_SQL: Final = {
 }
 
 
+#: The same tables row by row, in a stable order (fixed statements, no formatting).
+ROWS_SQL: Final = {
+    "policies": "SELECT * FROM policies ORDER BY version",
+    "policy_activations": "SELECT * FROM policy_activations ORDER BY seq",
+    "admin_events": "SELECT * FROM admin_events ORDER BY seq",
+    "api_keys": "SELECT * FROM api_keys ORDER BY id",
+    "provider_configs": "SELECT * FROM provider_configs ORDER BY name",
+}
+
+
 def row_counts(path: Path) -> dict[str, int]:
     """Committed rows per table, read through a connection of its own."""
     with closing(sqlite3.connect(path)) as con:
         return {table: con.execute(sql).fetchone()[0] for table, sql in COUNT_SQL.items()}
+
+
+def committed_rows(path: Path) -> dict[str, list[tuple[object, ...]]]:
+    """Every committed row of the tables above, read through a connection of its own."""
+    with closing(sqlite3.connect(path)) as con:
+        return {table: list(con.execute(sql).fetchall()) for table, sql in ROWS_SQL.items()}
 
 
 def admin_rows(path: Path) -> list[tuple[str, str, str | None]]:
@@ -72,3 +90,33 @@ def failing_admin_events(path: Path) -> Iterator[None]:
     finally:
         with closing(sqlite3.connect(path)) as con:
             con.execute("DROP TRIGGER test_admin_events_fail")
+
+
+@contextmanager
+def failing_after_write(table: str) -> Iterator[list[str]]:
+    """The statement right after the first ``INSERT`` or ``UPDATE`` on ``table`` fails once
+    with a driver error, as an I/O error in the middle of a change would. The transaction stays
+    open, as it usually does in SQLite when one statement fails. Applies to every engine while
+    the block runs; the list receives the verb of the failed statement, so that a test can
+    check that the fault fired.
+    """
+    write = re.compile(rf"\s*(INSERT INTO|UPDATE) {re.escape(table)}\b", re.IGNORECASE)
+    armed = False
+    failed: list[str] = []
+
+    def before_cursor_execute(*args: object) -> None:
+        nonlocal armed
+        statement = args[2]
+        assert isinstance(statement, str)
+        if failed:
+            return
+        if armed:
+            failed.append(statement.split(maxsplit=1)[0].upper())
+            raise sqlite3.OperationalError("synthetic I/O fault")
+        armed = write.match(statement) is not None
+
+    event.listen(Engine, "before_cursor_execute", before_cursor_execute)
+    try:
+        yield failed
+    finally:
+        event.remove(Engine, "before_cursor_execute", before_cursor_execute)
