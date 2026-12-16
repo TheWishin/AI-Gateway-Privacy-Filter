@@ -61,7 +61,7 @@ Hinweise:
 
 ## Index ab ADR-009
 
-Nummern ab ADR-009 vergibt der Integrator (Regel 3). Die Tabelle führt alle vorhandenen Dateien; die Nummern folgen der Zuordnung in ADR-014 W-2. Titel, ADR-Owner und Status sind aus den Dateien übernommen (Stand 15.12.2026).
+Nummern ab ADR-009 vergibt der Integrator (Regel 3). Die Tabelle führt alle vorhandenen Dateien; die Nummern folgen der Zuordnung in ADR-014 W-2. Titel, ADR-Owner und Status sind aus den Dateien übernommen (Stand 15.12.2026, ADR-025: 16.12.2026).
 
 | ADR | Titel (laut Datei) | Datei | ADR-Owner (laut Datei) | Status (laut Datei) |
 |---|---|---|---|---|
@@ -75,6 +75,7 @@ Nummern ab ADR-009 vergibt der Integrator (Regel 3). Die Tabelle führt alle vor
 | ADR-019 | Beobachtbarkeit mit Metadaten-Erlaubnisliste und ohne Rohtext | [ADR-019-beobachtbarkeit-ohne-rohtext.md](ADR-019-beobachtbarkeit-ohne-rohtext.md) | Chefarchitekt; fachlich Security Engineer und DevOps/Platform Engineer | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
 | ADR-023 | Abweichungen des Demo-Schnitts D1 von der Spezifikation | [ADR-023-abweichungen-demo-d1.md](ADR-023-abweichungen-demo-d1.md) | Chefarchitekt | Angenommen für D1, vom Owner am 15.12.2026 bestätigt |
 | ADR-024 | Abdeckung der offiziellen Desktop- und Mobile-Apps (keine TLS-Interception im MVP) | [ADR-024-desktop-apps-durchsetzung.md](ADR-024-desktop-apps-durchsetzung.md) | Chefarchitekt | Vorgeschlagen, Entscheid des Owners offen |
+| ADR-025 | Lizenz und Abrechnung im ersten bezahlten Pilot | [ADR-025-pilot-lizenz-abrechnung.md](ADR-025-pilot-lizenz-abrechnung.md) | Software-Architekt | Vorgeschlagen - Entscheid des Inhabers ausstehend |
 
 Nummern ohne Datei, auf die vorhandene ADRs verweisen (Status «geplant», Thema laut Verweis):
 
