@@ -164,6 +164,54 @@ def test_spans_refer_to_the_original_text() -> None:
     assert _names(fullwidth) == ["Ｅｍｍａ Ｂａｋｅｒ"]
 
 
+#: Invisible characters inside a name (ADR-015 N2): control characters, Hangul fillers,
+#: variation selectors, combining grapheme joiner. The normalizer removes them; a white space
+#: separator such as U+001F is joined by a further reading of the text.
+HIDDEN = (
+    "\x00",
+    "\x1f",
+    "\x90",
+    "\N{HANGUL FILLER}",
+    "\N{HALFWIDTH HANGUL FILLER}",
+    "\N{VARIATION SELECTOR-16}",
+    chr(0xE0100),
+    "\N{COMBINING GRAPHEME JOINER}",
+)
+
+
+@pytest.mark.parametrize("hidden", HIDDEN, ids=lambda char: f"U+{ord(char):04X}")
+def test_invisible_character_does_not_split_a_name(hidden: str) -> None:
+    assert _names(f"Bitte an Frau Mu{hidden}ster senden.") == [f"Mu{hidden}ster"]
+    assert _names(f"Bitte schreibe An{hidden}na Muster.") == [f"An{hidden}na Muster"]
+
+
+@pytest.mark.parametrize(
+    "separator",
+    ["\x0b", "\x1f", "\x85", "\N{HANGUL FILLER}", "\N{HALFWIDTH HANGUL FILLER}"],
+    ids=lambda char: f"U+{ord(char):04X}",
+)
+def test_separator_between_two_names_reads_as_a_blank(separator: str) -> None:
+    assert _names(f"Bitte schreibe an Anna{separator}Muster wegen des Termins.") == [
+        f"Anna{separator}Muster"
+    ]
+    assert _names(f"Bitte an Frau{separator}Muster senden.") == ["Muster"]
+
+
+@pytest.mark.parametrize(
+    "separator", ["\x0b", "\x0c", "\x85"], ids=lambda char: f"U+{ord(char):04X}"
+)
+def test_line_separator_ends_a_name(separator: str) -> None:
+    """The word after a vertical tab, form feed or NEL is not taken into the name, as before
+    ADR-015 N2 was extended (review of PR #31). U+001C-001F read as blanks there."""
+    assert _names(f"Frau Meier{separator}Seite 2") == ["Meier"]
+    assert _names(f"Termin mit Herrn Keller{separator}Raum 4") == ["Keller"]
+
+
+def test_separators_alone_create_no_name() -> None:
+    assert _names("Seite\x0cZwei und Name\x1fOrt\x1eZürich") == []
+    assert _names("Projekt\N{HANGUL FILLER}Plan und Version\x85Zwei") == []
+
+
 def _demo_cases() -> list[Any]:
     return [pytest.param(scenario, id=scenario["id"]) for scenario in _scenarios()]
 
@@ -206,7 +254,19 @@ def test_linear_time_on_64_kib() -> None:
 
 
 _NAMEISH = st.lists(
-    st.sampled_from([*"AaBcdeHMnrsuFKLPtüé .,;:-'\n@[]_0", "Herr ", "Frau ", "Anna ", ZWSP, "Ｍ"]),
+    st.sampled_from(
+        [
+            *"AaBcdeHMnrsuFKLPtüé .,;:-'\n@[]_0",
+            "Herr ",
+            "Frau ",
+            "Anna ",
+            ZWSP,
+            "Ｍ",
+            "\x1f",
+            "\N{HANGUL FILLER}",
+            "\N{VARIATION SELECTOR-16}",
+        ]
+    ),
     max_size=40,
 ).map("".join)
 

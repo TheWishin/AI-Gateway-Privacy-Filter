@@ -256,9 +256,41 @@ def test_policy_block_returns_403_without_provider_call(plane: DataPlane) -> Non
     assert plane.usage.records[0]["decision"] == "block"
 
 
+def test_not_analyzable_input_is_a_policy_block_without_provider_call(plane: DataPlane) -> None:
+    """ADR-015 E6: content the check cannot analyse (hidden characters) is 403, not 503."""
+    plane.core.inspect_override = lambda texts: InspectionResult(
+        decision=Action.BLOCK, category_counts={}, block_reason=BlockReason.NOT_ANALYZABLE
+    )
+    response = plane.chat(PII_TEXT)
+
+    error = _error(response, ErrorCode.POLICY_BLOCKED, 403)
+    assert error["message"] == MESSAGES[ErrorCode.POLICY_BLOCKED]
+    assert error["details"] == {
+        "reason": "NOT_ANALYZABLE",
+        "stage": "input",
+        "category_counts": {},
+        "provider_dispatched": False,
+    }
+    assert response.headers["x-privacy-decision"] == "block"
+    assert response.headers["x-policy-version"] == "1"
+    assert response.headers["x-should-retry"] == "false"
+    assert plane.provider.requests == []
+    [end] = plane.audit.finishes
+    assert (end.status, end.error_code, end.provider_dispatched) == (
+        "blocked",
+        "POLICY_BLOCKED",
+        False,
+    )
+    _assert_no_raw_values(response.text)
+
+
+#: Block reasons that are decisions on the content (403); every other reason is a fault (503).
+POLICY_REASONS = frozenset({BlockReason.POLICY, BlockReason.NOT_ANALYZABLE})
+
+
 @pytest.mark.parametrize(
     "reason",
-    [r for r in BlockReason if r is not BlockReason.POLICY],
+    [r for r in BlockReason if r not in POLICY_REASONS],
 )
 def test_non_policy_block_is_503(plane: DataPlane, reason: BlockReason) -> None:
     plane.core.inspect_override = lambda texts: InspectionResult(
@@ -613,6 +645,30 @@ def test_output_block_withholds_answer_with_output_message(plane: DataPlane) -> 
     }
     assert response.headers["x-privacy-decision"] == "block"
     assert response.headers["x-policy-version"] == "1"
+    [end] = plane.audit.finishes
+    assert (end.status, end.output_decision, end.provider_dispatched) == ("blocked", "block", True)
+
+
+def test_not_analyzable_answer_is_withheld_as_policy_block(plane: DataPlane) -> None:
+    """ADR-017 R-17-13: an answer that cannot be analysed is a 403 at stage output."""
+    plane.core.output_override = lambda text: OutputCheckResult(
+        decision=Action.BLOCK, block_reason=BlockReason.NOT_ANALYZABLE
+    )
+    plane.provider.respond = lambda request: CanonicalResponse(
+        text=f"Antwort {CANARY}", finish_reason="stop"
+    )
+    response = plane.chat("Hallo")
+
+    error = _error(response, ErrorCode.POLICY_BLOCKED, 403)
+    assert error["message"] == OUTPUT_BLOCKED_MESSAGE
+    assert error["details"] == {
+        "reason": "NOT_ANALYZABLE",
+        "stage": "output",
+        "category_counts": {},
+        "provider_dispatched": True,
+    }
+    assert response.headers["x-privacy-decision"] == "block"
+    assert CANARY not in response.text
     [end] = plane.audit.finishes
     assert (end.status, end.output_decision, end.provider_dispatched) == ("blocked", "block", True)
 

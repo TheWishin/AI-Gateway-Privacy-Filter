@@ -24,6 +24,7 @@ from gw_privacy._findings import (
 from gw_privacy.egress import recheck_egress
 from gw_privacy.output import check_output
 from gw_privacy.ports import LocalClassifier
+from gw_privacy.rules import NotAnalyzableError
 from gw_privacy.transform import find_incoming_placeholders, transform
 from gw_privacy.types import (
     Action,
@@ -45,14 +46,25 @@ def inspect(
     """Scan, classify, decide and transform all text-bearing fields of one request.
 
     Steps: incoming placeholders -> rule scan (with ``policy.custom_terms``) -> detector ->
-    overlap resolution -> decision -> transformation -> egress recheck. Every exception results
-    in BLOCK with ``BlockReason.INTERNAL_ERROR`` (never pass-through); incomplete detection
-    results in BLOCK with ``BlockReason.DETECTION_INCOMPLETE``.
+    overlap resolution -> decision -> transformation -> egress recheck. Content the rule scanner
+    cannot analyse (hidden characters, too long) results in BLOCK with
+    ``BlockReason.NOT_ANALYZABLE``; every other exception results in BLOCK with
+    ``BlockReason.INTERNAL_ERROR`` (never pass-through); incomplete detection results in BLOCK
+    with ``BlockReason.DETECTION_INCOMPLETE``.
     """
     label = ""
     try:
         label = detector.label
         return _inspect(texts, policy, detector, label)
+    except NotAnalyzableError:
+        # A decision on the content (ADR-015 E6), not a fault: no counts, nothing is sent.
+        return InspectionResult(
+            decision=Action.BLOCK,
+            category_counts=empty_counts(),
+            detector=label,
+            detection_complete=False,
+            block_reason=BlockReason.NOT_ANALYZABLE,
+        )
     except Exception:  # noqa: BLE001 - fail closed (INV-02); the error carries no text
         return InspectionResult(
             decision=Action.BLOCK,

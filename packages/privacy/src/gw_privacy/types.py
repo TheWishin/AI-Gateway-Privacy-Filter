@@ -162,9 +162,14 @@ class DetectionStatus(StrEnum):
 
 class BlockReason(StrEnum):
     """Why a request or answer was blocked. Mapped by the data plane:
-    ``POLICY`` -> 403 POLICY_BLOCKED, every other value -> 503 PRIVACY_UNAVAILABLE."""
+    ``POLICY`` -> 403 POLICY_BLOCKED (reason POLICY_RULE), ``NOT_ANALYZABLE`` -> 403
+    POLICY_BLOCKED (reason NOT_ANALYZABLE), every other value -> 503 PRIVACY_UNAVAILABLE."""
 
     POLICY = "POLICY"
+    #: The content itself cannot be analysed: characters that hide text (tag characters outside
+    #: flag emoji, runs of variation selectors, deprecated format characters), too long or
+    #: crafted sequences (ADR-015 E6). A decision on the content, not a fault of the check.
+    NOT_ANALYZABLE = "NOT_ANALYZABLE"
     DETECTION_INCOMPLETE = "DETECTION_INCOMPLETE"
     EGRESS_RECHECK = "EGRESS_RECHECK"
     INVALID_POLICY = "INVALID_POLICY"

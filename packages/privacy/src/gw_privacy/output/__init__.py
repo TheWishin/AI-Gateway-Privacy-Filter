@@ -18,6 +18,7 @@ from gw_privacy._findings import (
 )
 from gw_privacy.egress import recheck_egress
 from gw_privacy.ports import LocalClassifier
+from gw_privacy.rules import NotAnalyzableError
 from gw_privacy.types import (
     PLACEHOLDER_PATTERN,
     REDACTED_TOKEN,
@@ -46,10 +47,14 @@ def check_output(
     Known placeholders stay; invented ones become ``[UNBEKANNT]``; new findings of a BLOCK class
     block the whole answer; other findings become ``[REDACTED]`` (PSEUDONYMIZE -> REDACT); no
     re-identification. ``truncated`` (finish_reason ``length``) also drops the last unfinished
-    word (R-17-11). Exceptions inside -> BLOCK with ``BlockReason.INTERNAL_ERROR``.
+    word (R-17-11). An answer the rule scanner cannot analyse (hidden characters, too long)
+    -> BLOCK with ``BlockReason.NOT_ANALYZABLE`` (R-17-13); other exceptions inside -> BLOCK
+    with ``BlockReason.INTERNAL_ERROR``.
     """
     try:
         return _check(text, known_placeholders, policy, detector, truncated=truncated)
+    except NotAnalyzableError:
+        return _blocked(BlockReason.NOT_ANALYZABLE)
     except Exception:  # noqa: BLE001 - fail closed (R-17-13, INV-02); the error carries no text
         return _blocked(BlockReason.INTERNAL_ERROR)
 

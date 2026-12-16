@@ -25,7 +25,8 @@ _DASHES: Final = (
     "\N{FULLWIDTH HYPHEN-MINUS}"
 )
 
-#: Cyrillic and Greek letters that look like Latin letters (evasion by homoglyphs).
+#: Cyrillic, Greek and small capital letters that look like Latin letters (evasion by
+#: homoglyphs).
 _CONFUSABLES: Final = {
     # Cyrillic upper case
     "\N{CYRILLIC CAPITAL LETTER A}": "A",
@@ -80,6 +81,33 @@ _CONFUSABLES: Final = {
     "\N{GREEK SMALL LETTER IOTA}": "i",
     "\N{GREEK SMALL LETTER KAPPA}": "k",
     "\N{GREEK SMALL LETTER NU}": "v",
+    # Latin small capitals look like capitals; NFKC keeps them (Unicode has no small capital X)
+    "\N{LATIN LETTER SMALL CAPITAL A}": "A",
+    "\N{LATIN LETTER SMALL CAPITAL B}": "B",
+    "\N{LATIN LETTER SMALL CAPITAL C}": "C",
+    "\N{LATIN LETTER SMALL CAPITAL D}": "D",
+    "\N{LATIN LETTER SMALL CAPITAL E}": "E",
+    "\N{LATIN LETTER SMALL CAPITAL F}": "F",
+    "\N{LATIN LETTER SMALL CAPITAL G}": "G",
+    "\N{LATIN LETTER SMALL CAPITAL H}": "H",
+    "\N{LATIN LETTER SMALL CAPITAL I}": "I",
+    "\N{LATIN LETTER SMALL CAPITAL J}": "J",
+    "\N{LATIN LETTER SMALL CAPITAL K}": "K",
+    "\N{LATIN LETTER SMALL CAPITAL L}": "L",
+    "\N{LATIN LETTER SMALL CAPITAL M}": "M",
+    "\N{LATIN LETTER SMALL CAPITAL N}": "N",
+    "\N{LATIN LETTER SMALL CAPITAL O}": "O",
+    "\N{LATIN LETTER SMALL CAPITAL P}": "P",
+    "\N{LATIN LETTER SMALL CAPITAL Q}": "Q",
+    "\N{LATIN LETTER SMALL CAPITAL R}": "R",
+    "\N{LATIN LETTER SMALL CAPITAL S}": "S",
+    "\N{LATIN LETTER SMALL CAPITAL T}": "T",
+    "\N{LATIN LETTER SMALL CAPITAL U}": "U",
+    "\N{LATIN LETTER SMALL CAPITAL V}": "V",
+    "\N{LATIN LETTER SMALL CAPITAL W}": "W",
+    "\N{LATIN LETTER SMALL CAPITAL Y}": "Y",
+    "\N{LATIN LETTER SMALL CAPITAL Z}": "Z",
+    "\N{LATIN CAPITAL LETTER SMALL CAPITAL I}": "I",
 }
 
 

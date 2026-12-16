@@ -3,7 +3,8 @@
 Same policy snapshot and ``pipeline.inspect`` as the chat path, but no provider port: the
 model alias is checked against ``ProviderRegistry.routes()`` only, ``resolve`` (which hands
 out a port) is never called. Nothing is persisted and nothing of the text is audited or
-logged. A policy block is a regular result; a technical failure of the check is 503.
+logged. A policy block is a regular result, also for content that cannot be analysed
+(hidden characters, ADR-015 E6); a technical failure of the check is 503.
 """
 
 from __future__ import annotations
@@ -11,13 +12,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from gw_privacy.types import Action, BlockReason
+from gw_privacy.types import Action
 
 from gateway.application.data.common import (
     Components,
     inspect_texts,
     load_policy,
     log_failure,
+    policy_block_reason,
     privacy_headers,
     require_components,
     unavailable,
@@ -64,7 +66,7 @@ def _preview(services: Services, request_id: str, model: str, text: str) -> Prev
     snapshot = load_policy(components.stores, request_id)
     inspection, stage = inspect_texts([text], snapshot, components.detector, request_id)
     if inspection.decision is Action.BLOCK:
-        if inspection.block_reason is not BlockReason.POLICY:
+        if policy_block_reason(inspection.block_reason) is None:
             raise unavailable(
                 stage="input", headers=privacy_headers(version_ref=snapshot.version_ref)
             )

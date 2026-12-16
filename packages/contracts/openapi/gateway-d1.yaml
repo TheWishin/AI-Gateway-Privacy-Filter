@@ -167,7 +167,13 @@ paths:
 
             the headers `X-Privacy-Decision: block` and `X-Policy-Version` are present and
 
-            `error.details` carries stage, reason and category counts without raw values.
+            `error.details` carries stage, reason and category counts without raw values. Reason
+
+            `NOT_ANALYZABLE` means the content itself cannot be analysed, for example because it holds
+
+            characters that hide text (tag characters outside flag emoji, runs of variation selectors); it is
+
+            a decision on the content, not an outage, and repeating the unchanged request gives the same result.
 
             '
           headers:
@@ -196,6 +202,18 @@ paths:
                         reason: POLICY_RULE
                         category_counts:
                           CH_ID: 1
+                        provider_dispatched: false
+                notAnalyzable:
+                  summary: Input blocked because it cannot be analysed (for example hidden characters)
+                  value:
+                    error:
+                      code: POLICY_BLOCKED
+                      message: Anfrage gemäss Organisationsrichtlinie gesperrt.
+                      request_id: req_example
+                      details:
+                        stage: input
+                        reason: NOT_ANALYZABLE
+                        category_counts: {}
                         provider_dispatched: false
                 outputBlocked:
                   summary: Model answer blocked after provider call

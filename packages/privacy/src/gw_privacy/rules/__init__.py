@@ -10,8 +10,9 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from typing import Final
 
-from gw_privacy.normalize import NormalizationError, NormalizedText, normalize
+from gw_privacy.normalize import CONTENT_REFUSALS, NormalizationError, NormalizedText, normalize
 from gw_privacy.normalize._chars import is_removable
+from gw_privacy.normalize._readings import Excerpt, Reading, ScanBudget, SpanIndex, readings
 from gw_privacy.rules._chains import find_chain_candidates
 from gw_privacy.rules._common import Candidate, match_view
 from gw_privacy.rules._contact import find_ch_phones, find_emails, find_international_phones
@@ -35,7 +36,7 @@ from gw_privacy.types import (
     Source,
 )
 
-__all__ = ["ScanError", "scan"]
+__all__ = ["NotAnalyzableError", "ScanError", "scan"]
 
 #: A phone match inside these is a digit group of the stronger number, not a phone number.
 _PHONE_YIELDS_TO = frozenset({EntityType.IBAN, EntityType.CH_AHV})
@@ -45,6 +46,18 @@ _CARD_YIELDS_TO = frozenset({EntityType.IBAN, EntityType.CH_AHV, EntityType.PHON
 #: other label was never issued, so it is scanned like ordinary text: ``[<IBAN>_1]`` must not
 #: carry a value past the scan or the egress recheck.
 _ISSUED_LABELS: Final = frozenset(PLACEHOLDER_LABEL.values())
+#: Values with a fixed format. A line or record break ends them (ADR-015 N2): a match of a
+#: further reading that spans a white space separator this reading joined is not a value.
+_STRUCTURED: Final = frozenset(
+    {
+        EntityType.EMAIL,
+        EntityType.PHONE,
+        EntityType.IBAN,
+        EntityType.CH_AHV,
+        EntityType.PAYMENT_CARD,
+        EntityType.IP_ADDRESS,
+    }
+)
 
 
 class ScanError(Exception):
@@ -53,6 +66,13 @@ class ScanError(Exception):
     def __init__(self, code: str = "SCAN_FAILED") -> None:
         super().__init__(code)
         self.code = code
+
+
+class NotAnalyzableError(ScanError):
+    """The content itself cannot be analysed (``CONTENT_REFUSALS``: blocked characters such as
+    tag characters outside flag emoji or variation selectors that can carry hidden bytes, too
+    long, crafted sequences). A policy decision, not a fault: callers block with reason
+    ``NOT_ANALYZABLE`` (ADR-015 E6) instead of reporting the check as unavailable."""
 
 
 def scan(text: str, *, custom_terms: Sequence[str] = ()) -> list[Finding]:
@@ -70,7 +90,25 @@ def scan(text: str, *, custom_terms: Sequence[str] = ()) -> list[Finding]:
     carry a type label of ``PLACEHOLDER_LABEL`` (``[EMAIL_1]``). Other tokens of the grammar
     were never issued and are scanned like ordinary text (``[<IBAN>_1]`` is an IBAN finding).
 
-    Raises ``ScanError`` if the analysis view cannot be mapped back (ST-RULE-03).
+    A text with separators (control characters other than tab, line feed and carriage return,
+    Hangul fillers) is scanned in several readings (``gw_privacy.normalize._readings``,
+    ADR-015 N2): the text itself, which keeps the findings of the analysis view before N2 was
+    extended, and variants in which the separators are joined, read as blanks or both, so that
+    a separator can neither split nor glue a keyword or a value. All findings of the text
+    itself are kept. The original shows a line or record break at a white space separator
+    (vertical tab, form feed, U+001C-001F, NEL), which ends a value. A finding of a variant is
+    therefore dropped if it is a value with a fixed format and spans such a separator that the
+    variant joined or read as a blank, or if it spans such a separator across which no word
+    continues and the text itself already has a finding of the same type there. A variant is
+    scanned only in the lines around the separators it changed, unless they make up most of
+    the text or a finding reaches the edge of such an excerpt. The periodic variants, which
+    read mixed roles beyond the case of the letters, exist only if their excerpts fit into a
+    fixed budget (``SCAN_BUDGET``) and are scanned again in whole only within it; beyond it,
+    the findings of their excerpts count, the cut ones included. So the cost of a scan stays
+    bounded.
+
+    Raises ``NotAnalyzableError`` if the content cannot be analysed (``CONTENT_REFUSALS``) and
+    ``ScanError`` if the analysis view cannot be mapped back (ST-RULE-03) or the scan fails.
     """
     code: str
     try:
@@ -82,34 +120,137 @@ def scan(text: str, *, custom_terms: Sequence[str] = ()) -> list[Finding]:
     except Exception:  # noqa: BLE001 - fail closed: any defect blocks, never with content
         code = "SCAN_FAILED"
     # Raised outside the handlers: no chained exception that could carry text.
+    if code in CONTENT_REFUSALS:
+        raise NotAnalyzableError(code)
     raise ScanError(code)
 
 
 def _scan(text: str, custom_terms: Sequence[str]) -> list[Finding]:
     keys = _custom_term_keys(custom_terms)
-    normalized = normalize(text)
+    normalized = normalize(text)  # first: refuses invalid input and blocked characters
+    placeholders = _placeholder_spans(text)
+    first, *variants = readings(text)
+    findings = _reading_findings(normalized, first.text, text, keys, placeholders)
+    if variants:
+        first_findings = SpanIndex((item.entity, item.start, item.end) for item in findings)
+        budget = ScanBudget(variants)
+        for reading in variants:
+            found = _variant_findings(reading, text, keys, placeholders, budget)
+            findings |= {
+                finding for finding in found if not _ends_at_break(finding, reading, first_findings)
+            }
+    return sorted(
+        findings,
+        key=lambda item: (item.start, item.end, item.entity.value, item.recognizer, item.certainty),
+    )
+
+
+def _variant_findings(
+    reading: Reading,
+    text: str,
+    keys: Sequence[str],
+    placeholders: list[tuple[int, int]],
+    budget: ScanBudget,
+) -> set[Finding]:
+    """Findings of a further reading; it has the length of ``text``, so its offsets are
+    original offsets. If a finding reaches the edge of an excerpt and the scan budget does not
+    cover a rescan of the whole reading, the findings of the excerpts count as they are."""
+    rescan = budget.start(reading)
+    parts = reading.parts
+    if parts is not None:
+        found = _excerpt_findings(reading, parts, text, keys, placeholders, cut=not rescan)
+        if found is not None:
+            return found
+        budget.rescan(reading)
+    return _reading_findings(
+        normalize(reading.text),
+        reading.text,
+        text,
+        keys,
+        placeholders,
+        values=reading.shows_values,
+    )
+
+
+def _excerpt_findings(
+    reading: Reading,
+    parts: tuple[Excerpt, ...],
+    text: str,
+    keys: Sequence[str],
+    placeholders: list[tuple[int, int]],
+    *,
+    cut: bool = False,
+) -> set[Finding] | None:
+    """Findings of ``reading`` in its excerpts; ``None`` if one may continue outside them,
+    unless ``cut``: then such a finding counts as the excerpt shows it (fail closed)."""
+    found: set[Finding] = set()
+    for part in parts:
+        excerpt = reading.text[part.start : part.end]
+        for finding in _reading_findings(
+            normalize(excerpt),
+            excerpt,
+            text,
+            keys,
+            placeholders,
+            offset=part.start,
+            values=reading.shows_values,
+        ):
+            if not part.reports(finding.start, finding.end):
+                continue
+            if not cut and part.touches_edge(finding.start, finding.end, len(text)):
+                return None
+            found.add(finding)
+    return found
+
+
+def _ends_at_break(finding: Finding, reading: Reading, first: SpanIndex) -> bool:
+    """True if a finding of a further reading runs over a line break of the original that the
+    reading joined (see ``scan``)."""
+    if finding.entity in _STRUCTURED:
+        return reading.spans_joined_break(finding.start, finding.end)
+    return reading.spans_separating_break(finding.start, finding.end) and first.overlaps(
+        finding.entity, finding.start, finding.end
+    )
+
+
+def _reading_findings(
+    normalized: NormalizedText,
+    reading: str,
+    text: str,
+    keys: Sequence[str],
+    placeholders: list[tuple[int, int]],
+    *,
+    offset: int = 0,
+    values: bool = True,
+) -> set[Finding]:
+    """Findings of one reading of ``text`` or of an excerpt of it that starts at ``offset``;
+    ``normalized`` is the analysis view of ``reading`` (the reading or the excerpt). Without
+    ``values`` only the recognizers of secrets, markers and terms run (``Reading.shows_values``).
+    """
     view = match_view(normalized.analysis)
     if len(view) != len(normalized.analysis):
         raise ScanError("MAPPING_INCONSISTENT")
     candidates = [
-        *find_emails(view),
-        *find_ch_phones(view),
-        *find_international_phones(view),
-        *find_ibans(view),
-        *find_ahv(view),
-        *find_payment_cards(view),
-        *find_chain_candidates(view),
         *find_secrets(view),
-        *find_ip_addresses(view),
         *find_markers(view),
         *find_custom_terms(view, keys),
     ]
+    if values:
+        candidates += [
+            *find_emails(view),
+            *find_ch_phones(view),
+            *find_international_phones(view),
+            *find_ibans(view),
+            *find_ahv(view),
+            *find_payment_cards(view),
+            *find_chain_candidates(view),
+            *find_ip_addresses(view),
+        ]
     candidates = _without_double_matches(candidates, len(view))
-    placeholders = _placeholder_spans(text)
     findings: set[Finding] = set()
     for candidate in candidates:
-        start, end = _to_original(normalized, text, candidate)
-        for piece_start, piece_end in _outside(start, end, placeholders, text):
+        start, end = _to_original(normalized, reading, candidate)
+        for piece_start, piece_end in _outside(start + offset, end + offset, placeholders, text):
             findings.add(
                 Finding(
                     entity=candidate.entity,
@@ -120,10 +261,7 @@ def _scan(text: str, custom_terms: Sequence[str]) -> list[Finding]:
                     recognizer=candidate.recognizer,
                 )
             )
-    return sorted(
-        findings,
-        key=lambda item: (item.start, item.end, item.entity.value, item.recognizer, item.certainty),
-    )
+    return findings
 
 
 def _placeholder_spans(text: str) -> list[tuple[int, int]]:
@@ -208,12 +346,13 @@ def _coverage(size: int, items: Iterable[Candidate], base: bytearray | None = No
     return covered
 
 
-def _to_original(normalized: NormalizedText, text: str, candidate: Candidate) -> tuple[int, int]:
+def _to_original(normalized: NormalizedText, reading: str, candidate: Candidate) -> tuple[int, int]:
     start, end = normalized.to_original(candidate.start, candidate.end)
-    # The mapped end may include removed invisible characters after the match: trim them.
-    while end - 1 > start and is_removable(text[end - 1]):
+    # The mapped end may include characters after the match that the view of this reading
+    # removed: trim them.
+    while end - 1 > start and is_removable(reading[end - 1]):
         end -= 1
-    if not 0 <= start < end <= len(text):
+    if not 0 <= start < end <= len(reading):
         raise ScanError("MAPPING_INCONSISTENT")
     return start, end
 

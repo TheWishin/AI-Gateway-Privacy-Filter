@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import pytest
-from gw_privacy import resolve
+from gw_privacy import resolve, rules
 from gw_privacy.output import check_output, drop_unfinished_word
 from gw_privacy.testing import FailingDetector, ScriptedDetector, StaticDetector
 from gw_privacy.types import (
@@ -207,6 +207,20 @@ def test_scanner_exception_blocks_with_internal_error(
     assert result.block_reason is BlockReason.INTERNAL_ERROR
     assert result.text is None
     assert "noah" not in repr(result)
+
+
+def test_not_analyzable_answer_is_a_policy_block(
+    scanner: FakeScanner, policy: PolicySnapshot
+) -> None:
+    # R-17-13: an answer that cannot be analysed is withheld as a policy block.
+    scanner.error = rules.NotAnalyzableError("FORBIDDEN_CHARACTER")
+    result = check_output("Kopie an noah@example.test", KNOWN, policy)
+    assert result.decision is Action.BLOCK
+    assert result.block_reason is BlockReason.NOT_ANALYZABLE
+    assert result.text is None
+    assert _nonzero(result) == {}
+    scanner.error = rules.ScanError("SCAN_FAILED")
+    assert check_output("Hallo", KNOWN, policy).block_reason is BlockReason.INTERNAL_ERROR
 
 
 def test_detector_problems_block(scanner: FakeScanner, policy: PolicySnapshot) -> None:

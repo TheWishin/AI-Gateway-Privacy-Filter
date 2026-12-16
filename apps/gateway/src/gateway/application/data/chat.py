@@ -19,7 +19,6 @@ from typing import Final
 from gw_privacy import pipeline
 from gw_privacy.types import (
     Action,
-    BlockReason,
     InspectionResult,
     OutputCheckResult,
     PolicySnapshot,
@@ -35,6 +34,7 @@ from gateway.application.data.common import (
     load_policy,
     log_failure,
     merge_counts,
+    policy_block_reason,
     privacy_headers,
     require_components,
     unavailable,
@@ -313,13 +313,15 @@ class _ChatRun:
             audit.finish_failed(ErrorCode.PRIVACY_UNAVAILABLE, dispatched=True)
             raise unavailable(dispatched=True, stage="output", headers=headers) from None
         if output.decision is Action.BLOCK or output.text is None:
-            if output.block_reason is BlockReason.POLICY:
+            reason = policy_block_reason(output.block_reason)
+            if reason is not None:
                 audit.finish_output_blocked(stage)
                 raise OutputBlockedError(
                     category_counts=stage.category_counts,
                     headers=privacy_headers(
                         version_ref=snapshot.version_ref, decision=Action.BLOCK
                     ),
+                    reason=reason,
                 )
             audit.finish_failed(ErrorCode.PRIVACY_UNAVAILABLE, dispatched=True, output=stage)
             raise unavailable(dispatched=True, stage="output", headers=headers)
