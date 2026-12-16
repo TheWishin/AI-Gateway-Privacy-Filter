@@ -12,12 +12,22 @@ never appear in results, exceptions or reason codes. The ``thinking`` field is n
 Requests go only to the configured base URL (loopback, private address or a single-label
 service name such as ``ollama``), without redirects and without proxy settings from the
 environment. Only ``GET /api/tags`` and ``POST /api/chat`` are used; nothing is ever pulled.
+
+Egress limits (security review egress-providers-01 and -02): the name is resolved once per
+connection and the adapter connects only to an address that is loopback or inside
+``allowed_networks``; any other answer of a resolver is refused before text is sent
+(``UNAVAILABLE``). Every classify call has one total deadline (``timeout_s``) over pin check
+and chat, enforced on each network operation (``gw_inference.transport``). Bodies are read as a
+stream with ``Accept-Encoding: identity``: a ``Content-Encoding``, a ``Content-Length`` over
+the cap or more than ``_MAX_BODY_BYTES`` read are refused without decompressing or buffering.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
@@ -25,6 +35,8 @@ from typing import Final
 import httpx
 from gw_privacy.classifier_contract import build_messages, output_json_schema, resolve_model_output
 from gw_privacy.types import ClassificationContext, DetectionResult, DetectionStatus
+
+from gw_inference.transport import AddressCheck, DeadlineTransport, IPAddress, deadline_scope
 
 _SEED: Final = 1337
 _KEEP_ALIVE: Final = "10m"
@@ -36,6 +48,10 @@ _MAX_PREDICT: Final = 2048
 _MAX_BODY_BYTES: Final = 1_048_576
 _DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 _SINGLE_LABEL_HOST: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+_CONNECT_TIMEOUT_S: Final = 5.0
+#: Fixed, neutral user agent (no version details).
+_USER_AGENT: Final = "gateway-ai"
+_LIMITS: Final = httpx.Limits(max_connections=8, max_keepalive_connections=4, keepalive_expiry=30.0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +65,8 @@ class OllamaSettings:
     num_ctx: int = 8192
     #: Upper bound for the text length sent to the model, in code points.
     max_chars: int = 12_000
+    #: Internal networks (CIDR) besides loopback whose addresses may serve the classifier.
+    allowed_networks: tuple[str, ...] = ()
 
 
 class _Incomplete(Exception):
@@ -63,9 +81,12 @@ class OllamaClassifier:
     """``LocalClassifier`` backed by a local Ollama runtime."""
 
     def __init__(self, settings: OllamaSettings, client: httpx.Client | None = None) -> None:
+        """``client`` exists for tests and is used as given; without it the adapter builds its
+        own hardened client (peer address check, deadline, no redirects, no proxies)."""
         self._settings = settings
-        self._client = client
         self._base_url = _validated_base_url(settings)
+        networks = _validated_networks(settings.allowed_networks)
+        self._client = client if client is not None else build_client(networks)
 
     @property
     def label(self) -> str:
@@ -80,10 +101,12 @@ class OllamaClassifier:
             return DetectionResult.incomplete("ADAPTER_FAULT", detector=self.label)
 
     def check_ready(self) -> bool:
-        """True if the runtime answers and the pinned model (and digest) is present."""
+        """True if the runtime answers from an allowed address within the deadline and the
+        pinned model (and digest) is present. Sends no text."""
+        deadline = time.monotonic() + self._settings.timeout_s
         try:
-            with self._session() as client:
-                self._check_pin(client)
+            with deadline_scope(deadline):
+                self._check_pin(deadline)
         except Exception:  # noqa: BLE001 - readiness is a yes/no answer
             return False
         return True
@@ -121,19 +144,18 @@ class OllamaClassifier:
                 "num_predict": num_predict,
             },
         }
-        with self._session() as client:
+        # One total deadline for pin check and chat (INV-LAI-10).
+        deadline = time.monotonic() + settings.timeout_s
+        with deadline_scope(deadline):
             if settings.expected_digest is not None:
-                self._check_pin(client)
-            body = self._request(client, "POST", "/api/chat", payload)
+                self._check_pin(deadline)
+            body = self._request("POST", "/api/chat", payload, deadline)
         content = _chat_content(body, num_predict=num_predict, num_ctx=settings.num_ctx)
         return resolve_model_output(content, text, detector=self.label)
 
-    def _session(self) -> _Session:
-        return _Session(self._client, self._settings.timeout_s)
-
-    def _check_pin(self, client: httpx.Client) -> None:
+    def _check_pin(self, deadline: float) -> None:
         """Raise unless the configured model is installed (with the expected digest)."""
-        body = self._request(client, "GET", "/api/tags", None)
+        body = self._request("GET", "/api/tags", None, deadline)
         models = body.get("models")
         if not isinstance(models, list):
             raise _Incomplete("RESPONSE_INVALID")
@@ -151,51 +173,83 @@ class OllamaClassifier:
             raise _Incomplete("MODEL_PIN_MISMATCH")
 
     def _request(
-        self, client: httpx.Client, method: str, path: str, payload: Mapping[str, object] | None
+        self, method: str, path: str, payload: Mapping[str, object] | None, deadline: float
     ) -> Mapping[str, object]:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise _Incomplete("TIMEOUT")
         try:
-            response = client.request(
+            with self._client.stream(
                 method,
                 self._base_url + path,
                 json=payload,
-                timeout=self._settings.timeout_s,
+                timeout=httpx.Timeout(left, connect=min(_CONNECT_TIMEOUT_S, left)),
                 follow_redirects=False,
-            )
+            ) as response:
+                raw = _read_body(response, deadline)
         except httpx.TimeoutException:
             raise _Incomplete("TIMEOUT") from None
         except httpx.HTTPError:
             raise _Incomplete("UNAVAILABLE") from None
-        if response.status_code != httpx.codes.OK:
-            raise _Incomplete("HTTP_ERROR")
-        if len(response.content) > _MAX_BODY_BYTES:
-            raise _Incomplete("RESPONSE_INVALID")
         try:
-            body = response.json()
-        except ValueError:
+            body = json.loads(raw)
+        except (ValueError, RecursionError):
             raise _Incomplete("RESPONSE_INVALID") from None
         if not isinstance(body, dict):
             raise _Incomplete("RESPONSE_INVALID")
         return body
 
 
-class _Session:
-    """Uses the injected client, or a short-lived client without redirects and proxies."""
+def build_client(
+    networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+) -> httpx.Client:
+    """Hardened client like the provider egress client: connects only to loopback or
+    ``networks``, deadline on every network operation, no redirects, no proxy or certificate
+    settings from the environment, bounded connection pool, no compressed answers."""
+    return httpx.Client(
+        transport=DeadlineTransport(limits=_LIMITS, address_allowed=_address_check(networks)),
+        follow_redirects=False,
+        max_redirects=0,
+        trust_env=False,
+        headers={
+            "Accept": "application/json",
+            "Accept-Encoding": "identity",
+            "User-Agent": _USER_AGENT,
+        },
+    )
 
-    def __init__(self, client: httpx.Client | None, timeout_s: float) -> None:
-        self._injected = client
-        self._timeout_s = timeout_s
-        self._owned: httpx.Client | None = None
 
-    def __enter__(self) -> httpx.Client:
-        if self._injected is not None:
-            return self._injected
-        self._owned = httpx.Client(timeout=self._timeout_s, follow_redirects=False, trust_env=False)
-        return self._owned
+def _address_check(
+    networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+) -> AddressCheck:
+    def allowed(address: IPAddress) -> bool:
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+            address = address.ipv4_mapped
+        return address.is_loopback or any(address in network for network in networks)
 
-    def __exit__(self, *_exc: object) -> None:
-        if self._owned is not None:
-            self._owned.close()
-            self._owned = None
+    return allowed
+
+
+def _read_body(response: httpx.Response, deadline: float) -> bytes:
+    """Raw body of a 200 answer, read as a stream and never decompressed. Error bodies are
+    not read."""
+    if response.status_code != httpx.codes.OK:
+        raise _Incomplete("HTTP_ERROR")
+    encoding = response.headers.get("content-encoding", "identity").strip().lower()
+    if encoding not in ("", "identity"):
+        raise _Incomplete("RESPONSE_INVALID")
+    declared = response.headers.get("content-length", "").strip()
+    if declared and (not declared.isdigit() or int(declared) > _MAX_BODY_BYTES):
+        raise _Incomplete("RESPONSE_INVALID")
+    buffer = bytearray()
+    # Identity encoding is checked above, so these are the bytes as sent.
+    for chunk in response.iter_bytes():
+        buffer += chunk
+        if len(buffer) > _MAX_BODY_BYTES:
+            raise _Incomplete("RESPONSE_INVALID")
+        if time.monotonic() > deadline:
+            raise _Incomplete("TIMEOUT")
+    return bytes(buffer)
 
 
 def _chat_content(body: Mapping[str, object], *, num_predict: int, num_ctx: int) -> str:
@@ -258,6 +312,35 @@ def _validated_base_url(settings: OllamaSettings) -> str:
     port = f":{url.port}" if url.port is not None else ""
     host = f"[{url.host}]" if ":" in url.host else url.host
     return f"{url.scheme}://{host}{port}"
+
+
+def _validated_networks(
+    values: tuple[str, ...],
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    """Internal networks only; ``ValueError`` (without the value) for anything else."""
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for value in values:
+        try:
+            network = ipaddress.ip_network(value.strip(), strict=True)
+        except (ValueError, TypeError, AttributeError):
+            raise ValueError("Ollama-Netze müssen CIDR-Angaben sein.") from None
+        if not is_internal_network(network):
+            raise ValueError("Ollama-Netze müssen interne Adressbereiche sein.")
+        networks.append(network)
+    return tuple(networks)
+
+
+def is_internal_network(network: ipaddress.IPv4Network | ipaddress.IPv6Network) -> bool:
+    """Private or loopback range; never link-local, multicast, unspecified or reserved."""
+    return (
+        network.is_private
+        and not network.is_link_local
+        and not network.is_multicast
+        and not network.is_unspecified
+        and not network.is_reserved
+        and not network.network_address.is_unspecified
+        and network.prefixlen >= (8 if network.version == 4 else 16)
+    )
 
 
 def _is_internal_host(host: str) -> bool:

@@ -13,10 +13,17 @@ from gateway.bootstrap import create_app
 from gateway.platform.config import Settings, load_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+#: Host name of Starlette's ``TestClient``. Allowed in test settings only; the production
+#: default serves loopback names only (``gateway.platform.hosts.LOOPBACK_HOSTS``).
+TEST_HOST = "testserver"
+TEST_ORIGIN = f"http://{TEST_HOST}"
 TEST_ENV = {
     "GATEWAY_ADMIN_PASSWORD": "test-only-password-0001",
     "GATEWAY_KEY_PEPPER": "test-only-pepper-000000000000000000000001",
+    "GATEWAY_ALLOWED_HOSTS": TEST_HOST,
 }
+#: What a current browser sends with a same-origin ``fetch`` of the console (CS-05).
+SAME_ORIGIN_HEADERS = {"Sec-Fetch-Site": "same-origin", "Origin": TEST_ORIGIN}
 
 
 @pytest.fixture

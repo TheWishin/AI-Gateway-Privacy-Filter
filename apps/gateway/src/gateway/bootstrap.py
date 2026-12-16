@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 from fastapi import FastAPI
 
-from gateway.adapters.detection import build_detector
+from gateway.adapters.detection import build_classifier_probe, build_detector
 from gateway.adapters.persistence.sqlite import build_stores
 from gateway.adapters.providers import build_provider_registry
 from gateway.adapters.providers.registry import REAL_PROVIDERS
@@ -82,8 +82,19 @@ def build_services(settings: Settings) -> Services:
         ),
     )
     detector = _optional("detector", lambda: build_detector(settings))
+    classifier_ready = build_classifier_probe(detector)
+    if classifier_ready is not None:
+        # Start check (ADR-003 item 4): pin check without text. A runtime that is not ready yet
+        # does not stop the start (compose starts both services together); /health/ready stays
+        # 503 and every request fails closed until the check passes.
+        classifier_ready()
     return Services(
-        settings=settings, secrets=secrets, stores=stores, providers=providers, detector=detector
+        settings=settings,
+        secrets=secrets,
+        stores=stores,
+        providers=providers,
+        detector=detector,
+        classifier_ready=classifier_ready,
     )
 
 
@@ -99,5 +110,5 @@ def create_app(settings: Settings, services: Services | None = None) -> FastAPI:
     install_error_handlers(app)
     include_routers(app)
     mount_web_ui(app, settings.web_dist)
-    app.add_middleware(GatewayMiddleware)
+    app.add_middleware(GatewayMiddleware, allowed_hosts=settings.allowed_hosts)
     return app

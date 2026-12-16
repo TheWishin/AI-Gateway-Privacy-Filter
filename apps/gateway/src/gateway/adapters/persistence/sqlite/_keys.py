@@ -26,7 +26,7 @@ from gateway.adapters.persistence.sqlite._db import (
     now,
     req_text,
 )
-from gateway.domain.stores import ApiKeyRecord, IssuedApiKey, StoreError
+from gateway.domain.stores import ApiKeyRecord, IssuedApiKey, RevokeOutcome, StoreError
 
 _ALPHABET: Final = "abcdefghijklmnopqrstuvwxyz0123456789"
 _SECRET = re.compile(r"gwk_([a-z0-9]{8})_[A-Za-z0-9_-]{43}")
@@ -129,22 +129,37 @@ class SqliteApiKeyStore:
         return _record(row)
 
     def revoke(self, key_id: str, *, actor: str) -> bool:
+        return self.revoke_once(key_id, actor=actor) is not None
+
+    def revoke_once(self, key_id: str, *, actor: str) -> RevokeOutcome | None:
         req_text(actor)
         with self._db.tx() as conn:
-            row = conn.execute(
-                select(s.api_keys.c.id, s.api_keys.c.revoked_at).where(
+            known = conn.execute(
+                select(s.api_keys.c.revoked_at).where(
                     s.api_keys.c.tenant_id == TENANT, s.api_keys.c.id == key_id
                 )
             ).first()
-            if row is None:
-                return False
-            if row.revoked_at is None:
-                conn.execute(
-                    update(s.api_keys)
-                    .where(s.api_keys.c.tenant_id == TENANT, s.api_keys.c.id == key_id)
-                    .values(revoked_at=enc(now()), revoked_by=actor)
+            if known is None:
+                return None
+            # Only a key that is not revoked yet changes: ``revoked_at`` keeps the first time,
+            # and of two revocations of the same key only one reports ``revoked`` (W1).
+            changed = conn.execute(
+                update(s.api_keys)
+                .where(
+                    s.api_keys.c.tenant_id == TENANT,
+                    s.api_keys.c.id == key_id,
+                    s.api_keys.c.revoked_at.is_(None),
                 )
-        return True
+                .values(revoked_at=enc(now()), revoked_by=actor)
+            ).rowcount
+            # Both statements run in one write transaction: nobody revokes in between. Any
+            # other count (a driver that reports -1, an update that something skipped) fails
+            # closed and rolls back, so a key that stays valid is never reported as revoked.
+            if known.revoked_at is None and changed == 1:
+                return "revoked"
+            if known.revoked_at is not None and changed == 0:
+                return "already_revoked"
+            raise StoreError()
 
     def list(self, service_account_id: str) -> Sequence[ApiKeyRecord]:
         with self._db.tx(read_only=True) as conn:

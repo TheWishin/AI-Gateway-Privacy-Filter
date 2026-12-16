@@ -48,10 +48,25 @@ TEN_CODES = [
 MODEL_ID = "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
 
 
+LOGIN_D1 = (
+    "Every well-formed attempt counts against the login limits (per client and global, 429 with\n"
+    "`Retry-After`). Requests that cannot be a login of the console are refused before, without\n"
+    "counting: `Sec-Fetch-Site` other than `same-origin`, an `Origin` that is not an allowed\n"
+    "host (`null` included) or, without `Sec-Fetch-Site`, not exactly the request's own origin\n"
+    "give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a body not declared as\n"
+    "`application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).\n"
+)
+HOST_D1 = (
+    "D1 deviation (ADR-023 AB-10): a request whose `Host` header is missing, repeated or not an\n"
+    "allowed host name is answered 400 `INVALID_REQUEST` before routing, on every path.\n"
+)
+
+
 def _auth_paths() -> dict[str, Any]:
     login = {
         "operationId": "login",
         "summary": "Demo administrator login (D1 proposal, ADR-010)",
+        "description": LOGIN_D1,
         "x-d1-proposal": "ADR-010",
         "security": [],
         "requestBody": {
@@ -69,6 +84,8 @@ def _auth_paths() -> dict[str, Any]:
             },
             "400": {"$ref": "#/components/responses/InvalidRequest"},
             "401": {"$ref": "#/components/responses/Unauthenticated"},
+            "403": {"$ref": "#/components/responses/Forbidden"},
+            "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
             "429": {"$ref": "#/components/responses/RateLimited"},
         },
     }
@@ -79,6 +96,7 @@ def _auth_paths() -> dict[str, Any]:
         "security": [{"sessionCookie": [], "csrfToken": []}],
         "responses": {
             "204": {"description": "Session ended, cookie cleared."},
+            "400": {"$ref": "#/components/responses/InvalidRequest"},
             "401": {"$ref": "#/components/responses/Unauthenticated"},
             "403": {"$ref": "#/components/responses/Forbidden"},
         },
@@ -215,6 +233,15 @@ def _patch_paths(paths: dict[str, Any]) -> None:
     activate = paths["/api/v1/policies/{policy_id}/activate"]
     activate["post"] = _with_d1_note(activate["post"], ACTIVATE_D1)
 
+    for health in ("/health/live", "/health/ready"):
+        operation = paths[health]["get"]
+        responses = {
+            **operation["responses"],
+            "400": {"$ref": "#/components/responses/InvalidRequest"},
+        }
+        operation["responses"] = dict(sorted(responses.items()))
+        paths[health]["get"] = _with_d1_note(operation, HOST_D1)
+
     configs = paths["/api/v1/provider-configs"]
     configs["post"] = _with_d1_note(configs["post"], PROVIDER_CONFIGS_D1)
     body = configs["post"]["requestBody"]["content"]["application/json"]
@@ -233,7 +260,16 @@ def main() -> None:
         "login and logout routes and csrf_token on Me (ADR-010), policy definition "
         "schema_version 2 with IP_ADDRESS and custom_terms (AEV-02), model and model_alias on "
         "provider configs, detector on the preview response. Error codes are reduced to the "
-        "ten codes of Master v0.2 section 06."
+        "ten codes of Master v0.2 section 06.\n\n"
+        "Inbound rules of D1 (ADR-023 AB-2, AB-10): every path answers 400 INVALID_REQUEST "
+        "before routing when the Host header is not an allowed host name (127.0.0.1, "
+        "localhost and [::1] with any port, plus GATEWAY_ALLOWED_HOSTS). A request with an "
+        "Authorization header and the session cookie together is answered 401 "
+        "UNAUTHENTICATED (CK-03). A state-changing request with the session cookie needs, "
+        "besides X-CSRF-Token, Sec-Fetch-Site same-origin (an Origin, if sent, of an allowed "
+        "host) or, without Sec-Fetch-Site, an Origin exactly equal to the request's own origin "
+        "(scheme, host and port of the Host header; never null); otherwise 403 FORBIDDEN with "
+        "details.reason CSRF_CHECK_FAILED (CS-05)."
     )
     out: dict[str, Any] = {
         "openapi": source["openapi"],

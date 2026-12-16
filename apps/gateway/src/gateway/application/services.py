@@ -29,6 +29,9 @@ class Services:
     stores: Stores | None = None
     providers: ProviderRegistry | None = None
     detector: LocalClassifier | None = None
+    #: Readiness of the classifier runtime (cached pin check); ``None`` if the detector has no
+    #: runtime. Only ``/health/ready`` and the start check use it; every request still checks.
+    classifier_ready: Callable[[], bool] | None = None
     clock: Callable[[], datetime] = field(default=utc_now)
     #: D1-10: demo admin sessions, login throttling, cursor key (process memory only).
     control: ControlPlaneState = field(default_factory=ControlPlaneState)

@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Final, Literal
 from urllib.parse import urlsplit
 
+from gateway.platform.hosts import LOOPBACK_HOSTS, canonical_host
+
 MIN_ADMIN_PASSWORD_LENGTH: Final = 12
 MIN_PEPPER_LENGTH: Final = 32
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
@@ -22,6 +24,9 @@ _DIGEST = re.compile(r"[a-f0-9]{64}")
 DEFAULT_OLLAMA_URL: Final = "http://127.0.0.1:11434"
 #: Host names besides loopback addresses that may serve the classifier: the compose service.
 OLLAMA_INTERNAL_HOSTS: Final = frozenset({"ollama"})
+#: Internal network of the classifier in compose.yaml (network ``classifier``). Besides loopback,
+#: which is always allowed, the classifier adapter connects only to addresses in these networks.
+DEFAULT_OLLAMA_ALLOWED_CIDRS: Final = ("10.213.89.0/28",)
 
 ClassifierKind = Literal["heuristic", "ollama"]
 
@@ -80,8 +85,15 @@ class Settings:
     ollama_model: str = ""
     ollama_digest: str | None = None
     ollama_timeout_s: float = 20.0
+    #: Networks (CIDR) besides loopback whose addresses may serve the classifier.
+    ollama_allowed_cidrs: tuple[str, ...] = DEFAULT_OLLAMA_ALLOWED_CIDRS
     #: ``Secure`` flag on cookies. Off only when bound to a loopback address (ADR-023 AB-2).
     cookie_secure: bool = True
+    #: Canonical host names the gateway answers under, each with any port (ADR-023 AB-10).
+    #: Other ``Host`` headers get 400 before routing; ``Origin`` must name one of them (CS-05).
+    allowed_hosts: frozenset[str] = LOOPBACK_HOSTS
+    #: The operator states that a non-loopback bind is published on 127.0.0.1 only (container).
+    published_on_loopback_only: bool = False
 
     @property
     def is_loopback(self) -> bool:
@@ -92,7 +104,7 @@ REAL_PROVIDERS: Final = ("openai", "anthropic", "gemini")
 
 
 def _is_loopback(host: str) -> bool:
-    if host == "localhost":
+    if host.lower() == "localhost":
         return True
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -125,6 +137,26 @@ def _float(environ: Mapping[str, str], name: str, default: float, low: float, hi
     return value
 
 
+def _allowed_hosts(environ: Mapping[str, str], bind_host: str) -> frozenset[str]:
+    """Loopback names, a loopback bind address and the names from ``GATEWAY_ALLOWED_HOSTS``
+    (comma separated, without port, scheme or wildcard)."""
+    names = set(LOOPBACK_HOSTS)
+    bind_name = canonical_host(bind_host)
+    if bind_name is not None and _is_loopback(bind_host):
+        names.add(bind_name)
+    for entry in environ.get("GATEWAY_ALLOWED_HOSTS", "").split(","):
+        if not entry.strip():
+            continue
+        name = canonical_host(entry.strip())
+        if name is None:
+            raise ConfigError(
+                "GATEWAY_ALLOWED_HOSTS enthält einen ungültigen Eintrag. Erlaubt sind Hostnamen "
+                "und IP-Adressen ohne Port, Schema und Platzhalter, durch Kommas getrennt."
+            )
+        names.add(name)
+    return frozenset(names)
+
+
 def _ollama_url(raw: str) -> str:
     """Only an internal classifier runtime (INV-07, INV-11): http(s), a loopback address or the
     compose service ``ollama``, no credentials, path, query or fragment. Returns the base URL
@@ -149,6 +181,34 @@ def _ollama_url(raw: str) -> str:
     ):
         raise ConfigError(message)
     return f"{parts.scheme}://{parts.netloc}"
+
+
+def _ollama_allowed_cidrs(raw: str) -> tuple[str, ...]:
+    """Internal networks only (egress-providers-01): private, not link-local, multicast,
+    unspecified or reserved, IPv4 prefix at least /8, IPv6 at least /16, no host bits."""
+    message = (
+        "GATEWAY_OLLAMA_ALLOWED_CIDRS muss interne Netze in CIDR-Form enthalten, durch Kommas "
+        f"getrennt, zum Beispiel {DEFAULT_OLLAMA_ALLOWED_CIDRS[0]} (Loopback ist immer erlaubt)."
+    )
+    values = tuple(part.strip() for part in raw.split(",") if part.strip())
+    if not values:
+        raise ConfigError(message)
+    for value in values:
+        try:
+            network = ipaddress.ip_network(value, strict=True)
+        except ValueError:
+            raise ConfigError(message) from None
+        if not (
+            network.is_private
+            and not network.is_link_local
+            and not network.is_multicast
+            and not network.is_unspecified
+            and not network.is_reserved
+            and not network.network_address.is_unspecified
+            and network.prefixlen >= (8 if network.version == 4 else 16)
+        ):
+            raise ConfigError(message)
+    return values
 
 
 def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
@@ -195,6 +255,10 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
             "GATEWAY_OLLAMA_MODEL und dessen SHA-256-Digest in GATEWAY_OLLAMA_DIGEST."
         )
     ollama_url = _ollama_url(env.get("GATEWAY_OLLAMA_URL", "").strip() or DEFAULT_OLLAMA_URL)
+    cidrs_raw = env.get("GATEWAY_OLLAMA_ALLOWED_CIDRS", "").strip()
+    ollama_allowed_cidrs = (
+        _ollama_allowed_cidrs(cidrs_raw) if cidrs_raw else DEFAULT_OLLAMA_ALLOWED_CIDRS
+    )
 
     providers: dict[str, ProviderEnv] = {}
     for provider in REAL_PROVIDERS:
@@ -208,15 +272,19 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     web_dist_raw = env.get("GATEWAY_WEB_DIST")
     web_dist = Path(web_dist_raw) if web_dist_raw else None
 
-    cookie_secure = _bool(env, "GATEWAY_COOKIE_SECURE", default=not _is_loopback(bind_host))
-    # In a container the gateway binds 0.0.0.0 while compose publishes the port on 127.0.0.1
-    # only; the operator states that explicitly.
+    # D1 runs on the local machine only (ADR-023 AB-10): plain HTTP, no TLS. A bind beyond
+    # loopback would put the admin password, gateway keys and raw text on the network. In a
+    # container the gateway binds 0.0.0.0 while the port is published on 127.0.0.1 only; the
+    # operator states that explicitly (compose.yaml), and the start logs a warning.
     loopback_published = _bool(env, "GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY", default=False)
-    if not cookie_secure and not (_is_loopback(bind_host) or loopback_published):
+    if not (_is_loopback(bind_host) or loopback_published):
         raise ConfigError(
-            "GATEWAY_COOKIE_SECURE=false ist nur erlaubt, wenn das Gateway an 127.0.0.1 "
-            "oder localhost gebunden ist."
+            "GATEWAY_BIND_HOST muss 127.0.0.1, ::1 oder localhost sein. Eine andere Adresse ist "
+            "nur im Container erlaubt, wenn der Port ausschliesslich auf 127.0.0.1 "
+            "veröffentlicht ist (zum Beispiel 127.0.0.1:8080:8080) und "
+            "GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true gesetzt ist."
         )
+    cookie_secure = _bool(env, "GATEWAY_COOKIE_SECURE", default=not _is_loopback(bind_host))
 
     return Settings(
         admin_password=Secret(password),
@@ -233,5 +301,8 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         ollama_model=ollama_model,
         ollama_digest=ollama_digest,
         ollama_timeout_s=_float(env, "GATEWAY_OLLAMA_TIMEOUT_S", 20.0, 1.0, 120.0),
+        ollama_allowed_cidrs=ollama_allowed_cidrs,
         cookie_secure=cookie_secure,
+        allowed_hosts=_allowed_hosts(env, bind_host),
+        published_on_loopback_only=loopback_published,
     )

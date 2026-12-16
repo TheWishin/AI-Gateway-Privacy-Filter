@@ -15,6 +15,8 @@ from gateway.domain.stores import Stores
 from gateway.platform.config import Settings, load_settings
 from sqlalchemy import Engine, event
 
+from tests.conftest import TEST_HOST
+
 PEPPER = "test-only-pepper-000000000000000000000001"
 
 
@@ -24,6 +26,7 @@ def make_settings(path: Path, pepper: str = PEPPER) -> Settings:
             "GATEWAY_ADMIN_PASSWORD": "test-only-password-0001",
             "GATEWAY_KEY_PEPPER": pepper,
             "GATEWAY_DATABASE_PATH": str(path),
+            "GATEWAY_ALLOWED_HOSTS": TEST_HOST,
         }
     )
 
@@ -90,6 +93,44 @@ def failing_admin_events(path: Path) -> Iterator[None]:
     finally:
         with closing(sqlite3.connect(path)) as con:
             con.execute("DROP TRIGGER test_admin_events_fail")
+
+
+@contextmanager
+def skipping_key_updates(path: Path) -> Iterator[None]:
+    """Every ``UPDATE`` of ``api_keys`` is skipped without an error while the block runs (a
+    trigger with ``RAISE(IGNORE)``): the statement succeeds and reports 0 changed rows."""
+    with closing(sqlite3.connect(path)) as con:
+        con.execute(
+            "CREATE TRIGGER test_api_keys_skip BEFORE UPDATE ON api_keys "
+            "BEGIN SELECT RAISE(IGNORE); END"
+        )
+    try:
+        yield
+    finally:
+        with closing(sqlite3.connect(path)) as con:
+            con.execute("DROP TRIGGER test_api_keys_skip")
+
+
+@contextmanager
+def failing_statement(pattern: str) -> Iterator[list[str]]:
+    """The first statement that matches ``pattern`` (from its start, case-insensitive, ``.``
+    matches newlines) fails once with a driver error. Applies to every engine while the block
+    runs; the list receives the verb of the failed statement."""
+    statement_re = re.compile(pattern, re.IGNORECASE | re.DOTALL)
+    failed: list[str] = []
+
+    def before_cursor_execute(*args: object) -> None:
+        statement = args[2]
+        assert isinstance(statement, str)
+        if not failed and statement_re.match(statement.lstrip()) is not None:
+            failed.append(statement.split(maxsplit=1)[0].upper())
+            raise sqlite3.OperationalError("synthetic I/O fault")
+
+    event.listen(Engine, "before_cursor_execute", before_cursor_execute)
+    try:
+        yield failed
+    finally:
+        event.remove(Engine, "before_cursor_execute", before_cursor_execute)
 
 
 @contextmanager

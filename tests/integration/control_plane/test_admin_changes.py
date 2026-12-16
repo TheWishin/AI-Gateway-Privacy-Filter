@@ -3,6 +3,7 @@ its admin event. In-memory fakes; the SQLite side is tested in ``tests/integrati
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterable
 
 import pytest
@@ -10,7 +11,7 @@ from gateway.application.control.use_cases import admin_change
 from gateway.application.services import Services
 from gateway.bootstrap import create_app
 from gateway.domain.auth import Principal
-from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID
+from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID, IssuedApiKey, StoreError, Stores
 from gateway.platform.config import Settings
 from gateway.platform.errors import ErrorCode, GatewayError
 from gw_privacy.policy.defaults import default_policy_document
@@ -191,3 +192,125 @@ def test_an_error_of_the_change_is_passed_on_after_the_rollback(fake_stores: Fak
         raise GatewayError(ErrorCode.NOT_FOUND)
     assert raised.value.code == ErrorCode.NOT_FOUND
     assert fake_stores.audit.admin_events() == []
+
+
+def _issue(stores: Stores) -> IssuedApiKey:
+    return stores.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=30, actor=ADMIN.actor_ref)
+
+
+def _outer_event(stores: Stores) -> None:
+    stores.audit.admin_event(
+        request_id="req_outer0001",
+        actor_ref=ADMIN.actor_ref,
+        event_type="api_key.created",
+        resource_type="api_key",
+        resource_id=None,
+    )
+
+
+def test_unchanged_ends_the_block_without_event_and_stores_nothing(fake_stores: FakeStores) -> None:
+    """A request that changes nothing (W1: revoking a revoked key) ends normally, without an
+    admin event; the block is rolled back, so not even a stray write of it is stored."""
+    before = fake_stores.snapshot()
+    with admin_change(fake_stores.container(), ADMIN, request_id="req_nochange1") as change:
+        _issue(change.stores)
+        change.unchanged()
+    assert fake_stores.snapshot() == before
+
+
+@pytest.mark.parametrize("record_first", [True, False], ids=["record_first", "unchanged_first"])
+def test_a_block_is_either_a_change_or_none(fake_stores: FakeStores, record_first: bool) -> None:
+    before = fake_stores.snapshot()
+    with (
+        pytest.raises(GatewayError) as raised,
+        admin_change(fake_stores.container(), ADMIN, request_id="req_conflict1") as change,
+    ):
+        issued = _issue(change.stores)
+        if record_first:
+            change.record("api_key.created", "api_key", issued.record.key_id)
+            change.unchanged()
+        else:
+            change.unchanged()
+            change.record("api_key.created", "api_key", issued.record.key_id)
+    assert raised.value.code == ErrorCode.PRIVACY_UNAVAILABLE
+    assert fake_stores.snapshot() == before
+
+
+# --- The fake unit of work is as strict as the SQLite one ------------------------------------
+
+
+def test_the_fake_unit_refuses_writes_through_the_outer_stores(fake_stores: FakeStores) -> None:
+    """On SQLite such a write waits for the block's own write lock and fails. Reads outside
+    the block see the state from before it, as SQLite readers do."""
+    outer = fake_stores.container()
+    with fake_stores.unit_of_work.atomic() as tx:
+        issued = _issue(tx)
+        with pytest.raises(StoreError):
+            _issue(outer)
+        with pytest.raises(StoreError):
+            _outer_event(outer)
+        assert outer.api_keys.list(DEMO_SERVICE_ACCOUNT_ID) == []
+    assert outer.api_keys.list(DEMO_SERVICE_ACCOUNT_ID) == [issued.record]
+    assert fake_stores.audit.admin_events() == []
+    _outer_event(outer)  # after the block, the outer stores write again
+    assert len(fake_stores.audit.admin_events()) == 1
+
+
+def test_a_fake_rollback_never_loses_a_write_made_outside_the_block(
+    fake_stores: FakeStores,
+) -> None:
+    """A write outside the block is refused while the block runs, or it is kept: the rollback
+    of the block must not silently undo it."""
+    outer = fake_stores.container()
+    with pytest.raises(LookupError), fake_stores.unit_of_work.atomic() as tx:
+        _issue(tx)
+        try:
+            outside: IssuedApiKey | None = _issue(outer)
+        except StoreError:
+            outside = None
+        raise LookupError("synthetic")
+    expected = [] if outside is None else [outside.record]
+    assert fake_stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID) == expected
+
+
+def test_fake_units_do_not_nest(fake_stores: FakeStores) -> None:
+    with fake_stores.unit_of_work.atomic() as tx:
+        with pytest.raises(StoreError), tx.unit_of_work.atomic():
+            pass
+        issued = _issue(tx)
+    # The refused inner block left the outer one intact.
+    assert fake_stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID) == [issued.record]
+
+
+def test_the_stores_of_a_fake_unit_are_unusable_after_the_block(fake_stores: FakeStores) -> None:
+    with fake_stores.unit_of_work.atomic() as tx:
+        pass
+    with pytest.raises(StoreError):
+        tx.policies.list()
+    with pytest.raises(StoreError):
+        _issue(tx)
+    with pytest.raises(StoreError), tx.unit_of_work.atomic() as again:  # as on SQLite
+        _issue(again)
+    assert fake_stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID) == []
+
+
+@pytest.mark.parametrize("end", ["record", "unchanged"])
+def test_a_fake_block_that_saw_a_store_call_fail_is_not_committed(
+    fake_stores: FakeStores, end: str
+) -> None:
+    """As on SQLite: a store call of the block raised and the block handled it. Neither an
+    event nor "nothing changed" ends such a block as success (503), and nothing is kept."""
+    fake_stores.policies.fail = True
+    before = fake_stores.snapshot()
+    with (
+        pytest.raises(GatewayError) as raised,
+        admin_change(fake_stores.container(), ADMIN, request_id="req_swallow01") as change,
+    ):
+        with contextlib.suppress(StoreError):
+            change.stores.policies.create(default_policy_document(), actor=ADMIN.actor_ref)
+        if end == "record":
+            change.record("policy.created", "policy", None)
+        else:
+            change.unchanged()
+    assert raised.value.code == ErrorCode.PRIVACY_UNAVAILABLE
+    assert fake_stores.snapshot() == before

@@ -5,6 +5,11 @@
 Cookie: ``__Host-gw_session`` with ``Secure`` (``gw_session`` only when ``cookie_secure`` is off
 on loopback), ``HttpOnly``, ``SameSite=Strict``, ``Path=/``, no ``Domain``, no ``Max-Age``
 (the lifetime is enforced on the server). The CSRF token is returned in the body only.
+
+Login throttling counts every well-formed attempt. A request that cannot be a login attempt of
+the console is refused first and not counted: cross-site Fetch Metadata or a foreign ``Origin``
+(403 ``CSRF_CHECK_FAILED``) and a body not declared as JSON (415). Otherwise any web page open
+in the admin's browser could fill the admin's own window with simple cross-site posts.
 """
 
 from __future__ import annotations
@@ -17,12 +22,17 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from gateway.api.context import get_request_id, get_services
-from gateway.api.deps import admin_mutation_principal, current_session, session_cookie_name
+from gateway.api.deps import (
+    admin_mutation_principal,
+    check_request_origin,
+    current_session,
+    session_cookie_name,
+)
 from gateway.api.schemas.control import LoginRequest, LoginResponse
 from gateway.application.control import login as login_use_case
 from gateway.application.services import Services
 from gateway.domain.auth import Principal
-from gateway.platform.strict_json import read_json_body
+from gateway.platform.strict_json import read_json_body, require_json_content_type
 from gateway.platform.validation import validate_model
 
 router = APIRouter()
@@ -51,7 +61,10 @@ def _set_session_cookie(response: Response, services: Services, session_id: str)
 async def login(request: Request) -> JSONResponse:
     services = get_services(request)
     request_id = get_request_id(request)
-    # Every attempt counts, before the body is even read.
+    # Cheap refusals from headers only, not counted (see the module docstring).
+    check_request_origin(request, services, required=False)
+    require_json_content_type(request)
+    # Every well-formed attempt counts, before the body is even read.
     login_use_case.throttle_login(services, client=_client_key(request), request_id=request_id)
     body = validate_model(LoginRequest, await read_json_body(request, LOGIN_BODY_LIMIT))
     session = login_use_case.login(

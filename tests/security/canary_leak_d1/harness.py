@@ -59,14 +59,22 @@ class ResponseRecord:
 
 
 class RecordingClient:
-    """Wraps the gateway ``TestClient``; every response is kept for SK-03 (body and headers)."""
+    """Wraps the gateway ``TestClient``; every response is kept for SK-03 (body and headers).
 
-    def __init__(self, client: TestClient) -> None:
+    ``client`` keeps the session cookie like the admin's browser. ``app_client`` on the same app
+    never holds a cookie, like an application that sends only its gateway key: a request with
+    key and session cookie together is refused (CK-03)."""
+
+    def __init__(self, client: TestClient, app_client: TestClient) -> None:
         self.client = client
+        self.app_client = app_client
         self.responses: list[ResponseRecord] = []
 
-    def request(self, label: str, method: str, url: str, **kwargs: Any) -> httpx.Response:
-        response = self.client.request(method, url, **kwargs)
+    def request(
+        self, label: str, method: str, url: str, *, cookies: bool = True, **kwargs: Any
+    ) -> httpx.Response:
+        sender = self.client if cookies else self.app_client
+        response = sender.request(method, url, **kwargs)
         self.responses.append(
             ResponseRecord(
                 label=label,
@@ -387,5 +395,8 @@ def build_stack(settings: Settings) -> Stack:
         detector=detection.build_detector(settings),
     )
     app = create_app(settings, services)
-    client = RecordingClient(TestClient(app, raise_server_exceptions=False))
+    client = RecordingClient(
+        TestClient(app, raise_server_exceptions=False),
+        TestClient(app, raise_server_exceptions=False),
+    )
     return Stack(settings, services, app, client, fake, provider_http, engines)
