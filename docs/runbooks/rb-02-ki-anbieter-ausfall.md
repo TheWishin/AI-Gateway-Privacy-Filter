@@ -15,7 +15,7 @@ Grundlagen im Repository: [port-provider-adapter-und-fehlerklassen.md](../design
 | G3 | Kein automatischer Wechsel von Anbieter, Modell oder Region. Es gibt keine Ausweichroute, die das System selbst wählt. | §02 Schritt 6, T10; Charter Abschnitt 9 |
 | G4 | Eine andere Route wird nur nach Regel AR-1 bis AR-7 (Abschnitt 4.3) genutzt: bereits geprüft, für den Mandanten freigegeben, ausdrücklicher Entscheid des Tenant owner, offen mitgeteilt. | §09, Charter Abschnitt 9 |
 | G5 | Abschalten darf jederzeit, wer dazu berechtigt ist (Tabelle 1.2). Einschalten nur nach Abschnitt 4.2 mit bestandenem Verbindungstest mit synthetischem Text. | RB-01 G2 für das Abschalten; das Einschalten ist hier kein S1-Fall und folgt 4.2 |
-| G6 | Diagnose nur über Audit-Metadaten und technische Metriken (Abschnitt 3). Rohtexte, Treffertexte, Prompt-Hashes und Modellantworten werden weder erhoben noch nachträglich gesammelt, auch nicht beim Anbieter angefordert. | §04 Audit und Fehler, §04 Incident Response |
+| G6 | Diagnose nur über Audit-Metadaten, technische Metriken und Logzeilen ohne Inhalt (Abschnitt 3). Rohtexte, Treffertexte, Prompt-Hashes und Modellantworten werden weder erhoben noch nachträglich gesammelt, auch nicht beim Anbieter angefordert. | §04 Audit und Fehler, §04 Incident Response |
 | G7 | Alle Zeitziele sind Annahmen für den Pilot und keine Zusage an Kunden (RB-00 1.2). | RB-00 OP-07 |
 
 Geltungsbereich (Annahme): Pilotbetrieb mit echten Anbieter-Routen. Im Demo D1 ist der Demo-Anbieter ohne Netzwerk Standard; echte Anbieter laufen dort nur mit dem Schlüssel des Kunden und synthetischen Daten. Ein Ausfall im Demo wird mit denselben Schritten als Übung behandelt, ohne Kundenmitteilung.
@@ -28,13 +28,15 @@ Geltungsbereich (Annahme): Pilotbetrieb mit echten Anbieter-Routen. Im Demo D1 i
 |---|---|---|---|
 | P1 | Zeitüberschreitung beim Anbieter gehäuft | `gateway_provider_requests_total{outcome="timeout"}`; Audit `status=provider_timeout` | S3; S2, wenn Fehlerquote einer Route > 50 % über 15 min |
 | P2 | Anbieter antwortet mit 429 (Kontingent des Anbieterkontos) | Audit `status=provider_error`, `reason_code=provider_rate_limited` | S3; S2, wenn > 50 % über 15 min |
-| P3 | Ungültige Antworten (kein JSON, Schemafehler, abgeschnitten, Toolaufruf) | Audit `reason_code=provider_invalid_response`; ergänzend `status=blocked_output` mit `output_schema_invalid` oder `output_unsupported_type` (Abgrenzung offen, OP-04) | S3; S2, wenn > 20 % über 15 min |
+| P3 | Ungültige Antworten (kein JSON, Schemafehler, abgeschnitten, Toolaufruf). Nicht dazu gehört `output_empty_after_check` (Hinweis zu P3 unter der Tabelle) | Audit `reason_code=provider_invalid_response`; ergänzend `status=blocked_output` mit `output_schema_invalid` oder `output_unsupported_type` (Abgrenzung offen, OP-04) | S3; S2, wenn > 20 % über 15 min |
 | P4 | Totalausfall: Circuit Breaker offen oder 5xx bzw. Verbindungsfehler bei praktisch allen Anfragen | `gateway_provider_circuit_open=1` länger als 5 min; `reason_code` `provider_http_error`, `provider_connection_failed` | S2 |
 | P5 | Anbieter meldet Störung auf seiner öffentlichen Statusseite, eigene Metriken noch unauffällig | öffentliche Statusseite | S3 (Beobachtung) |
 | P6 | Bewusste Deaktivierung: Vertrag oder Region nicht mehr bestätigt, Anbieter ändert Bedingungen, Kundenwunsch, geplante Wartung | Entscheid Tenant owner oder Owner LeLu KLG | S4 (geplant) |
 | P7 | Kundenmeldung «Modell antwortet nicht» mit `request_id` und Fehlercode | Kontaktkanal Support | nach Diagnose P1 bis P4 |
 
 Startwerte für Schwellen sind Annahmen und werden im Pilot kalibriert (RB-00 OP-07). Die Metrik trägt nach Infrastrukturplanung 11.2 nur `adapter_type` und `outcome`, keinen Routenbezug; die Fehlerquote je Route stammt aus `request_events` (Abschnitt 3.2).
+
+Hinweis zu P3: `output_empty_after_check` ist kein Anbieterfehler und zählt nicht zur Quote von P3. Der Anbieter hat gültig geantwortet, erst nach der Antwortprüfung blieb kein sichtbarer Text übrig: leer oder nur Leerraum, meist weil die Antwort am Längenlimit endete (`finish_reason: length`) und die Prüfung das einzige, unfertige Wort entfernt hat (ADR-017 R-17-11). Der Client erhält wie bei P3 502 `PROVIDER_ERROR`. Im Demo D1 ist der Fall am Auditabschluss erkennbar: `request.failed` mit `error_code` `PROVIDER_ERROR` und gesetztem `decision`, dem Entscheid der Antwortprüfung. Bei Anbieterfehlern fehlt `decision` (Abfrage für D1 in 3.2). Die Logzeile von `gateway.data` heisst `output_empty_after_check`, nicht `provider_failed`, und trägt keinen Grundcode (Quelle in 3.1). Im Auditkatalog des Zielzustands fehlt dafür noch ein Grundcode (OP-08). Häufen sich solche Fälle, ist das kein Grund, die Route zu deaktivieren (Tabelle 2.6). Ursache ist meist ein kleines `max_tokens` der aufrufenden Anwendung; der Betriebsverantwortliche weist den Tenant owner darauf hin. Ein Modell mit Denkphase führt nur dann zu diesem Fall, wenn sein sichtbarer Text vor dem Limit nur aus Leerraum oder aus einem einzigen unfertigen Wort (allenfalls nach Leerraum) bestand. Verbraucht die Denkphase das ganze Limit, ist der sichtbare Text exakt leer, und schon der Adapter verwirft die Antwort (Anthropic- und OpenAI-Adapter, Prüfung auf leeren Text). Dieser Fall wird weiterhin als `provider_failed` mit Grundcode `response_schema` protokolliert und zählt zu P3.
 
 **Nicht Auslöser dieses Runbooks, sondern Übergabe:**
 
@@ -81,7 +83,7 @@ Es gilt die erste zutreffende Zeile von oben. Die Zeilen zu P2, P3, P4 und P6 ge
 | P6: bewusste Deaktivierung | geplant | **Route deaktivieren** nach Ankündigung (K3) | Vertrag oder Region nicht mehr bestätigt: Route bleibt aus (§09) |
 | P4: Totalausfall, Circuit Breaker offen | < 30 min | **Circuit Breaker prüfen** (3.3.3), Statusseite lesen (3.3.4), K1 vorbereiten | Gateway lehnt bei offenem Breaker ohne Verbindungsaufbau ab (502); kurze Ausfälle erholen sich oft selbst |
 | P4: Totalausfall, Circuit Breaker offen | ≥ 30 min | **Route deaktivieren** (4.1); bei allen Mandanten eines Anbieters: plattformweite Sperre (4.1.4); K1 senden | klare Meldung «deaktiviert» statt wiederholter Zeitüberschreitung |
-| P3: ungültige Antworten > 20 % | ≥ 15 min | **Route deaktivieren** (4.1) | Antworten werden ohnehin verworfen, Anfragen aber übermittelt und abgerechnet |
+| P3: ungültige Antworten > 20 %, ohne `output_empty_after_check` (Hinweis zu P3 in 1.1) | ≥ 15 min | **Route deaktivieren** (4.1) | Antworten werden ohnehin verworfen, Anfragen aber übermittelt und abgerechnet |
 | P2: 429 des Anbieters bei einem Mandanten | ≥ 15 min | **abwarten**; Tenant owner informieren. Bei eigenem Anbieterkonto des Kunden (BYOK) liegt das Kontingent beim Kunden; bei einem Anbieterkonto der LeLu KLG prüft der Owner LeLu KLG Kontingent und Vertrag | 429 wird nicht wiederholt (G2); Lösung liegt beim Kontoinhaber |
 | Circuit Breaker öffnet und schliesst wiederholt (Flattern) | ≥ 15 min | **Circuit Breaker prüfen**; Parameter nicht zur Laufzeit lockern; bei Fortdauer Route deaktivieren | jeder Halboffen-Versuch ist eine echte, bezahlte Anfrage |
 | Einzelne 504 oder 502, Fehlerquote der Route < 10 % | beliebig | **abwarten**, beobachten; kein Eingriff | normale Schwankung; jede Wiederholung durch den Client kann doppelt abgerechnet werden |
@@ -96,6 +98,8 @@ Hinweis zur Doppelabrechnung (§06; Fehlerkatalog R5): `POST /v1/chat/completion
 | Erlaubt | Inhalt |
 |---|---|
 | `request_events` (Audit-Allowlist §04) | `request_id`, `tenant_id`, `route_id`, `created_at`, `event_type`, `status`, `reason_code`, `latency_ms`, `provider_latency_ms`, Tokens und Kosten sofern vorhanden |
+| `request_events` des Demo-Stores (nur Demo D1, SQLite) | `request_id`, `event_type`, `occurred_at`, `route` (Alias), `decision`, `status`, `error_code`, `provider_dispatched`, `latency_ms`, Tokens sofern vorhanden; kein `reason_code` |
+| Anwendungslog des Gateways, Logger `gateway.data` (nur Demo D1) | eine Zeile je Fehler mit dem Ereignisnamen, zum Beispiel `provider_failed` oder `output_empty_after_check`, nie Text (INV-14). Die Request-ID hängt als Feld am Logeintrag, bei `provider_failed` zusätzlich der Grundcode; `output_empty_after_check` trägt keinen Grundcode. Die Konsolenausgabe von `gateway-demo` zeigt nur Zeit, Stufe, Logger und Ereignisnamen |
 | `admin_events` | Konfigurationsänderungen an `provider_configs`, `model_routes`, Schlüsseln im Zeitfenster |
 | Technische Metriken (§08, Infrastrukturplanung 11.2) | `gateway_provider_requests_total{adapter_type,outcome}`, `gateway_provider_circuit_open`, `gateway_request_duration_seconds{phase="provider"}`, `gateway_build_info` |
 | Konfiguration ohne Secret | `model_routes` (Alias, `model_id`, `status`), `provider_configs` (`adapter_type`, `endpoint_ref`, `region_claim`, `approved_at`, `status`) |
@@ -127,6 +131,31 @@ ORDER BY error_pct DESC;
 ```
 
 Der Nenner enthält nur Abschlüsse mit Anbieterbezug; `blocked_input`, `rejected` und `privacy_unavailable` würden die Quote verwässern, weil dort nichts gesendet wurde. Zusätzlich nach `reason_code` gruppieren, um P1 bis P4 zu unterscheiden. `route_id` ist mandantenbezogen (§05 `model_routes.tenant_id`); für die Sicht je Anbieter über alle Mandanten über `model_routes.provider_id` → `provider_configs.adapter_type` verbinden und nach `adapter_type` gruppieren. Die Anzahl Mandanten wird als Zahl (`count(DISTINCT tenant_id)`) ermittelt, nicht als Liste in Tickets übernommen. Syntaxprobe: Die Abfrage lief am 15.12.2026 gegen eine SQLite-Attrappe mit vier synthetischen Zeilen und ergab die erwartete Quote (2 von 3 Anbieterabschlüssen = 66.7 %, die `blocked_input`-Zeile zählt nicht); gegen PostgreSQL nicht ausgeführt.
+
+**Demo D1.** Der Demo-Store (SQLite) kennt die Ereignisse `request.started` und als Abschluss `request.succeeded`, `request.blocked` oder `request.failed`, aber keinen `reason_code`; die Route steht als Alias in `route`, die Zeit in `occurred_at` (UTC, Form `2026-12-16T09:00:00.000000Z`). Den Anbieterbezug zeigt `provider_dispatched = 1`; Anbieterfehler vor dem Versand haben `0` und zählen über `error_code` mit. Anbieterfehler sind `request.failed` mit `PROVIDER_TIMEOUT` oder mit `PROVIDER_ERROR` ohne `decision`. `request.failed` mit `PROVIDER_ERROR` und gesetztem `decision` ist `output_empty_after_check` (Hinweis zu P3 in 1.1). Die Abfrage weist diesen Fall in einer eigenen Spalte aus und zählt ihn nicht als Fehler:
+
+```sql
+-- D1 demo store (SQLite): error rate per route alias; metadata only
+-- output_empty_after_check: request.failed, PROVIDER_ERROR, decision set -> not an error
+SELECT route,
+       count(*)                                                     AS attempted,
+       count(*) FILTER (WHERE error_code = 'PROVIDER_TIMEOUT')      AS timeouts,
+       count(*) FILTER (WHERE error_code = 'PROVIDER_ERROR'
+                          AND decision IS NULL)                     AS errors,
+       count(*) FILTER (WHERE error_code = 'PROVIDER_ERROR'
+                          AND decision IS NOT NULL)                 AS empty_after_check,
+       round(100.0 * count(*) FILTER (WHERE error_code IN ('PROVIDER_TIMEOUT','PROVIDER_ERROR')
+                                        AND decision IS NULL)
+             / count(*), 1)                                         AS error_pct
+FROM request_events
+WHERE event_type IN ('request.succeeded','request.blocked','request.failed')
+  AND (provider_dispatched = 1 OR error_code IN ('PROVIDER_TIMEOUT','PROVIDER_ERROR'))
+  AND occurred_at >= :window_start AND occurred_at < :window_end
+GROUP BY route
+ORDER BY error_pct DESC;
+```
+
+Ohne `reason_code` trennt das Audit im Demo D1 die Anbieterfehler nicht nach P2, P3 und P4. Den Grundcode trägt nur die Logzeile `provider_failed` als Feld, und die Konsole gibt ihn nicht aus (3.1). Für P3 ist die Spalte `errors` deshalb nur eine obere Grenze. Syntaxprobe: Die Abfrage lief am 16.12.2026 gegen einen neu angelegten Demo-Store mit neun synthetischen Anfragen und ergab die erwarteten Werte: Route `demo` mit 6 Abschlüssen mit Anbieterbezug, 1 Zeitüberschreitung, 2 Anbieterfehlern (einer davon vor dem Versand), 1 Fall `output_empty_after_check` und 50.0 % Fehlerquote. Die Sperre bei der Eingabe und ein 503 vor dem Versand zählten nicht.
 
 ### 3.3 Diagnoseschritte
 
@@ -278,3 +307,4 @@ Die Auswertung enthält nur Zahlen, IDs und Zeiten. Ablage im privaten Betriebsb
 | OP-05 | Umstellen eines Alias auf eine andere Route und Kennzeichnung «Ausweichroute» fehlen in Control Plane und UX | (a) nur eigener Alias, Client wählt (AR-6); (b) Umstellung des Alias mit Pflichtbestätigung und Mitteilung | (a) für den Pilot, (b) erst nach UX-Konzept |
 | OP-06 | Schwellen (10/20/50 %, 15/30 min) und Circuit-Breaker-Startwerte (3 Fehler, 30 s) sind Annahmen; Breaker je Prozess erzeugt bei mehreren Instanzen getrennte Zustände | im Pilot messen; Geltungsbereich Route oder Route und Mandant festlegen (GAP-B18) | Überprüfung nach drei Monaten Pilot |
 | OP-07 | Eingriffsrecht des Betriebs in Mandantenkonfiguration und mandantenübergreifende Diagnose: §04 gibt dem Platform operator keinen standardmässigen Zugriff, der UX-Entwurf erlaubt Statuswechsel nur dem Tenant owner, eine Leserolle für aggregierte Cross-Tenant-Abfragen (3.2) ist nicht festgelegt | (a) eigene Berechtigung «nur deaktivieren und eigene Sperre aufheben» mit Admin-Audit und vertraglicher Grundlage, plus protokollierte aggregierte Leserolle; (b) Betrieb deaktiviert nie selbst, nur Plattformschalter (OP-02) und Empfehlung an den Tenant owner | (a) für den Pilot, im Pilotvertrag benennen; Entscheid Owner LeLu KLG mit Datenbank- und Security-Track |
+| OP-08 | Der Auditkatalog (audit-ereignisse.md Abschnitt 4) hat für eine Antwort ohne sichtbaren Text nach der Antwortprüfung (`output_empty_after_check`, ADR-017 R-17-11) weder einen eigenen `status` noch einen `reason_code`. Im Zielzustand lässt sich die Ausnahme von P3 mit Abfrage 3.2 deshalb nicht anwenden; im Demo D1 dient der gesetzte `decision` als Ersatz (3.2) | (a) `blocked_output` mit neuem `reason_code`, zum Beispiel `output_empty_after_check`; (b) `provider_error` mit neuem `reason_code` | (a): Die Antwort wird wie bei den übrigen `blocked_output`-Fällen erst nach der Prüfung verworfen, und Abfrage 3.2 zählt `blocked_output` nur im Nenner. Ein neuer Code ist eine Schemaänderung mit Review (audit-ereignisse.md Regel 11); Entscheid durch den Plattform-Ingenieur für Beobachtbarkeit |
