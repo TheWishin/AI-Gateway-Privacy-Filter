@@ -2,36 +2,78 @@
 
 Synthetisches, annotiertes Prüf-Korpus für Gateway AI in Englisch (Geschäftsenglisch,
 wie es in Schweizer Firmen geschrieben wird, mit einem kleinen Anteil Sprachmischung
-mit Deutsch). Es dient dem Vergleich von Regel-Erkennung und lokalem Sprachmodell
-(Trefferquote, Präzision, Leck-Rate).
+mit Deutsch). Es dient dazu, Regel-Erkennung und lokales Sprachmodell abzustimmen und
+Rückschritte zu erkennen (Trefferquote, Präzision, Leck-Rate).
 
-**Alle Daten sind erfunden.** Namen, Adressen, Telefonnummern, AHV-Nummern, IBAN,
-Zugangsdaten und Fälle gehören zu keiner realen Person und keinem realen Kunden.
+**Alle Daten sind synthetisch.** Namen, Strassen, Kennungen, Zugangsdaten und Fälle sind
+erfunden und folgen den Regeln im Abschnitt «Regeln für die Werte»; Postleitzahlen und
+Orte sind real. Dass eine erfundene Nummer zufällig vergeben ist oder ein häufiger Name
+auch einer realen Person gehört, lässt sich nicht ganz ausschliessen (GAP-QA-05).
+
+## Verwendung
+
+Öffentliches Calibration- und Regressionskorpus (Teststrategie, Abschnitt 8.4). Regeln,
+Schwellen und Prompts dürfen daran abgestimmt werden, und der Validator läuft in der
+Testsuite mit. Das Korpus ist kein Holdout: Werte, die auf ihm gemessen werden, gelten nicht
+als Release- oder Abnahmemessung (QA-192). Der Holdout liegt nach QA-195 und Entscheid
+E-QA-02 ausserhalb des öffentlichen Repositorys.
+
+## Regeln für die Werte
+
+- **Namen:** nur erfundene Kombinationen, keine Namen realer oder prominenter Personen;
+  im Zweifel ein erfundener Nachname. Firmen, die mit Personendaten oder vertraulichen
+  Geschäften vorkommen, tragen erfundene Namen.
+- **Adressen:** Strassen aus Kunstnamen (z. B. `Tiverenweg`, `Via Selvina`), keine reale
+  Strasse mit Hausnummer neben einer Person. Postleitzahlen und Orte sind real.
+- **AHV-Nummern:** rechnerisch gültig (Präfix 756, EAN-13), aber erkennbar erfunden im
+  Bereich `756.0000.xxxx.xx`; jede Nummer kommt genau einmal vor. Lookalikes haben
+  absichtlich eine falsche Prüfziffer und bleiben ungültig.
+- **IBAN:** MOD-97-gültig mit einer Institutskennung aus Nullen (CH/LI `00000`, DE
+  Bankleitzahl `00000000`, GB Bankcode `ZZZZ` mit Sort Code `000000`); der Kontoteil
+  variiert, jede IBAN kommt genau einmal vor. Lookalikes bleiben ungültig.
+- **Telefonnummern:** strukturell gültig, aber erkennbar fiktiv. Schweizer Nummern haben
+  den Block `000` nach der Vorwahl (z. B. `079 000 12 34`, `+41 44 000 56 78`), deutsche
+  einen Nullblock nach der Vorwahl (`+49 30 000…`), britische stammen aus dem Bereich
+  `020 7946 0xxx`, den die Regulierungsbehörde Ofcom für Fiktion reserviert. Ein
+  reservierter Schweizer Testbereich ist nicht bekannt (GAP-QA-05).
+- **Karten:** nur öffentlich dokumentierte Testkartennummern (z. B. `4242 4242 4242 4242`,
+  `5555 5555 5555 4444`); Ablaufdatum und CVC sind keine Entitäten.
+- **Secrets:** Werte, die ein Secret-Scanner melden könnte (Anbieter-Präfixe, JWT, PEM,
+  AWS-Schlüssel, Schlüssel=Wert mit hoher Entropie, Zugangsdaten in URIs), stehen nur
+  aufgeteilt in `text_parts` und nie zusammenhängend in der Datei.
 
 ## Aufbau
 
 - Eine Datei pro Domäne: `<domaene>.jsonl` (JSON Lines, UTF-8, ein Objekt pro Zeile).
-- `validate.py` prüft alle Dateien (nur Python-Standardbibliothek; angepasste Kopie von
-  `../de/validate.py` mit gleicher Prüflogik):
+  Das englische Set hat 13 Domänen: zusätzlich zu den zwölf Domänen der anderen
+  Sprachen gibt es `entwickler-code` (Quelltext, Konfiguration und Logs von
+  Entwicklungsteams).
+- `validate.py` prüft alle Dateien (nur Python-Standardbibliothek; gleicher Aufbau wie
+  die Validatoren der anderen Sprachen, ergänzt um die Wertregeln dieses Sets):
   `python3 tests/fixtures/goldset/en/validate.py` (Exit-Code 0 bei Erfolg, letzte Zeile
-  `13 file(s), ... 0 error(s), ...`; `--stats` zeigt Zählungen je Typ und Domäne,
-  `--no-ratio` lässt Grössen- und Negativanteil-Prüfung weg). Warnungen ändern den
-  Exit-Code nicht.
+  `13 file(s), 727 example(s), 0 error(s), 0 warning(s)`; `--stats` zeigt Zählungen je
+  Typ und Domäne, `--no-ratio` lässt Grössen- und Negativanteil-Prüfung weg, `-q`
+  blendet Warnungen aus). Warnungen ändern den Exit-Code nicht. In der Testsuite läuft
+  der Validator über `tests/unit/test_goldset_validators.py` (alle Sprachen):
+  `uv run pytest tests/unit/test_goldset_validators.py -q`.
 
 Ein Beispiel:
 
 ```json
-{"id":"en-bank-0001","lang":"en","domain":"bank","text":"...","entities":[{"type":"PERSON","start":6,"end":17,"text":"Lena Brunner"}],"tags":["multi"],"note":""}
+{"id":"en-bank-0001","lang":"en","domain":"bank","text":"...","entities":[{"type":"PERSON","start":6,"end":18,"text":"Lena Brunner"}],"tags":["multi"],"note":""}
 ```
 
 - Offsets sind Unicode-Codepoints, halboffen `[start, end)`; `text[start:end]` entspricht
   exakt dem Feld `text` der Entität.
-- Beispiele mit Zugangsdaten im echten Format von Anbieter-Schlüsseln (z. B. Präfixe
-  wie `sk_live_`, `ghp_`, `AKIA`, `xoxb-`, JWT, PEM-Kopfzeilen) haben statt `text` das Feld
-  `text_parts` (Liste von Teilstrings). Der Text ergibt sich durch Verketten. Die
-  betroffene SECRET-Entität trägt dann ebenfalls `text_parts` statt `text`. So steht ein
-  solcher Schlüssel nie zusammenhängend in einer Datei (Push-Schutz des Git-Hosters).
-  Der Validator verkettet die Teile und prüft die Offsets am verketteten Text.
+- Beispiele mit Werten, die ein Secret-Scanner melden könnte (siehe «Regeln für die
+  Werte»), haben statt `text` das Feld `text_parts` (Liste von Teilstrings). Der Text
+  ergibt sich durch Verketten. Die betroffene SECRET-Entität trägt dann ebenfalls
+  `text_parts` statt `text`. So steht ein solcher Wert nie zusammenhängend in einer
+  Datei (Push-Schutz des Git-Hosters, Secret-Scan in der CI). Der Validator verkettet die
+  Teile und prüft die Offsets am verketteten Text.
+- Unsichtbare Zeichen (Zeichen ohne Breite, Bidi-Steuerzeichen) stehen als JSON-Escape
+  (z. B. `\u200b`) in der Datei, nie roh. Beispiele mit solchen Zeichen tragen den Tag
+  `zero-width`.
 - Negativfälle haben `"entities": []`.
 
 ### Typen
@@ -47,10 +89,12 @@ Ein Beispiel:
 | CARD | FINANCIAL | nur öffentlich dokumentierte Testkartennummern (Luhn-gültig); Ablaufdatum und CVC nicht |
 | SECRET | SECRET | nur der geheime Wert (Passwort, PIN, Token, Schlüssel), nicht das Label |
 | HIGH_RISK | HIGH_RISK | ganze heikle Aussage über eine Person (Gesundheit, Sozialhilfe, Strafdaten, Biometrie), ohne den Namen |
-| CONFIDENTIAL | CONFIDENTIAL | interne Projektcodes, unveröffentlichte Geschäftsgeheimnisse |
+| CONFIDENTIAL | CONFIDENTIAL | interne Projektcodes (in der Form «Project X», wo der Text sie so nennt), unveröffentlichte Geschäftsgeheimnisse |
 
-Spannen überlappen sich nie. Eine Person in einer heiklen Aussage wird deshalb als
-PERSON annotiert, die Aussage danach (Prädikat ohne Namen) als HIGH_RISK.
+Spannen überlappen sich nicht. Eine Person in einer heiklen Aussage wird deshalb als
+PERSON annotiert, die Aussage danach (Prädikat ohne Namen) als HIGH_RISK. Vollständige
+Verschachtelung verschiedener Typen liesse der Validator nur in Beispielen mit dem Tag
+`nested` zu; im Set kommt sie nicht vor.
 
 ### Tags
 
@@ -60,7 +104,8 @@ the text unchanged"; die Daten bleiben annotiert), `evasion` (Leerzeichen, Trenn
 Zeichen ohne Breite, ausgeschriebene Ziffern, "at"/"dot"), `long` (längerer Text),
 `code` (Quelltext, Konfiguration, Logzeilen), `mixed-de` (Englisch mit Deutsch gemischt),
 `hard-negative` / `negative` (Negativfälle). Zusätzliche beschreibende Tags wie
-`zero-width`, `spelled-out`, `config`, `log`, `table`, `email-thread` kommen vor.
+`zero-width` (bei jedem Beispiel mit unsichtbaren Zeichen), `spelled-out`, `config`,
+`log`, `table`, `email-thread` kommen vor.
 
 ## Statistik
 
@@ -73,8 +118,8 @@ Zeichen ohne Breite, ausgeschriebene Ziffern, "at"/"dot"), `long` (längerer Tex
 | treuhand | 55 | 15 | 48 | 9 | 10 | 9 | 11 | 10 | 4 | 8 | 8 | 6 |
 | lohn-hr | 54 | 15 | 54 | 9 | 11 | 9 | 11 | 11 | 2 | 6 | 10 | 6 |
 | kanzlei | 55 | 15 | 66 | 10 | 17 | 8 | 7 | 9 | 3 | 6 | 18 | 5 |
-| arztpraxis | 56 | 16 | 47 | 13 | 17 | 6 | 7 | 3 | 3 | 8 | 24 | 4 |
-| versicherung | 56 | 15 | 50 | 12 | 18 | 12 | 7 | 7 | 2 | 6 | 18 | 7 |
+| arztpraxis | 56 | 16 | 47 | 13 | 17 | 6 | 7 | 3 | 3 | 8 | 25 | 4 |
+| versicherung | 56 | 15 | 50 | 12 | 18 | 12 | 7 | 7 | 2 | 6 | 19 | 7 |
 | immobilien | 56 | 15 | 56 | 16 | 20 | 15 | 4 | 10 | 2 | 6 | 9 | 7 |
 | gemeinde | 56 | 15 | 62 | 15 | 18 | 18 | 8 | 6 | 3 | 7 | 12 | 6 |
 | it-support | 56 | 16 | 44 | 21 | 18 | 4 | 3 | 2 | 2 | 26 | 5 | 4 |
@@ -83,7 +128,23 @@ Zeichen ohne Breite, ausgeschriebene Ziffern, "at"/"dot"), `long` (längerer Tex
 | bank | 60 | 16 | 50 | 10 | 15 | 10 | 6 | 16 | 7 | 7 | 9 | 6 |
 | alltag-gemischt | 56 | 16 | 58 | 17 | 16 | 8 | 3 | 8 | 3 | 9 | 8 | 5 |
 | entwickler-code | 56 | 15 | 32 | 19 | 14 | 6 | 5 | 6 | 5 | 30 | 6 | 5 |
-| **Total** | **727** | **199** | **689** | **175** | **204** | **127** | **79** | **101** | **47** | **127** | **148** | **76** |
+| **Total** | **727** | **199** | **689** | **175** | **204** | **127** | **79** | **101** | **47** | **127** | **150** | **76** |
+
+### Verschiedene Werte
+
+| Typ | Spannen | verschiedene Schreibweisen |
+|---|---|---|
+| CH_AHV | 79 | 79 |
+| IBAN | 101 | 101 |
+| ADDRESS | 127 | 127 |
+| CARD | 47 | 20 (9 verschiedene Testnummern) |
+| PHONE | 204 | 152 |
+| EMAIL | 175 | 156 |
+| SECRET | 127 | 126 |
+
+Jede AHV-Nummer, IBAN und Adresse kommt genau einmal vor, auch wenn man nur die Ziffern
+vergleicht und ausgeschriebene Ziffern umrechnet. Telefonnummern, E-Mail-Adressen und
+Kartennummern wiederholen sich über Beispiele hinweg.
 
 ### Tags je Domäne
 
@@ -98,38 +159,76 @@ Zeichen ohne Breite, ausgeschriebene Ziffern, "at"/"dot"), `long` (längerer Tex
 | gemeinde | 37 | 4 | 4 | 5 | 8 | 6 | 13 | 11 |
 | it-support | 28 | 5 | 3 | 4 | 8 | 22 | 6 | 13 |
 | kundendienst | 34 | 5 | 4 | 5 | 8 | 6 | 7 | 13 |
-| schule | 31 | 4 | 3 | 5 | 8 | 5 | 7 | 12 |
+| schule | 31 | 5 | 3 | 5 | 8 | 5 | 7 | 12 |
 | bank | 34 | 6 | 3 | 8 | 8 | 5 | 9 | 10 |
 | alltag-gemischt | 27 | 7 | 4 | 5 | 9 | 5 | 16 | 14 |
 | entwickler-code | 24 | 5 | 3 | 5 | 8 | 46 | 6 | 14 |
-| **Total** | **414** | **68** | **44** | **67** | **105** | **133** | **118** | **154** |
+| **Total** | **414** | **69** | **44** | **67** | **105** | **133** | **118** | **154** |
 
 ## Prüfungen von validate.py
 
 - gültiges JSON pro Zeile, Pflichtfelder, genau eines von `text` / `text_parts`
 - eindeutige IDs im Format `en-<domaene>-NNNN`, `lang` = `en`, `domain` = Dateiname
 - bekannte Typen, Offsets innerhalb des Textes, `text[start:end]` = Entitätstext, keine
-  Leerzeichen oder unsichtbaren Zeichen am Rand, keine Überlappungen
-- CH_AHV: Präfix 756 und EAN-13-Prüfziffer; IBAN: MOD-97 und Länge, keine bekannten
+  Leerzeichen oder unsichtbaren Zeichen am Rand, keine Überlappungen (Verschachtelung nur
+  mit Tag `nested`)
+- CH_AHV: Präfix 756, EAN-13-Prüfziffer und Bereich `756.0000`, auch bei ausgeschriebenen
+  Ziffern; keine amtliche Beispielnummer
+- IBAN: MOD-97, Länge, Institutskennung aus Nullen, keine bekannten
   Dokumentations-Beispiel-IBAN; CARD: Luhn und nur öffentlich dokumentierte Testnummern
-  (ausgeschriebene oder verschleierte Werte in `evasion`-Fällen ergeben nur eine Warnung)
+- PHONE: Schweizer und deutsche Nummern mit Nullblock nach der Vorwahl, britische aus dem
+  Ofcom-Bereich `020 7946 0xxx` (auch bei ausgeschriebenen Ziffern)
 - E-Mail-Domains nur example.com/.org/.net, *.example, *.test, *.invalid
 - übersehene Kennungen: gültige AHV-Nummern, IBAN, Testkartennummern und E-Mail-Adressen
   im Text ohne passende Entität sind Fehler
-- keine zusammenhängenden Anbieter-Schlüsselformate in der Rohdatei
+- Rohdatei: keine zusammenhängenden Anbieter-Schlüsselformate, keine Zugangsdaten in URIs,
+  keine Schlüssel=Wert-Secrets mit hoher Entropie (nach dem Muster der gitleaks-Regel
+  `generic-api-key`), keine rohen unsichtbaren Zeichen
+- Tag `zero-width` bei jedem Beispiel mit unsichtbaren Zeichen
 - 40 bis 60 Beispiele je Datei, Anteil Negativfälle je Datei zwischen 20 % und 35 %
+- SHA-256 jeder Datei stimmt mit dem Datenblatt unten überein
 
-## Entstehung
+## Entstehung und Datenblatt
 
-Pro Domäne hat ein Erzeuger-Agent die Beispiele über ein Bau-Skript mit automatischer
-Offset-Berechnung erstellt; ein unabhängiger Prüf-Agent hat danach jedes Beispiel auf
-übersehene Entitäten, falsche Spannen und falsche Typen durchgesehen und korrigiert.
-Eine zweite, unabhängige Prüfrunde hat gezielt nach Lecks gesucht (nicht annotierte
-Personendaten, z. B. Zweitnennungen von Namen, Signaturen, Telefonnummern in Fusszeilen,
-Gesundheitsangaben in Nebensätzen) und die Konsistenz zwischen den Dateien geprüft.
-Gültige Kennungen werden rechnerisch erzeugt (EAN-13, MOD-97), Kartennummern stammen
-aus öffentlichen Testnummern-Listen, "lookalike"-Werte haben absichtlich falsche
-Prüfziffern.
+Pro Domäne hat ein Erzeuger-Agent (ein gehostetes Sprachmodell) die Beispiele über ein
+Bau-Skript mit automatischer Offset-Berechnung erstellt; ein unabhängiger Prüf-Agent hat
+danach jedes Beispiel auf übersehene Entitäten, falsche Spannen und falsche Typen
+durchgesehen und korrigiert. Eine zweite, unabhängige Prüfrunde hat gezielt nach Lecks
+gesucht (nicht annotierte Personendaten, z. B. Zweitnennungen von Namen, Signaturen,
+Telefonnummern in Fusszeilen, Gesundheitsangaben in Nebensätzen) und die Konsistenz
+zwischen den Dateien geprüft. Gültige Kennungen werden rechnerisch erzeugt (EAN-13,
+MOD-97), Kartennummern stammen aus öffentlichen Testnummern-Listen, "lookalike"-Werte
+haben absichtlich falsche Prüfziffern.
+
+In Version 2 wurden die Werte nach den Regeln oben überarbeitet: Namen realer
+öffentlicher Personen und reale Strassen ersetzt, Firmennamen neben Personendaten
+erfunden, alle gültigen AHV-Nummern und IBAN neu erzeugt (je genau einmal vergeben),
+scannerfähige Werte und Zugangsdaten in URIs in `text_parts` aufgeteilt, unsichtbare
+Zeichen als JSON-Escapes geschrieben und einige Annotationen vereinheitlicht.
+
+- **Version:** 2 (Dezember 2026). Jede Änderung an einer Datei erhöht die Version und
+  aktualisiert die Hash-Tabelle; der Validator prüft die Hashes.
+- **Lizenz und Herkunft:** handgeschrieben-synthetisch über Bau-Skripte; keine fremden
+  Korpora, Wortlisten oder Texte übernommen (QA-186). Es gilt die Lizenz des Repositorys.
+- **Erzeugendes Modell:** ein gehostetes Sprachmodell, das nicht zur Kandidatenmatrix des
+  Modellvergleichs gehört (lokale Modelle, `docs/architecture/lokale-ki-architektur.md`).
+  Die genaue Modellbezeichnung wird in diesem öffentlichen Repository nicht geführt.
+
+| Datei | SHA-256 |
+|---|---|
+| `alltag-gemischt.jsonl` | `c37f18ca012c75ef20cac25c1f9a4692b90d543c298b9e75042d10bd8c3058a3` |
+| `arztpraxis.jsonl` | `b6fa96f1c670bbb2f7e7f8b2e2076f62d30cd2dcc85bc9ac5507a3ab6fbf7e1a` |
+| `bank.jsonl` | `aadc41422d7c771676b2cc577be4551e4e5efd0e93c61b75b3b9bdd9bc51873f` |
+| `entwickler-code.jsonl` | `5a69f7d23583d0bace44917b54e756b5347668ead858e967a86e14242bd81c92` |
+| `gemeinde.jsonl` | `bff4588c3580587966f127345e046b511183dc7b64c91393541ecfd97f51544e` |
+| `immobilien.jsonl` | `efb461f9540daf5339afd9a0cfa1dc60565e0aa6de837e60cddf99291e316fce` |
+| `it-support.jsonl` | `d8345e99d03fbfe353653c4821ed4d15dd0d013eb98647be3b118bd233d88fc8` |
+| `kanzlei.jsonl` | `e9069c280efb020031589bf1645447fb53d2adb4272facea733ebe9e0a5b411d` |
+| `kundendienst.jsonl` | `b14cc42a88ed6c40b65e9b1c2d7674620f81b35e45f6634e637adc44ad81de54` |
+| `lohn-hr.jsonl` | `b9fc4aa660d67d1ebedd3a0f6835b0f9467cd486ce7464101a219e69a76a8ead` |
+| `schule.jsonl` | `7316e34e86e98a0ef81807735f2e42e42a3228454c14bd339801e3f7c8df7ee0` |
+| `treuhand.jsonl` | `119743bb4844fa0625f18bd0f6d44aae874c3e1a667436fadc2ef8cf07567f83` |
+| `versicherung.jsonl` | `bb64712bab3715556d459aa35823d0200a3c693b7fddfd5e2d1cb9de983f1071` |
 
 ## Bekannte Grenzen
 
@@ -154,8 +253,16 @@ Prüfziffern.
   Possessivpronomen, sonst beginnen HIGH_RISK-Spannen beim Prädikat.
 - Einige Spannen sind ausgeschrieben ("zero seven nine ...") oder enthalten Zeichen ohne
   Breite; ein Auswerter mit exaktem Spannenvergleich muss das berücksichtigen.
-- Kartennummern sind nur bekannte Testnummern; ein Erkenner, der diese Liste kennt,
-  kann dadurch bevorzugt sein.
+- Die erkennbar erfundenen Bereiche (AHV `756.0000`, Institutskennung aus Nullen,
+  Nullblock bei Telefonnummern) sind leichter zu erkennen als echte Werte; ein Erkenner,
+  der diese Muster kennt, kann bevorzugt sein. Dasselbe gilt für die festen
+  Testkartennummern.
+- Fake-Secrets tragen keinen sichtbaren Marker wie `FAKE`: ein Marker gäbe den Erkennern
+  einen Hinweis und verfälschte die Trefferquote. Sie sind dafür nur aufgeteilt
+  gespeichert und so für Secret-Scanner unsichtbar.
+- Einige Beispiele nennen reale Dienst-Hosts (z. B. `hooks.slack.com`, `api.github.com`,
+  `registry.npmjs.org`), weil das Format des Secrets daran hängt; die Zugangsdaten selbst
+  sind erfunden und aufgeteilt.
 - Personennamen mit sehr häufigen Vornamen wiederholen sich über Domänen hinweg.
 - Die Domänen-Agenten haben unabhängig gearbeitet; Stil und Dichte der Annotationen
   unterscheiden sich daher leicht zwischen den Dateien.
