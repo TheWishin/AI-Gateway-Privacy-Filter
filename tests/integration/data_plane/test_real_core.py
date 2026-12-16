@@ -137,8 +137,9 @@ def test_answer_without_visible_text_after_output_check_is_withheld(
         }
     }
     assert len(real_plane.provider.requests) == 1
-    # The provider answer was valid: its own log event, never provider_failed (RB-02 P3).
-    assert data_log_events(caplog) == [("output_empty_after_check", "response_schema")]
+    # The provider answer was valid: its own log event without provider reason, never
+    # provider_failed (RB-02 P3 counts provider_failed with a reason response_*).
+    assert data_log_events(caplog) == [("output_empty_after_check", None)]
     assert "provider_failed" not in [record.getMessage() for record in caplog.records]
     [line] = [r for r in caplog.records if r.getMessage() == "output_empty_after_check"]
     assert line.__dict__["request_id"] == request_id

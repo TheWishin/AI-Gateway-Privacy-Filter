@@ -334,16 +334,12 @@ class _ChatRun:
     ) -> GatewayError:
         """The client gets the same 502 ``PROVIDER_ERROR`` (dispatched) as for an unusable
         provider answer, but the provider answer was valid. So the log line is
-        ``output_empty_after_check``, not ``provider_failed``: that line stands for every
-        provider failure (timeouts, HTTP errors, rate limits, connection errors, invalid
-        answers), and RB-02 P3 counts the ones with an invalid answer (reasons ``response_*``).
-        The audit end event keeps the output stage, so its decision is set; after a provider
-        failure it stays empty."""
-        log_failure(
-            "output_empty_after_check",
-            self._request_id,
-            reason=ProviderReason.RESPONSE_SCHEMA.value,
-        )
+        ``output_empty_after_check`` without a provider reason code, not ``provider_failed``:
+        that line stands for every provider failure (timeouts, HTTP errors, rate limits,
+        connection errors, invalid answers), and RB-02 P3 counts the ones with an invalid answer
+        (reasons ``response_*``). The audit end event keeps the output stage, so its decision is
+        set; after a provider failure it stays empty."""
+        log_failure("output_empty_after_check", self._request_id)
         audit.finish_failed(ErrorCode.PROVIDER_ERROR, dispatched=True, output=stage)
         return GatewayError(
             ErrorCode.PROVIDER_ERROR, details={"provider_dispatched": True}, headers=headers

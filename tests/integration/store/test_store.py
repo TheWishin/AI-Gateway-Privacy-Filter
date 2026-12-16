@@ -522,11 +522,12 @@ def test_request_event_lifecycle(stores: Stores) -> None:
 def test_failed_request_keeps_the_decision_of_the_completed_output_check(
     stores: Stores, db_path: Path
 ) -> None:
-    """Product decision (audit-ereignisse.md, D1 note on rule 5): the end event carries the
-    decision of the output check whenever that check completed, also if the request fails
-    afterwards (502 PROVIDER_ERROR, no visible text left, ADR-017 R-17-11). The console shows
-    it under «Entscheidung» next to the status, and the audit filter ``decision`` matches it.
-    After a provider failure there is no output decision (console: «Fehler»)."""
+    """Product decision (audit-ereignisse.md, D1 note on rule 5): an end event that the data
+    plane writes in the output check or on the success path carries the decision of the output
+    check, also ``request.failed`` (here 502 PROVIDER_ERROR, no visible text left, ADR-017
+    R-17-11). The console shows it under «Entscheidung» next to the status, and the audit
+    filter ``decision`` matches it. A provider failure, like an unexpected error after the
+    check (``chat_failed``), leaves the end event without a decision."""
     stores.audit.start(_start("req_empty0001", NOW))
     stores.audit.finish(
         RequestEventEnd(

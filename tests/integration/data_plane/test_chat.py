@@ -431,7 +431,14 @@ def test_usage_failure_withholds_the_answer(plane: DataPlane) -> None:
     error = _error(response, ErrorCode.PRIVACY_UNAVAILABLE, 503)
     assert error["details"] == {"provider_dispatched": True}
     assert "Antwort zu" not in response.text
-    assert plane.audit.finishes[0].status == "failed"
+    [end] = plane.audit.finishes
+    # Written after the completed output check: the end event keeps its decision
+    # (audit-ereignisse.md, D1 note on rule 5).
+    assert (end.status, end.error_code, end.output_decision) == (
+        "failed",
+        "PRIVACY_UNAVAILABLE",
+        "allow",
+    )
 
 
 def test_render_failure_is_audited_as_failed_not_succeeded(
@@ -456,6 +463,9 @@ def test_render_failure_is_audited_as_failed_not_succeeded(
         "PRIVACY_UNAVAILABLE",
         True,
     )
+    # Unexpected error after the completed output check (chat_failed): the end event has no
+    # decision (audit-ereignisse.md, D1 note on rule 5).
+    assert end.output_decision is None
 
 
 def test_audit_failure_on_block_keeps_the_block_response(plane: DataPlane) -> None:
@@ -573,8 +583,8 @@ def test_answer_without_text_after_output_check_is_provider_error(
     assert len(plane.provider.requests) == 1
     [call] = plane.core.output_calls
     assert call["truncated"] is True
-    # The provider answer was valid: own log event, no provider_failed.
-    assert data_log_events(caplog) == [("output_empty_after_check", "response_schema")]
+    # The provider answer was valid: own log event without provider reason, no provider_failed.
+    assert data_log_events(caplog) == [("output_empty_after_check", None)]
     [start] = plane.audit.starts
     assert start.decision == "pseudonymize"
     [end] = plane.audit.finishes
