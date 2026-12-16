@@ -77,6 +77,18 @@ def test_pipeline_that_blocks_everything_is_not_ready(
     assert _ready(settings) == (503, {"status": "unavailable"})
 
 
+def test_fail_open_egress_recheck_is_not_ready(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recheck that lets every payload pass: requests would still look fine, ready must not."""
+
+    def passes(*args: object) -> Action:
+        return Action.ALLOW
+
+    monkeypatch.setattr(pipeline, "recheck_egress", passes)
+    assert _ready(settings) == (503, {"status": "unavailable"})
+
+
 def test_without_canary_ready_fails_closed(settings: Settings) -> None:
     services = build_services(settings)
     services.privacy_ready = None

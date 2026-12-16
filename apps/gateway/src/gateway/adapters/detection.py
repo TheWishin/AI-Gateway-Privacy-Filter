@@ -57,9 +57,10 @@ def build_privacy_canary(detector: LocalClassifier | None) -> Callable[[], bool]
     probe (at most one run per 10 s, single flight). ``None`` without a detector.
 
     With the ollama classifier the canary uses the rule scanner only (``RULES_ONLY``): through
-    the model, one run would take up to seven classifier calls (check and egress recheck per
-    text) every 10 s. The model runtime is covered by ``build_classifier_probe`` (pin check,
-    no text); a request whose classification fails still fails closed on its own."""
+    the model, one run would take up to eight classifier calls (check and egress recheck per
+    text, plus the recheck of the unreplaced e-mail text) every 10 s. The model runtime is
+    covered by ``build_classifier_probe`` (pin check, no text); a request whose classification
+    fails still fails closed on its own."""
     if detector is None:
         return None
     if isinstance(detector, OllamaClassifier):

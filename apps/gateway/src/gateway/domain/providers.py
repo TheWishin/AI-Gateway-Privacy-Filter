@@ -38,6 +38,11 @@ class CanonicalRequest:
     max_tokens: int
 
 
+#: Plausibility bound for token counts (A-CAN-07). The adapters count a larger, negative or
+#: non-integer count as 0; the data path refuses a port answer whose ``TokenUsage`` breaks it.
+MAX_TOKEN_COUNT: Final = 10_000_000
+
+
 @dataclass(frozen=True, slots=True)
 class TokenUsage:
     input_tokens: int = 0

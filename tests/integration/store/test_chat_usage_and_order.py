@@ -19,6 +19,7 @@ from gateway.application.services import Services
 from gateway.bootstrap import create_app
 from gateway.domain.auth import Principal
 from gateway.domain.providers import (
+    MAX_TOKEN_COUNT,
     CanonicalRequest,
     CanonicalResponse,
     FinishReason,
@@ -290,6 +291,52 @@ def test_failure_before_sending_never_counts_tokens(plane: Plane) -> None:
     assert (end.tokens_in, end.tokens_out) == (None, None)
 
 
+#: Counts outside 0 to ``MAX_TOKEN_COUNT``, which no shipped adapter passes on (they count such
+#: values as 0). 2**63 does not fit an SQLite integer: before the bound, the store refused the
+#: usage row and the audit end event of such a request.
+IMPLAUSIBLE_USAGES = [
+    TokenUsage(input_tokens=2**63, output_tokens=3),
+    TokenUsage(input_tokens=8, output_tokens=MAX_TOKEN_COUNT + 1),
+    TokenUsage(input_tokens=-1, output_tokens=3),
+]
+IMPLAUSIBLE_IDS = ["beyond-sqlite", "above-bound", "negative"]
+
+
+@pytest.mark.parametrize("usage", IMPLAUSIBLE_USAGES, ids=IMPLAUSIBLE_IDS)
+def test_refused_answer_with_implausible_token_counts_counts_zero(
+    plane: Plane, usage: TokenUsage
+) -> None:
+    """A defective port refuses an answer and attaches counts outside the plausibility bound:
+    the counts are ignored, and start event, end event and usage row are written with 0/0."""
+    plane.provider.error = ProviderError(ProviderReason.RESPONSE_SCHEMA, usage=usage)
+    response = plane.chat("Bitte fasse den Ablauf zusammen.")
+    assert response.status_code == 502
+    error = response.json()["error"]
+    assert (error["code"], error["details"]["provider_dispatched"]) == ("PROVIDER_ERROR", True)
+    day = plane.usage()
+    assert (day.requests, day.tokens_in, day.tokens_out) == (1, 0, 0)
+    start, end = plane.events(response)
+    assert (start.event_type, end.event_type) == ("request.started", "request.failed")
+    assert end.provider_dispatched is True
+    assert (end.tokens_in, end.tokens_out) == (None, None)
+
+
+def test_answer_with_token_counts_at_the_bound_is_counted(plane: Plane) -> None:
+    plane.provider.respond = _answer(  # type: ignore[assignment]
+        "Alles klar.", "stop", TokenUsage(input_tokens=MAX_TOKEN_COUNT, output_tokens=3)
+    )
+    response = plane.chat("Bitte bestätige den Termin.")
+    assert response.status_code == 200
+    day = plane.usage()
+    assert (day.requests, day.tokens_in, day.tokens_out) == (1, MAX_TOKEN_COUNT, 3)
+    end = plane.events(response)[-1]
+    assert (end.event_type, end.tokens_in, end.tokens_out) == (
+        "request.succeeded",
+        MAX_TOKEN_COUNT,
+        3,
+    )
+
+
 def _malformed_usage(input_tokens: object, output_tokens: object) -> TokenUsage:
     """Counts of the wrong type, as a defective port might build them."""
     return TokenUsage(input_tokens=input_tokens, output_tokens=output_tokens)  # type: ignore[arg-type]
@@ -304,13 +351,22 @@ def _malformed_usage(input_tokens: object, output_tokens: object) -> TokenUsage:
         _malformed_usage(8, None),
         _malformed_usage(True, 3),
         _malformed_usage(8.0, 3),
+        *IMPLAUSIBLE_USAGES,
     ],
-    ids=["none", "mapping", "text-count", "missing-count", "bool-count", "float-count"],
+    ids=[
+        "none",
+        "mapping",
+        "text-count",
+        "missing-count",
+        "bool-count",
+        "float-count",
+        *IMPLAUSIBLE_IDS,
+    ],
 )
 def test_answer_with_malformed_token_counts_is_refused(plane: Plane, usage: object) -> None:
-    """A defective port returns an answer whose usage is no well-formed ``TokenUsage``: it is
-    refused like any answer with an invalid schema (502), with start and end event and
-    without counting anything."""
+    """A defective port returns an answer whose usage is no well-formed ``TokenUsage`` or
+    breaks the plausibility bound: it is refused like any answer with an invalid schema (502),
+    with start and end event and without counting anything."""
 
     def respond(request: CanonicalRequest) -> CanonicalResponse:
         return CanonicalResponse(text="Alles klar.", finish_reason="stop", usage=usage)  # type: ignore[arg-type]

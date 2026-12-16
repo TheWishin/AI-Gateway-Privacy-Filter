@@ -132,6 +132,34 @@ def test_broken_pipeline_is_not_ready(
     assert privacy_canary(HeuristicDetector()) is False
 
 
+def _recheck_passes_everything(*args: object) -> Action:
+    return Action.ALLOW
+
+
+def _recheck_blocks_everything(*args: object) -> Action:
+    return Action.BLOCK
+
+
+def _recheck_raises(*args: object) -> Action:
+    raise RuntimeError("recheck defect")
+
+
+@pytest.mark.parametrize("detector", [HeuristicDetector(), RULES_ONLY], ids=["heuristic", "rules"])
+@pytest.mark.parametrize(
+    "recheck",
+    [_recheck_passes_everything, _recheck_blocks_everything, _recheck_raises],
+    ids=["fail-open", "blocks-everything", "raises"],
+)
+def test_broken_egress_recheck_is_not_ready(
+    recheck: Callable[..., Action], detector: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recheck of ``pipeline.inspect`` is the facade's ``recheck_egress``. One that fails or
+    blocks a clean payload already fails step 1; one that lets everything pass (fail open) is
+    caught only by step 4, the recheck of the e-mail text before the transformation."""
+    monkeypatch.setattr(pipeline, "recheck_egress", recheck)
+    assert privacy_canary(detector) is False  # type: ignore[arg-type]
+
+
 def test_rules_only_finds_nothing_by_itself() -> None:
     result = RULES_ONLY.classify("irrelevant", ClassificationContext())
     assert result.complete and result.findings == () and result.flags == frozenset()
@@ -142,12 +170,15 @@ def test_heuristic_canary_uses_the_configured_detector() -> None:
     probe = build_privacy_canary(spy)  # type: ignore[arg-type]
     assert isinstance(probe, CachedProbe)
     assert probe() is True
-    assert spy.calls > 0
+    # The figure the ollama decision rests on (``build_privacy_canary``, runbook demo-d1-start):
+    # check and recheck of two texts (4), check of the blocked text (1), check and recheck of
+    # the clean sentence (2), recheck of the unreplaced e-mail text (1).
+    assert spy.calls == 8
 
 
 def test_ollama_canary_never_calls_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
     """Documented choice: with ollama the canary runs the rule scanner only (the model would
-    need up to seven calls per run); the runtime is covered by the classifier probe."""
+    need up to eight calls per run); the runtime is covered by the classifier probe."""
 
     def no_model_call(self: OllamaClassifier, text: str, context: object) -> DetectionResult:
         raise AssertionError("the canary must not call the model")

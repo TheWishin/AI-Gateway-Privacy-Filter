@@ -7,8 +7,9 @@ before the first one). Logs carry the event name and the component only, never t
 
 ``privacy_canary`` checks that the privacy check of the data plane works on fixed synthetic
 texts (``/health/ready`` probe ``privacy_check``): rule scanner, decision, transformation and
-egress recheck. The detector is only checked for not failing or over-detecting, not for what
-it finds.
+egress recheck, including that the recheck blocks a value left in the payload (a recheck that
+lets everything pass is caught too). The detector is only checked for not failing or
+over-detecting, not for what it finds.
 """
 
 from __future__ import annotations
@@ -83,9 +84,10 @@ class CachedProbe:
 #
 # Before the rule scanner was merged, ``/health/ready`` said ok while every request was
 # blocked. The canary runs fixed synthetic texts through ``pipeline.inspect``, the check every
-# request goes through, and is ready only if it detects, replaces and allows as expected. It
-# never touches the stores (no audit, no usage), never calls a provider and logs nothing; the
-# texts exist only inside ``privacy_canary``.
+# request goes through, and is ready only if it detects, replaces and allows as expected and
+# the egress recheck of the same facade blocks a value that was not replaced. It never touches
+# the stores (no audit, no usage), never calls a provider and logs nothing; the texts exist only
+# inside ``privacy_canary``.
 
 #: Placeholder the transformation issues for the first e-mail address of a request.
 CANARY_EMAIL_PLACEHOLDER: Final = "[EMAIL_1]"
@@ -131,12 +133,16 @@ def privacy_canary(detector: LocalClassifier) -> bool:
     by the admin never makes the gateway unready. Expected: (1) the e-mail address is replaced
     by its placeholder while the clean sentence passes unchanged; (2) the text with e-mail and
     AHV number is detected (both classes counted) and blocked by the platform minimum;
-    (3) the clean sentence alone is allowed unchanged. Incomplete detection fails each step.
+    (3) the clean sentence alone is allowed unchanged; (4) the egress recheck blocks the e-mail
+    text as it was before the transformation, with the placeholder of step 1 as known
+    placeholder. Incomplete detection fails each step.
 
     Coverage: the rule scanner, the policy decision, the transformation and the egress
-    recheck. The detector is only checked for not failing (raising or incomplete) and for not
-    over-detecting (the clean sentence must stay clean), not for what it finds: the rule
-    scanner already finds both values, so a detector that finds nothing still passes.
+    recheck. Steps 1 and 3 catch a recheck that fails or blocks a clean payload, step 4 one
+    that lets everything pass (fail open). The detector is only checked for not failing
+    (raising or incomplete) and for not over-detecting (the clean sentence must stay clean),
+    not for what it finds: the rule scanner already finds both values, so a detector that finds
+    nothing still passes.
     """
     mail_text, value_text, clean_text = canary_texts()
     policy = policy_engine.parse_policy(
@@ -169,12 +175,18 @@ def privacy_canary(detector: LocalClassifier) -> bool:
         return False
 
     allowed = pipeline.inspect((clean_text,), policy, detector)
-    return (
-        allowed.decision is Action.ALLOW
-        and allowed.detection_complete
-        and allowed.transformed_texts == (clean_text,)
-        and not _counts(allowed)
-    )
+    if (
+        allowed.decision is not Action.ALLOW
+        or not allowed.detection_complete
+        or allowed.transformed_texts != (clean_text,)
+        or _counts(allowed)
+    ):
+        return False
+
+    # A payload in which the transformation left the e-mail address in place: the recheck that
+    # ``pipeline.inspect`` runs on every payload before it is sent must refuse it.
+    recheck = pipeline.recheck_egress((mail_text,), replaced.known_placeholders, policy, detector)
+    return recheck is Action.BLOCK
 
 
 def build_privacy_probe(detector: LocalClassifier, *, ttl_s: float = PROBE_TTL_S) -> CachedProbe:

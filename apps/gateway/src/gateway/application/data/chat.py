@@ -43,6 +43,7 @@ from gateway.application.data.errors import OutputBlockedError
 from gateway.application.services import Services
 from gateway.domain.auth import Principal
 from gateway.domain.providers import (
+    MAX_TOKEN_COUNT,
     CanonicalMessage,
     CanonicalRequest,
     CanonicalResponse,
@@ -238,8 +239,9 @@ class _ChatRun:
     ) -> CanonicalResponse:
         """One call, no retry, no fallback (INV-08). Provider text never reaches the client.
 
-        The returned answer has well-formed token counts, so the failure paths after it can
-        count them without depending on what a defective port returned."""
+        The returned answer has well-formed token counts within the plausibility bound, so the
+        failure paths after it can count and store them without depending on what a defective
+        port returned."""
         try:
             answer = port.complete(request, timeout_s=self._services.settings.provider_timeout_s)
             if (
@@ -375,11 +377,13 @@ class _ChatRun:
 
 
 def _is_token_usage(value: object) -> bool:
-    """``TokenUsage`` with plain integer counts (no bool, no float), as a port must return."""
-    return (
-        isinstance(value, TokenUsage)
-        and type(value.input_tokens) is int
-        and type(value.output_tokens) is int
+    """``TokenUsage`` with plain integer counts (no bool, no float) from 0 to
+    ``MAX_TOKEN_COUNT``, as a port must return: the adapters count anything else as 0
+    (A-CAN-07). Only such counts reach the stores, so a count they cannot hold (for example
+    2**63 in SQLite) never costs a request its usage row or audit end event."""
+    return isinstance(value, TokenUsage) and all(
+        type(count) is int and 0 <= count <= MAX_TOKEN_COUNT
+        for count in (value.input_tokens, value.output_tokens)
     )
 
 
