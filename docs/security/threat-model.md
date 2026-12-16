@@ -654,10 +654,10 @@ Geprüft wurde `main` mit Stand `d83b1c4` in fünf Dimensionen: Anmeldung und We
 | egress-providers-01 | Klassifizierer: Name `ollama` ging bei fehlendem Container an LAN- oder Upstream-DNS | mittel | behoben, PR #39 (gemergt) |
 | egress-providers-02 | Klassifizierer: Grössengrenze erst nach dem Entpacken, keine Gesamtfrist | niedrig | behoben, PR #39 (gemergt) |
 | egress-providers-03 | Anbieter-Ausgang: Gesamtfrist je Aufruf nicht durchgesetzt | niedrig | behoben, PR #39 (gemergt) |
-| dos-limits-01 | Datenschutz-Kern: Rechenzeit des Regel-Scanners je Anfrage | mittel | offen, nach PR #31 |
-| dos-limits-02 | Datenschutz-Kern: Klassifizierer-Aufrufe je Anfrage ohne Gesamtfrist | mittel | offen, nach PR #31 |
-| privacy-invariants-text-memoization | Datenschutz-Kern: Caches auf Fragmenten von Anfragetext (LP-20) | niedrig | offen, nach PR #31 |
-| privacy-invariants-canary-coverage-gaps | Tests: Kanarien-Suite ohne Fehlerinjektion in der Privacy-Vorschau | niedrig | offen, nach PR #31 |
+| dos-limits-01 | Datenschutz-Kern: Rechenzeit des Regel-Scanners je Anfrage | mittel | behoben, PR #50 (gemergt); Frist und Kandidatengrenzen nach ADR-015 E5 fehlen weiterhin (ADR-023 AB-12) |
+| dos-limits-02 | Datenschutz-Kern: Klassifizierer-Aufrufe je Anfrage ohne Gesamtfrist | mittel | in PR #47, offen |
+| privacy-invariants-text-memoization | Datenschutz-Kern: Caches auf Fragmenten von Anfragetext (LP-20) | niedrig | behoben, PR #50 (gemergt) |
+| privacy-invariants-canary-coverage-gaps | Tests: Kanarien-Suite ohne Fehlerinjektion in der Privacy-Vorschau | niedrig | behoben, PR #50 (gemergt) |
 | secrets-ci-ops-01 | Betrieb: Core Dumps nicht abgeschaltet (INV-20, LP-09) | niedrig | behoben, PR #44 (gemergt) |
 | secrets-ci-ops-03 | Betrieb: Ausschlüsse im Build-Kontext des Images | niedrig | behoben, PR #44 (gemergt) |
 | secrets-ci-ops-05 | Betrieb: optionaler Dienst `ollama` ohne Container-Härtung | niedrig | behoben, PR #44 (gemergt) |
