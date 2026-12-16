@@ -21,6 +21,7 @@ from gw_privacy._findings import (
     strongest_action,
     verify_resolution,
 )
+from gw_privacy.budget import BudgetedClassifier
 from gw_privacy.egress import recheck_egress
 from gw_privacy.output import check_output
 from gw_privacy.ports import LocalClassifier
@@ -80,7 +81,14 @@ def _inspect(
         raise TypeError("texts must be a sequence of texts")
     texts = tuple(texts)
     incoming = find_incoming_placeholders(texts)
-    analyses = [_analyse(text, incoming, policy, detector) for text in texts]
+    analyses: list[_TextAnalysis] = []
+    for text in texts:
+        analysis = _analyse(text, incoming, policy, detector)
+        analyses.append(analysis)
+        if isinstance(detector, BudgetedClassifier) and _blocks_anyway(analysis, policy):
+            # dos-limits-02: the request blocks whatever the other texts contain. They still get
+            # the rule scan (same decision and block reason), but no further classifier call.
+            detector.stop()
 
     resolved = [finding for analysis in analyses for finding in analysis.resolved]
     flags = [flag for analysis in analyses for flag in sorted(analysis.flags)]
@@ -115,7 +123,8 @@ def _inspect(
     known = known_tokens(result.issued | result.incoming)
     # Independent recheck of the exact payload (INV-06), detector included. With a model
     # classifier this doubles the latency, and a non-deterministic extra finding blocks with
-    # EGRESS_RECHECK (fail closed, never a leak). Accepted for D1.
+    # EGRESS_RECHECK (fail closed, never a leak). Accepted for D1. A budgeted classifier
+    # (dos-limits-02) whose budget is used up answers INCOMPLETE without a call: BLOCK.
     if recheck_egress(result.texts, known, policy, detector) is not Action.ALLOW:
         return blocked(BlockReason.EGRESS_RECHECK)
     return InspectionResult(
@@ -126,6 +135,14 @@ def _inspect(
         detector=label,
         detection_complete=True,
     )
+
+
+def _blocks_anyway(analysis: _TextAnalysis, policy: PolicySnapshot) -> bool:
+    """Incomplete detection or a BLOCK finding or flag: the request ends in BLOCK."""
+    if not analysis.complete:
+        return True
+    findings = [*analysis.raw, *analysis.resolved]
+    return strongest_action(findings, analysis.flags, policy) is Action.BLOCK
 
 
 def _analyse(

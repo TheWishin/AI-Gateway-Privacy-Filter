@@ -208,6 +208,9 @@ class ClassificationContext:
     direction: Direction = Direction.INPUT
     #: Optional hint (``de``, ``en``, ``fr``, ``it``); D1 has no language gate (ADR-023 AB-8).
     language_hint: str | None = None
+    #: Absolute ``time.monotonic()`` deadline of this call, from the classifier budget of the
+    #: request (``gw_privacy.budget``, INV-LAI-10). ``None``: only the detector's own timeout.
+    deadline: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
