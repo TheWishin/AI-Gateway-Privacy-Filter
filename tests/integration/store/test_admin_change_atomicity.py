@@ -57,6 +57,12 @@ def _definition() -> dict[str, Any]:
     return document
 
 
+def _application(admin: AdminClient) -> TestClient:
+    """A client like an application: the gateway key without the console's session cookie.
+    Both together are refused with 401 whatever the key's state (CK-03)."""
+    return TestClient(admin.client.app, raise_server_exceptions=False)
+
+
 def _gemini(**changes: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
         "name": "gemini",
@@ -146,9 +152,7 @@ def test_key_revocation_is_stored_only_with_its_admin_event(
 ) -> None:
     created = admin.post(KEYS_PATH, json={"expires_in_days": 30}).json()
     bearer = {"Authorization": "Bearer " + created["secret"]}
-    # An application sends the key without the console's session cookie; both together are
-    # refused with 401 whatever the key's state (CK-03).
-    application = TestClient(admin.client.app, raise_server_exceptions=False)
+    application = _application(admin)
     before = row_counts(db_path)
     with failing_admin_events(db_path):
         response = admin.delete(f"/api/v1/keys/{created['id']}")
@@ -232,7 +236,7 @@ def test_a_failed_repeated_revocation_answers_503(
     assert failed, "the injected fault did not fire"
     _assert_unavailable(response)
     assert committed_rows(db_path) == before
-    assert admin.client.get("/v1/models", headers=bearer).status_code == 401  # still revoked
+    assert _application(admin).get("/v1/models", headers=bearer).status_code == 401  # revoked
 
 
 def test_a_revocation_that_the_database_skips_answers_503(
@@ -248,10 +252,11 @@ def test_a_revocation_that_the_database_skips_answers_503(
         response = admin.delete(f"/api/v1/keys/{created['id']}")
     _assert_unavailable(response)
     assert committed_rows(db_path) == before
-    assert admin.client.get("/v1/models", headers=bearer).status_code == 200  # not revoked
+    application = _application(admin)
+    assert application.get("/v1/models", headers=bearer).status_code == 200  # not revoked
 
     assert admin.delete(f"/api/v1/keys/{created['id']}").status_code == 204
-    assert admin.client.get("/v1/models", headers=bearer).status_code == 401
+    assert application.get("/v1/models", headers=bearer).status_code == 401
     assert [row[0] for row in admin_rows(db_path)] == ["api_key.created", "api_key.revoked"]
 
 
