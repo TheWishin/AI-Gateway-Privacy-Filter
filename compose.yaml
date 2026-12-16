@@ -19,6 +19,16 @@ services:
       GATEWAY_OLLAMA_MODEL: ${GATEWAY_OLLAMA_MODEL:-}
       GATEWAY_OLLAMA_DIGEST: ${GATEWAY_OLLAMA_DIGEST:-}
       GATEWAY_OLLAMA_URL: http://ollama:11434
+      # Only loopback and this network may serve the classifier (must match networks below).
+      GATEWAY_OLLAMA_ALLOWED_CIDRS: 10.213.89.0/28
+    # "ollama" comes from /etc/hosts, never from DNS: if the ollama container is not running, the
+    # name does not fall through to the LAN or upstream resolver and the classifier fails closed.
+    extra_hosts:
+      - "ollama:10.213.89.2"
+    networks:
+      default: {}
+      classifier:
+        ipv4_address: 10.213.89.3
     read_only: true
     tmpfs:
       - /tmp
@@ -30,7 +40,8 @@ services:
       - ALL
 
   # Optional local classifier: docker compose --profile ollama up. The model is pulled into the
-  # volume beforehand; the gateway never pulls at runtime.
+  # volume beforehand (docs/runbooks/demo-d1-start.md section 5); the gateway never pulls at
+  # runtime. The container is attached to the internal network only: no route outward.
   ollama:
     profiles: ["ollama"]
     image: ollama/ollama:0.40.22
@@ -42,11 +53,27 @@ services:
       - ollama-models:/root/.ollama
     expose:
       - "11434"
+    networks:
+      classifier:
+        ipv4_address: 10.213.89.2
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
 
+networks:
+  # Provider egress of the gateway (when real providers are switched on) and the published port.
+  default: {}
+  # Gateway to classifier only: internal (no outbound route), fixed subnet and addresses.
+  classifier:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.213.89.0/28
+
 volumes:
   gateway-data:
+  # Fixed name, independent of the project folder: the model is pulled into it beforehand
+  # with a short-lived container (docs/runbooks/demo-d1-start.md section 5).
   ollama-models:
+    name: gateway-ai-ollama-models

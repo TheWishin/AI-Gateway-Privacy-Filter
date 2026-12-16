@@ -306,6 +306,7 @@ D1 läuft als **ein** Prozess (Charter §13); die Trennung Gateway/Router als ei
 | Standard-Anbieter | Demo-Anbieter ohne Netzwerk; Container ohne Aussenroute |
 | Echte Anbieter (Kundenschlüssel, nur synthetische Daten) | Ausgang nur über S1 (fest konfigurierte Hosts der drei Adapter, keine Redirects) und, wenn möglich, einen vorgeschalteten Proxy mit Liste |
 | Grenze | Prozess mit Rohtext hat Netzpfad zum Anbieter; §08 «separate Egress-Policy nur für Router» ist in D1 nicht erfüllt |
+| Klassifizierer (optional) | Compose-Netz `classifier` mit `internal: true`, festem Subnetz `10.213.89.0/28` und festen Adressen; `ollama` nur an diesem Netz, im Gateway statisch über `extra_hosts` aufgelöst (keine DNS-Anfrage); der Adapter verbindet nur zu Loopback oder `GATEWAY_OLLAMA_ALLOWED_CIDRS` (egress-providers-01). Ohne Authentisierung des Endpunkts (ADR-023 AB-11) |
 
 **Änderungsvorschlag ÄV-EG-02:** D1 als Demo ausdrücklich ohne T07/T15/T19-Nachweis ausweisen; echte Anbieter in D1 nur auf Entwicklergerät mit synthetischen Daten. Vor jedem Pilot gilt die Topologie aus den Abschnitten 2 bis 4.
 

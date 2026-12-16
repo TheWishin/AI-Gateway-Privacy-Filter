@@ -7,6 +7,14 @@ no redirects (a 3xx is an error and ``Location`` is never read), TLS verificatio
 or certificate settings from the environment, no cookies, no retries, explicit timeouts, a
 response size cap enforced while streaming, error bodies are never read, and library
 exceptions are translated into ``ProviderError`` without chaining. Nothing here logs.
+
+Total deadline (INV-36, P-10; security review egress-providers-03): ``send`` puts the whole
+exchange under one deadline of ``timeout_s``. The transport (``gw_inference.transport``)
+bounds connect, TLS handshake, writes and every read of headers and body by the time left
+and refuses more than ``MAX_INTERIM_RESPONSES`` interim (1xx) answers; on overrun httpcore
+closes the connection and ``send`` reports ``deadline_exceeded`` (or ``connect_timeout``
+before anything was sent). Only the system resolver runs outside the deadline (its own time
+limits apply); the deadline is checked again right after it.
 """
 
 from __future__ import annotations
@@ -25,6 +33,7 @@ from typing import Any, Final
 from urllib.request import Request
 
 import httpx
+from gw_inference.transport import CallBudget, DeadlineTransport, deadline_scope
 
 from gateway.domain.providers import CanonicalRequest, ProviderError, ProviderReason
 from gateway.domain.stores import ProviderSecretStore
@@ -88,7 +97,9 @@ def check_timeout(timeout_s: float) -> None:
 
 
 def request_timeout(timeout_s: float) -> httpx.Timeout:
-    """Per-phase timeouts for one call; ``send`` additionally enforces the total deadline."""
+    """Per-phase timeouts derived from the time left (``timeout_s``). The transport bounds
+    each operation further by the deadline of the call, so the phases never add up beyond
+    it."""
     check_timeout(timeout_s)
     return httpx.Timeout(
         timeout_s,
@@ -103,12 +114,8 @@ def build_http_client(
     """The hardened client for provider egress. ``transport`` exists for tests only."""
     _quiet_library_loggers()
     if transport is None:
-        transport = httpx.HTTPTransport(
+        transport = DeadlineTransport(
             verify=True,
-            trust_env=False,
-            http1=True,
-            http2=False,
-            retries=0,
             limits=httpx.Limits(
                 max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0
             ),
@@ -227,7 +234,15 @@ def _connect_failure(exc: BaseException) -> ProviderReason:
     return ProviderReason.CONNECT_FAILED
 
 
-def _read_body(response: httpx.Response, deadline: float) -> bytes:
+def _timeout_reason(budget: CallBudget) -> ProviderReason:
+    """A timeout after sending: the total deadline, or the per-phase read timeout."""
+    if budget.overrun or budget.remaining() <= 0:
+        return ProviderReason.DEADLINE_EXCEEDED
+    return ProviderReason.READ_TIMEOUT
+
+
+def _read_body(response: httpx.Response, budget: CallBudget) -> bytes:
+    deadline = budget.deadline
     status = response.status_code
     upstream = _status_or_none(status)
     rejected = status_reason(status)
@@ -260,7 +275,7 @@ def _read_body(response: httpx.Response, deadline: float) -> bytes:
                 reason = ProviderReason.DEADLINE_EXCEEDED
                 break
     except httpx.TimeoutException:
-        reason = ProviderReason.READ_TIMEOUT
+        reason = _timeout_reason(budget)
     except httpx.TransportError:
         reason = ProviderReason.RESPONSE_TRUNCATED
     except Exception:  # noqa: BLE001 - fail closed, the cause is not exposed
@@ -279,34 +294,39 @@ def send(client: httpx.Client, outbound: OutboundRequest, *, timeout_s: float) -
         raise ProviderError(ProviderReason.EGRESS_DENIED)
     if len(outbound.body) > MAX_REQUEST_BYTES:
         raise ProviderError(ProviderReason.CAPABILITY_UNSUPPORTED)
-    deadline = time.monotonic() + timeout_s
     reason: ProviderReason
-    try:
-        with client.stream(
-            "POST",
-            outbound.url,
-            content=outbound.body,
-            headers=dict(outbound.headers),
-            timeout=timeout,
-            follow_redirects=False,
-        ) as response:
-            return _read_body(response, deadline)
-    except ProviderError:
-        raise
-    except httpx.ConnectTimeout:
-        reason = ProviderReason.CONNECT_TIMEOUT
-    except httpx.PoolTimeout:
-        # Waiting for a pooled connection: nothing was sent; internal wait, hence no 504.
-        reason = ProviderReason.CONNECT_FAILED
-    except httpx.TimeoutException:
-        # Write or read timeout: bytes may have left, the send state is unknown.
-        reason = ProviderReason.READ_TIMEOUT
-    except httpx.ConnectError as exc:
-        reason = _connect_failure(exc)
-    except httpx.TransportError:
-        reason = ProviderReason.CONNECTION_LOST
-    except Exception:  # noqa: BLE001 - unknown failure: fail closed as unclassified
-        reason = ProviderReason.UNCLASSIFIED
+    with deadline_scope(time.monotonic() + timeout_s) as budget:
+        try:
+            with client.stream(
+                "POST",
+                outbound.url,
+                content=outbound.body,
+                headers=dict(outbound.headers),
+                timeout=timeout,
+                follow_redirects=False,
+            ) as response:
+                return _read_body(response, budget)
+        except ProviderError:
+            raise
+        except httpx.ConnectTimeout:
+            # Includes a deadline reached while connecting or in the TLS handshake: not sent.
+            reason = ProviderReason.CONNECT_TIMEOUT
+        except httpx.PoolTimeout:
+            # Waiting for a pooled connection: nothing was sent; internal wait, hence no 504.
+            reason = ProviderReason.CONNECT_FAILED
+        except httpx.TimeoutException:
+            # Write or read timeout: bytes may have left, the send state is unknown.
+            reason = _timeout_reason(budget)
+        except httpx.ConnectError as exc:
+            reason = _connect_failure(exc)
+        except httpx.TransportError:
+            reason = (
+                ProviderReason.RESPONSE_UNSUPPORTED
+                if budget.interim_limit_hit
+                else ProviderReason.CONNECTION_LOST
+            )
+        except Exception:  # noqa: BLE001 - unknown failure: fail closed as unclassified
+            reason = ProviderReason.UNCLASSIFIED
     raise ProviderError(reason)
 
 

@@ -149,7 +149,21 @@ set -a; . var/demo.env; set +a   # nach dem ersten Lauf von scripts/demo.sh; son
 docker compose up --build
 ```
 
-Das Compose-File veröffentlicht den Port nur auf `127.0.0.1:8080`, hält echte Anbieter standardmässig aus und bricht ohne `GATEWAY_ADMIN_PASSWORD` oder `GATEWAY_KEY_PEPPER` mit einer Meldung ab. Daten liegen im Volume `gateway-data`. Mit lokalem Klassifizierer: `docker compose --profile ollama up` (dauert länger, lädt ein Modell; für die Demo nicht nötig).
+Das Compose-File veröffentlicht den Port nur auf `127.0.0.1:8080`, hält echte Anbieter standardmässig aus und bricht ohne `GATEWAY_ADMIN_PASSWORD` oder `GATEWAY_KEY_PEPPER` mit einer Meldung ab. Daten liegen im Volume `gateway-data`.
+
+Mit lokalem Klassifizierer (für die Demo nicht nötig): `GATEWAY_CLASSIFIER=ollama`, `GATEWAY_OLLAMA_MODEL` und `GATEWAY_OLLAMA_DIGEST` setzen, dann `docker compose --profile ollama up`. Der Container `ollama` hängt nur am internen Netz `classifier` (`10.213.89.0/28`, ohne Weg nach aussen) und lädt deshalb kein Modell herunter. Das Modell vorher einmal in das Volume `gateway-ai-ollama-models` laden (fester Name, unabhängig vom Projektordner; ein früheres Volume `<projektordner>_ollama-models` wird nicht mehr verwendet), mit einem kurzlebigen Container am normalen Netz:
+
+```bash
+docker run -d --rm --name gw-ollama-pull -e OLLAMA_NO_CLOUD=1 \
+  -v gateway-ai-ollama-models:/root/.ollama ollama/ollama:0.40.22
+docker exec gw-ollama-pull ollama pull "$GATEWAY_OLLAMA_MODEL"
+docker exec gw-ollama-pull ollama list   # Spalte ID = die ersten 12 Zeichen des Digests
+docker stop gw-ollama-pull
+```
+
+`ollama list` zeigt vom Digest nur die ersten 12 Zeichen: mit dem Anfang von `GATEWAY_OLLAMA_DIGEST` vergleichen. Den vollen Digest prüft das Gateway selbst (siehe unten). Weil das Volume zuerst ausserhalb von Compose entsteht, kann Compose beim nächsten Start warnen, das Volume bestehe schon; das ist erwartet.
+
+Das Gateway löst `ollama` statisch auf (`extra_hosts`) und verbindet nur zu Loopback oder zu Adressen in `GATEWAY_OLLAMA_ALLOWED_CIDRS` (Standard `10.213.89.0/28`). Läuft der Container nicht, fragt das Gateway keinen anderen Rechner: Anfragen enden mit 503 `PRIVACY_UNAVAILABLE`. Beim Start und in `/health/ready` prüft das Gateway Modell und Digest (ohne Text); `/health/ready` meldet 503, bis die Prüfung gelingt, und fragt den Klassifizierer höchstens alle 10 Sekunden.
 
 Im Container bindet das Gateway an `0.0.0.0`. Es startet nur, weil `compose.yaml` zusätzlich `GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true` setzt, und meldet das beim Start als Warnung im Log. Der Port muss deshalb immer mit dem Präfix `127.0.0.1:` veröffentlicht sein: die Zeile `ports` nie zu `"8080:8080"` ändern, sonst gehen Passwort, Schlüssel und Texte unverschlüsselt ins Netz. Ohne Compose gilt dasselbe:
 
@@ -171,7 +185,8 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file var/demo.env \
 | `GATEWAY_KEY_PEPPER darf nicht gleich dem Admin-Passwort sein` | Beide Werte identisch | Werte trennen |
 | `Gateway AI startet nicht: GATEWAY_OPENAI_MODEL hat ein ungültiges Format.` (oder `GATEWAY_ANTHROPIC_MODEL`) | Modell-ID mit unzulässigen Zeichen, zum Beispiel der Platzhalter mit spitzen Klammern. Das ganze Gateway startet nicht. | `unset GATEWAY_OPENAI_MODEL` (bzw. `GATEWAY_ANTHROPIC_MODEL`) oder die Variable mit der exakt kopierten ID neu setzen und den Rauchtest wiederholen (Abschnitt 4, Schritte 2 und 3), dann `./scripts/demo.sh` starten |
 | Bau der Oberfläche schlägt fehl (`npm ci` oder `npm run build`) | Node älter als 22.12 | `node --version` prüfen, Node 22 ab 22.12 installieren (Abschnitt 1), neues Terminal-Fenster öffnen |
-| 503 `PRIVACY_UNAVAILABLE` | Die Datenschutzprüfung ist nicht verfügbar (z. B. Klassifizierer nicht erreichbar). Das Gateway gibt dann bewusst nichts weiter (fail closed). | Mit `GATEWAY_CLASSIFIER=heuristic` (Standard) starten; bei `ollama` prüfen, ob der Dienst läuft; dann erneut senden |
+| 503 `PRIVACY_UNAVAILABLE` | Die Datenschutzprüfung ist nicht verfügbar (z. B. Klassifizierer nicht erreichbar, antwortet nicht innert `GATEWAY_OLLAMA_TIMEOUT_S` oder von einer nicht erlaubten Adresse). Das Gateway gibt dann bewusst nichts weiter (fail closed). | Mit `GATEWAY_CLASSIFIER=heuristic` (Standard) starten; bei `ollama` prüfen, ob der Dienst läuft (`docker compose --profile ollama ps`) und `curl -s http://127.0.0.1:8080/health/ready` `{"status":"ok"}` meldet; dann erneut senden |
+| `GATEWAY_OLLAMA_ALLOWED_CIDRS muss interne Netze in CIDR-Form enthalten …` | Öffentliches, link-lokales oder zu weites Netz, oder Netz mit gesetzten Host-Bits (z. B. `10.0.0.5/24`) | Variable entfernen (Standard gilt) oder interne Netze wie `10.213.89.0/28` durch Kommas getrennt angeben |
 | `REAL_PROVIDERS_DISABLED`: «Speichern» in der Karte meldet «Nicht gesendet: Echte Anbieter sind nicht freigeschaltet.», oder die Karte des Anbieters zeigt «Nicht freigeschaltet» | `GATEWAY_ALLOW_REAL_PROVIDERS` war beim Start nicht `true`. Der Rauchtest prüft das nicht. | Gateway mit Ctrl+C beenden, `export GATEWAY_ALLOW_REAL_PROVIDERS=true`, `./scripts/demo.sh` neu starten. Bleibt «Nicht freigeschaltet»: Abschnitt 4, Schritte 2 bis 4 |
 | «OpenAI» oder «Anthropic» fehlt im Feld «Modell», Karte zeigt «Aktiv» | Die Karte zeigt den gespeicherten Stand aus `var/`. Beim Start fehlte `GATEWAY_ALLOW_REAL_PROVIDERS=true` oder der Schlüssel, oder es gibt keine Modell-ID. | Gateway mit Ctrl+C beenden, Abschnitt 4, Schritte 2 bis 4 |
 | Provider 401 | Schlüssel falsch, abgelaufen oder für anderes Konto | Schlüssel in der Konsole des Herstellers prüfen, neu setzen, neu starten. Erscheint im Gateway als `PROVIDER_ERROR`, in der Oberfläche als «Das Modell hat keine verwertbare Antwort geliefert.» Eine am Limit leere Antwort zeigt bei beiden Anbietern dieselbe Meldung, siehe Zeile «Antwort gekürzt …». |
