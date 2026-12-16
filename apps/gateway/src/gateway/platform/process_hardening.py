@@ -5,7 +5,8 @@ keys, the admin password and the key pepper. ``gateway.main.run`` calls ``disabl
 first, before the web stack is imported, before the configuration is loaded and before a port
 is open, so no request text can exist yet. Before it run only the interpreter start and the
 import of ``gateway.main``, which needs the standard library only; the environment already holds
-the secrets then, and in the container ``ulimits core: 0`` from compose.yaml covers this window.
+the secrets then. With Compose, ``ulimits core: 0`` from compose.yaml covers this window; a plain
+``docker run`` needs ``--ulimit core=0`` (runbook demo-d1-start, section 5).
 This module therefore imports nothing outside the standard library.
 
 - Linux: ``RLIMIT_CORE`` soft and hard 0 and ``prctl(PR_SET_DUMPABLE, 0)``, both read back. The
@@ -21,7 +22,8 @@ This module therefore imports nothing outside the standard library.
 
 Lowering a limit and clearing the dumpable flag need no privilege, so the start works the same
 on Linux, macOS, in CI and in the container. Swap is not a process setting: compose.yaml sets
-``memswap_limit`` equal to ``mem_limit``; the host itself is out of scope (OPS-HARD-22).
+``memswap_limit`` equal to ``mem_limit`` (``--memory`` equal to ``--memory-swap`` for a plain
+``docker run``); the host itself is out of scope (OPS-HARD-22).
 """
 
 from __future__ import annotations
