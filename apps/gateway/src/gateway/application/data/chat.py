@@ -326,16 +326,26 @@ class _ChatRun:
             audit.finish_failed(ErrorCode.PRIVACY_UNAVAILABLE, dispatched=True, output=stage)
             raise unavailable(dispatched=True, stage="output", headers=headers)
         if not output.text.strip():
-            # A cut answer can lose its only, unfinished word in the output check. An answer
-            # without visible text is not passed on, as in the adapters (OP-3, option B).
-            raise self._provider_failure(
-                ProviderReason.RESPONSE_SCHEMA,
-                timed_out=False,
-                dispatched=True,
-                audit=audit,
-                headers=headers,
-            )
+            # Empty or whitespace-only text after the output check (R-17-11 can leave nothing
+            # of a cut answer) is not passed on.
+            raise self._empty_output_failure(stage, audit=audit, headers=headers)
         return output.text, stage
+
+    def _empty_output_failure(
+        self, stage: StageResult, *, audit: _Audit, headers: Mapping[str, str]
+    ) -> GatewayError:
+        """The client gets the same 502 ``PROVIDER_ERROR`` (dispatched) as for an unusable
+        provider answer, but the provider answer was valid. So the log line is
+        ``output_empty_after_check`` without a provider reason code, not ``provider_failed``:
+        that line stands for every provider failure (timeouts, HTTP errors, rate limits,
+        connection errors, invalid answers), and RB-02 P3 counts the ones with an invalid answer
+        (reasons ``response_*``). The audit end event keeps the output stage, so its decision is
+        set; after a provider failure it stays empty."""
+        log_failure("output_empty_after_check", self._request_id)
+        audit.finish_failed(ErrorCode.PROVIDER_ERROR, dispatched=True, output=stage)
+        return GatewayError(
+            ErrorCode.PROVIDER_ERROR, details={"provider_dispatched": True}, headers=headers
+        )
 
 
 def _reported_usage(usage: TokenUsage) -> TokenUsage | None:

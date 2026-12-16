@@ -54,7 +54,7 @@ Die Spalte «Schritt» bezieht sich auf den Request Lifecycle in Master v0.2 §0
 | `NOT_FOUND` | 404 | 1 (Pfad), nach 2 (Ressource) | Unbekannter Pfad (Annahme A1); Ressource existiert nicht oder gehört zu einem anderen Mandanten (Prüfung der Kennung in der fachlichen Verarbeitung nach Schritt 2) | nein | nein |
 | `PAYLOAD_TOO_LARGE` | 413 | 1 | Body grösser als das Bodylimit (Startwert 64 KiB), gemessen an den gelesenen Bytes | nein | nein |
 | `RATE_LIMITED` | 429 | 1 | Raten-, Parallelitäts- oder Budgetlimit erreicht | ja, nach Ablauf von `Retry-After` | ja, immer |
-| `PROVIDER_ERROR` | 502 | 6, 7 | Anbieter nicht erreichbar; Anbieter antwortet mit Fehler; Antwort mit ungültigem Schema, Toolcall oder nicht unterstütztem Typ | nein, nicht automatisch (Abschnitt 5, R2 bis R5) | nein (im Vertrag als optional vorgeschlagen) |
+| `PROVIDER_ERROR` | 502 | 6, 7 | Anbieter nicht erreichbar; Anbieter antwortet mit Fehler; Antwort mit ungültigem Schema, Toolcall oder nicht unterstütztem Typ; nach der Antwortprüfung kein sichtbarer Text, also leer oder nur Leerraum (ADR-017 R-17-11; kein Anbieterfehler, im Log `output_empty_after_check`) | nein, nicht automatisch (Abschnitt 5, R2 bis R5) | nein (im Vertrag als optional vorgeschlagen) |
 | `PRIVACY_UNAVAILABLE` | 503 | 4, 7 | Lokale Prüfung nicht verfügbar: Zeitüberschreitung, Ausfall oder Überlast des Detektors; technischer Ausfall der Ausgabeprüfung (Schritt 7, Zuordnung laut bestehendem Entwurf) | Schritt 4: ja, mit Wartezeit. Schritt 7: nein, nicht automatisch | nein (im Vertrag als optional vorgeschlagen) |
 | `PROVIDER_TIMEOUT` | 504 | 6, 7 | Keine vollständige Antwort des Anbieters innert Frist | nein, nicht automatisch (Abschnitt 5, R2 bis R5) | nein |
 

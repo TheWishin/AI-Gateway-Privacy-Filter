@@ -2,20 +2,22 @@
 
 Skipped automatically while the core still raises ``NotImplementedError`` on this branch; the
 tests run unchanged after the integration (wave 2). Assertions are limited to the security
-properties of the data plane, not to the exact detection output of the core.
+properties of the data plane, not to the exact detection output of the core. Only the tests for
+cut answers pin the text that R-17-11 leaves, because the data plane decides on it.
 """
 
 from __future__ import annotations
 
 import pytest
-from gateway.domain.providers import CanonicalRequest, CanonicalResponse
+from gateway.domain.providers import CanonicalRequest, CanonicalResponse, FinishReason, TokenUsage
+from gateway.platform.errors import MESSAGES, ErrorCode
 from gw_privacy import pipeline, rules
 from gw_privacy import policy as policy_engine
 from gw_privacy.policy.defaults import default_policy_document
 from gw_privacy.testing import StaticDetector
 from gw_privacy.types import REDACTED_TOKEN
 
-from tests.integration.data_plane.conftest import DataPlane, PlaneFactory
+from tests.integration.data_plane.conftest import DataPlane, PlaneFactory, data_log_events
 from tests.integration.data_plane.fakes import AHV, EMAIL, IBAN, POLICY_ID, snapshot
 
 
@@ -91,6 +93,83 @@ def test_preview_uses_the_same_check_without_provider(real_plane: DataPlane) -> 
     assert EMAIL not in response.text
     assert real_plane.provider.requests == []
     assert real_plane.registry.resolve_calls == []
+
+
+@pytest.mark.parametrize(
+    ("text", "finish_reason"),
+    [("Hal", "length"), ("  Hal", "length"), ("   ", "stop")],
+    ids=["cut-only-word", "cut-after-spaces", "only-spaces"],
+)
+def test_answer_without_visible_text_after_output_check_is_withheld(
+    real_plane: DataPlane,
+    caplog: pytest.LogCaptureFixture,
+    text: str,
+    finish_reason: FinishReason,
+) -> None:
+    """R-17-11 drops the unfinished last word of a cut answer. If no visible text is left, the
+    client gets 502 PROVIDER_ERROR instead of an empty assistant message."""
+
+    def respond(request: CanonicalRequest) -> CanonicalResponse:
+        return CanonicalResponse(
+            text=text,
+            finish_reason=finish_reason,
+            usage=TokenUsage(input_tokens=5, output_tokens=7),
+        )
+
+    real_plane.provider.respond = respond
+    response = real_plane.chat("Hallo")
+
+    assert response.status_code == 502
+    # Error after a decision: input decision and policy version, no SDK retry, no caching.
+    [start] = real_plane.audit.starts
+    assert start.decision == "allow"
+    assert response.headers["x-privacy-decision"] == start.decision
+    assert response.headers["x-policy-version"] == "1"
+    assert response.headers["x-should-retry"] == "false"
+    assert response.headers["cache-control"] == "no-store"
+    request_id = response.headers["x-request-id"]
+    assert response.json() == {
+        "error": {
+            "code": ErrorCode.PROVIDER_ERROR.value,
+            "message": MESSAGES[ErrorCode.PROVIDER_ERROR],
+            "request_id": request_id,
+            "details": {"provider_dispatched": True},
+        }
+    }
+    assert len(real_plane.provider.requests) == 1
+    # The provider answer was valid: its own log event without provider reason, never
+    # provider_failed (RB-02 P3 counts provider_failed with a reason response_*).
+    assert data_log_events(caplog) == [("output_empty_after_check", None)]
+    assert "provider_failed" not in [record.getMessage() for record in caplog.records]
+    [line] = [r for r in caplog.records if r.getMessage() == "output_empty_after_check"]
+    assert line.__dict__["request_id"] == request_id
+    [end] = real_plane.audit.finishes
+    assert (end.status, end.error_code, end.provider_dispatched) == (
+        "failed",
+        ErrorCode.PROVIDER_ERROR.value,
+        True,
+    )
+    assert (end.output_decision, end.output_category_counts) == ("allow", {})
+
+
+def test_cut_answer_keeps_its_finished_words(
+    real_plane: DataPlane, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Control for R-17-11: only the unfinished last word is dropped, the rest is released."""
+
+    def respond(request: CanonicalRequest) -> CanonicalResponse:
+        return CanonicalResponse(text="Hallo Welt", finish_reason="length")
+
+    real_plane.provider.respond = respond
+    response = real_plane.chat("Hallo")
+
+    assert response.status_code == 200
+    [choice] = response.json()["choices"]
+    assert choice["message"]["content"] == "Hallo "
+    assert choice["finish_reason"] == "length"
+    assert data_log_events(caplog) == []
+    [end] = real_plane.audit.finishes
+    assert (end.status, end.output_decision) == ("succeeded", "allow")
 
 
 def _tags(payload: str) -> str:
