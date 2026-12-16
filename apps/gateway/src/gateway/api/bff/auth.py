@@ -24,6 +24,7 @@ from typing import Annotated, Final
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -73,7 +74,9 @@ async def login(request: Request) -> JSONResponse:
     # Every well-formed attempt counts, before the body is even read.
     login_use_case.throttle_login(services, client=_client_key(request), request_id=request_id)
     body = validate_model(LoginRequest, await read_json_body(request, LOGIN_BODY_LIMIT))
-    session = login_use_case.login(
+    # The audit events go to the store: off the event loop, as in the other control routes.
+    session = await run_in_threadpool(
+        login_use_case.login,
         services,
         password=body.password,
         replaced_session_id=request.cookies.get(session_cookie_name(services)),
