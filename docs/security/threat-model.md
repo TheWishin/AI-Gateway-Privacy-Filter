@@ -637,3 +637,47 @@ Der Präfix `SECX-` ist provisorisch (wegen GAP-SEC-15); die endgültigen Ticket
 | SECX-20 | Sicherheitszustand nach Restore: Abgleich aus Auditexport, Test | RISK-SEC-25, T-SEC-26 | OPS-01, AUD-01 | S5 |
 
 Auswirkungen auf bestehende Spec-Tickets: ARCH-01 erhält dieses Dokument als Lieferobjekt; SEC-01 wird um die Anforderungen aus Abschnitt 11 erweitert; ROUTE-01 darf erst nach Erfüllung von G-01 bis G-14 gegen einen echten Provider getestet werden; POL-01 und ROUTE-01 müssen Routenänderungen in die Lockerungsprüfung einbeziehen (GAP-SEC-16); AUD-01 bleibt gemäss §11 Voraussetzung des ersten echten Provideraufrufs.
+
+## 18. Interne Sicherheitsprüfung vom 16.12.2026
+
+Geprüft wurde `main` mit Stand `d83b1c4` in fünf Dimensionen: Anmeldung und Weboberfläche, Datenschutz-Invarianten, Ausgang zu Klassifizierer und Anbietern, Grenzen gegen Überlastung sowie Secrets, CI und Betrieb. Eine zweite, unabhängige Prüfung hat jeden Befund nachvollzogen, wo möglich am laufenden Prozess, im Browser oder im Container; ihre Korrekturen an Umfang und Schweregrad gelten. Drei gemeldete Befunde hat sie widerlegt (schon dokumentiert und akzeptiert oder ohne Sicherheitsgrenze, die eine Korrektur wiederherstellen könnte); sie zählen nicht, bestätigt sind 17 Befunde, davon 5 mittel und 12 niedrig, keiner hoch oder kritisch.
+
+| ID | Bereich | Schweregrad nach Verifikation | Status (16.12.2026) |
+|---|---|---|---|
+| auth-web-01 | Weboberfläche: Seitenübersetzung des Browsers erreichte den Verlauf mit dem Originaltext (LP-11) | mittel | behoben, PR #37 (gemergt) |
+| privacy-invariants-web-translate-missing | wie auth-web-01, gefunden in der Dimension Datenschutz-Invarianten | mittel | behoben, PR #37 (gemergt) |
+| auth-web-02 | Eingang: `Host`-Header ohne Allowlist (DNS-Rebinding auf die Anmeldung) | niedrig | behoben, PR #38 (gemergt) |
+| auth-web-03 | Anmeldung: Cross-Site-Posts zählten gegen die Login-Drossel | niedrig | behoben, PR #38 (gemergt) |
+| auth-web-04 | CSRF-Prüfung ohne Rückfall auf `Origin` (CS-05); Schlüssel und Sitzungs-Cookie zugleich angenommen (CK-03) | niedrig | behoben, PR #38 (gemergt) |
+| auth-web-05 | Sitzungs-Cookie auf Loopback nicht nach Port getrennt | niedrig | als Restrisiko dokumentiert, PR #38 (gemergt) |
+| auth-web-06 | Bindung ausserhalb von Loopback startete ohne Abbruch | niedrig | behoben, PR #38 (gemergt) |
+| egress-providers-01 | Klassifizierer: Name `ollama` ging bei fehlendem Container an LAN- oder Upstream-DNS | mittel | behoben, PR #39 (gemergt) |
+| egress-providers-02 | Klassifizierer: Grössengrenze erst nach dem Entpacken, keine Gesamtfrist | niedrig | behoben, PR #39 (gemergt) |
+| egress-providers-03 | Anbieter-Ausgang: Gesamtfrist je Aufruf nicht durchgesetzt | niedrig | behoben, PR #39 (gemergt) |
+| dos-limits-01 | Datenschutz-Kern: Rechenzeit des Regel-Scanners je Anfrage | mittel | offen, nach PR #31 |
+| dos-limits-02 | Datenschutz-Kern: Klassifizierer-Aufrufe je Anfrage ohne Gesamtfrist | mittel | offen, nach PR #31 |
+| privacy-invariants-text-memoization | Datenschutz-Kern: Caches auf Fragmenten von Anfragetext (LP-20) | niedrig | offen, nach PR #31 |
+| privacy-invariants-canary-coverage-gaps | Tests: Kanarien-Suite ohne Fehlerinjektion in der Privacy-Vorschau | niedrig | offen, nach PR #31 |
+| secrets-ci-ops-01 | Betrieb: Core Dumps nicht abgeschaltet (INV-20, LP-09) | niedrig | offen |
+| secrets-ci-ops-03 | Betrieb: Ausschlüsse im Build-Kontext des Images | niedrig | offen |
+| secrets-ci-ops-05 | Betrieb: optionaler Dienst `ollama` ohne Container-Härtung | niedrig | offen |
+
+PR #41 hat einen Testkonflikt zwischen PR #38 und PR #40 auf `main` behoben (nur Testcode). Die Spalte «Status» gibt den Stand beim Schreiben wieder und wird beim Merge der offenen PRs nachgeführt.
+
+**Offene Befunde.** Beschrieben sind Bereich, Wirkung und Abhilfe, keine Nachstellung.
+
+- dos-limits-01: Bei bestimmten Kombinationen von Treffern wächst die Rechenzeit des Regel-Scanners stärker als linear; schon eine Anfrage innerhalb der Grössengrenzen verlangsamt den Prozess spürbar. Wirkung: Verfügbarkeit, kein Datenabfluss. Abhilfe: Zuordnung mit linearer Laufzeit, Kandidaten- und Zeitbudget nach ADR-015 E5 (RISK-SEC-09, LT-09, INV-36, T-SEC-22).
+- dos-limits-02: Mit zugeschaltetem lokalem Modell sind Zahl und Gesamtdauer der Klassifizierer-Aufrufe je Anfrage nicht begrenzt. Wirkung: Verfügbarkeit; die Anfrage sperrt weiterhin fail closed. Abhilfe: Gesamtfrist je Anfrage, früher Abbruch nach einer Sperre, begrenzte Warteschlange (INV-LAI-10). Das Demo-Drehbuch läuft ohne lokales Modell.
+- privacy-invariants-text-memoization: Prozessweite Caches behalten Fragmente von Anfragetext über Anfragen hinweg, entgegen LP-20 und INV-13; die dort genannte Lint-Regel fehlt. Wirkung: vernachlässigbar, weil die Einträge nur wenige Zeichen lang sind, keiner Anfrage oder Person zugeordnet, begrenzt und nur im Arbeitsspeicher. Abhilfe: Caches entfernen oder auf feste Zeichenmengen beschränken, Lint-Regel nach LP-20.
+- privacy-invariants-canary-coverage-gaps: Die Kanarien-Suite injiziert Fehler nur über den Chat-Pfad. Wirkung: Erkennungslücke; ein künftiges Leck im Fehlerlog der Vorschau bliebe unbemerkt, heute besteht keines. Abhilfe: Fehlerinjektion auch über die Vorschau (T-SEC-01, SECX-09).
+- secrets-ci-ops-01: Weder der Gateway-Prozess noch `compose.yaml` setzen Core-Limit, Dumpable-Attribut oder Swap-Grenze. Wirkung: Vertraulichkeit, Reste von Rohtext in einem Core Dump nach einem Absturz, abhängig von der Konfiguration des Hosts (LP-09, RISK-SEC-22). Abhilfe: Limit und Attribut beim Start setzen, Core- und Swap-Grenzen in Compose, Selbsttest T-SEC-10.
+- secrets-ci-ops-03: Die Ausschlüsse in `.dockerignore` gelten nur im Wurzelverzeichnis des Build-Kontexts. Wirkung: Vertraulichkeit; ein lokal gebautes Image kann von Git ignorierte Dateien aus Paketverzeichnissen enthalten. Die CI baut kein Image. Abhilfe: Ausschlüsse für alle Verzeichnisebenen, Inhalt des Images prüfen.
+- secrets-ci-ops-05: Der optionale Dienst `ollama` läuft als root, mit beschreibbarem Root-Dateisystem und ohne Ressourcen- und Core-Grenzen, anders als ADR-023 AB-10 («Container non-root») und `docs/design/platform/ops/container-haertung.md`. Wirkung: Vertraulichkeit (Speicherreste im Container-Layer nach einem Absturz) und Verfügbarkeit. Abhilfe: Benutzer ohne root, Root-Dateisystem nur lesbar, Core- und Speichergrenzen in Compose (G-14).
+
+**Restrisiken nach den Korrekturen.** Sie stehen in den genannten Abschnitten und werden hier nicht wiederholt:
+
+- Namensauflösung ausserhalb der Gesamtfrist: Die Auflösung des Systems läuft mit eigenen Zeitlimits, die Frist wird danach geprüft (LT-06). Im Compose-Betrieb kommt `ollama` aus `/etc/hosts`, ohne DNS (Abschnitt 10 «Interne Ziele»).
+- Klassifizierer ohne Authentisierung: Wer die konfigurierte Adresse im internen Netz oder auf Loopback übernimmt, erhält Rohtext (Abschnitt 10 «Interne Ziele», RISK-SEC-15, ADR-023 AB-11).
+- Sitzungs-Cookie auf Loopback nicht nach Port getrennt (Abschnitt 9.3, ADR-023 AB-2 Präzisierung 4).
+- `translate="no"` und `writingsuggestions="false"` sind Hinweise an den Browser: Übersetzer-Erweiterungen und Schreibassistenten können sie übergehen, KI-Assistenten, die den Seiteninhalt lesen, hält kein Attribut auf (LP-11, RISK-UX-01 im UX-Konzept, nicht verifizierte Punkte in Abschnitt 15).
+- Bindung im Container: `GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true` ist eine Zusicherung des Betreibers; das Gateway kann die Veröffentlichung des Container-Ports nicht prüfen und schreibt eine Warnung ins Log (ADR-023 AB-10, Präzisierung 5).
