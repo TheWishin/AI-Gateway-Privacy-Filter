@@ -18,7 +18,11 @@ The value rules of the set are checked as well: AHV numbers follow the pattern
 756.0000.xxxx.xx, IBANs carry an institution identifier made of zeros, Swiss
 phone numbers contain the block 000 after the area code and French numbers lie
 in the blocks reserved for fiction, files contain no sharp s (U+00DF) and
-invisible characters only as JSON escapes.
+invisible characters only as JSON escapes. Split values have parts of at most
+eight characters after the prefix, split at the same places as the example text.
+An unannotated number that starts with 756 and has at least ten digits looks like
+an AHV number, so its example must carry the tag "lookalike". A full run also
+checks README.md for sharp s and raw invisible characters.
 
 Usage:
     python3 validate.py                  # all *.jsonl files next to this script
@@ -31,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import math
 import re
@@ -211,6 +216,12 @@ INVISIBLE_RAW = frozenset(
 AHV_CAND_RE = re.compile(r"(?<!\d)756(?:[ .\u00a0\u200b\u200c\u200d\u2060-]?\d){10}(?!\d)")
 IBAN_CAND_RE = re.compile(r"\b(CH|LI|DE|AT|FR)\d{2}(?:[ \u00a0]?[0-9A-Z]){12,30}")
 CARD_CAND_RE = re.compile(r"(?<!\d)\d(?:[ \-]?\d){12,18}(?!\d)")
+# A number that starts with 756 (not inside a reference with a letter prefix) and
+# has at least ten digits looks like an AHV number: annotate it as CH_AHV or tag
+# the example "lookalike".
+AHV_LIKE_RE = re.compile(r"(?<![\w.-])756(?:[ .\u00a0\u200b\u200c\u200d\u2060-]?\d){7,}")
+# Parts of a split value after the prefix have at most this many characters.
+SPLIT_PART_MAX = 8
 
 
 def digits(s: str) -> str:
@@ -323,17 +334,23 @@ class Report:
         self.warnings.append(f"WARN  {where}: {msg}")
 
 
-def check_raw_secrets(path: Path, raw: str, rep: Report) -> None:
-    # Check the file as stored, including JSON escapes, so nothing slips through.
+def check_raw_chars(name: str, raw: str, rep: Report) -> None:
+    # Sharp s and raw invisible characters, checked on the file as stored.
     for lineno, line in enumerate(raw.splitlines(), 1):
         if SHARP_S in line:
-            rep.err(f"{path.name}:{lineno}", "sharp s (U+00DF) found; write 'ss'")
+            rep.err(f"{name}:{lineno}", "sharp s (U+00DF) found; write 'ss'")
         raw_invisible = sorted({f"U+{ord(ch):04X}" for ch in line if ch in INVISIBLE_RAW})
         if raw_invisible:
             rep.err(
-                f"{path.name}:{lineno}",
-                f"raw invisible character(s) {', '.join(raw_invisible)}; write them as JSON escapes",
+                f"{name}:{lineno}",
+                f"raw invisible character(s) {', '.join(raw_invisible)}; write them as escapes",
             )
+
+
+def check_raw_secrets(path: Path, raw: str, rep: Report) -> None:
+    # Check the file as stored, including JSON escapes, so nothing slips through.
+    check_raw_chars(path.name, raw, rep)
+    for lineno, line in enumerate(raw.splitlines(), 1):
         for mm in GENERIC_SECRET_RE.finditer(line):
             if entropy(mm.group(1)) >= GENERIC_SECRET_MIN_ENTROPY:
                 rep.err(
@@ -434,6 +451,20 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
             continue
         if span != span.strip() or span.strip(INVISIBLE) != span:
             rep.err(ew, f"span has leading/trailing whitespace or invisible chars: {span!r}")
+        if "text_parts" in ents[i]:
+            eparts = ents[i]["text_parts"]
+            if any(len(p) > SPLIT_PART_MAX for p in eparts[1:]):
+                rep.err(
+                    ew,
+                    f"split value has a part longer than {SPLIT_PART_MAX} characters after the prefix",
+                )
+            if not has_parts:
+                rep.err(ew, "entity uses text_parts but the example stores 'text'")
+            else:
+                rec_cuts = set(itertools.accumulate(len(p) for p in obj["text_parts"]))
+                ent_cuts = set(itertools.accumulate((len(p) for p in eparts[:-1]), initial=s))
+                if not ent_cuts - {s} <= rec_cuts:
+                    rep.err(ew, "entity text_parts are not split where the example text_parts are")
         good.append(e)
         evasive = "evasion" in tagset
         if t in ("CH_AHV", "IBAN"):
@@ -539,6 +570,14 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         num = digits(mm.group(0))
         if luhn_ok(num) and num in TEST_CARDS and not covered(good, mm.start(), mm.end(), {"CARD"}):
             rep.err(where, f"test card {mm.group(0)!r} not annotated as CARD")
+    for mm in AHV_LIKE_RE.finditer(text):
+        inside = covered(
+            good, mm.start(), mm.start() + 3, {"CH_AHV", "IBAN", "CARD", "PHONE", "SECRET"}
+        )
+        if not inside and "lookalike" not in tagset:
+            rep.err(
+                where, f"AHV-like number {mm.group(0)!r} not annotated; tag the example 'lookalike'"
+            )
 
     # Lookalike examples must not carry an entity whose checksum is valid by accident.
     if "lookalike" in tagset and not obj.get("note"):
@@ -657,6 +696,9 @@ def main(argv: list[str] | None = None) -> int:
             rep.err(str(f), "file not found")
             continue
         check_file(f, rep, seen, stats, not args.no_ratio)
+    readme = HERE / "README.md"
+    if not args.files and readme.exists():
+        check_raw_chars(readme.name, readme.read_text(encoding="utf-8"), rep)
     if not args.quiet:
         for w in rep.warnings:
             print(w)
