@@ -210,7 +210,7 @@ uv run --locked python3 scripts/supply_chain_selftest.py sast
 | SAST-Befund Python | `# noqa: S… - Begründung` an der Zeile; dateiweit nur über `per-file-ignores` in `pyproject.toml` | Code-Review, bei sensitiven Pfaden Security-Review |
 | SAST-Befund Web | `// sast-allow <regel>: <begründung>` | Code-Review, bei sensitiven Pfaden Security-Review |
 
-Jede neue Ausnahme, jede höhere Schwelle und jedes Entfernen oder Abschwächen eines Checks ist eine Lockerung (Handbuch 10.1 Nr. 5, 15.4): eigener PR mit Label `review:security`, Begründung, Ticket, Security-Review und Freigabe durch zwei Menschen. Workflows, die Dateien unter `.github/`, `.gitleaks.toml`, der Abschnitt `[tool.ruff]` in `pyproject.toml`, `.gitattributes`, `scripts/` und `apps/web/sast/` sind sensitive Pfade (Handbuch 9.3, Zeile «CI und Infrastruktur»). Die Inline-Ausnahmen `# noqa: S…` und `// sast-allow` können in jeder Datei stehen; sie prüft der Code-Review im Sicherheitsinvarianten-Kurzcheck.
+Jede neue Ausnahme, jede höhere Schwelle und jedes Entfernen oder Abschwächen eines Checks ist eine Lockerung (Handbuch 10.1 Nr. 5, 15.4): eigener PR mit Label `review:security`, Begründung, Ticket, Security-Review und Freigabe durch zwei Menschen. Sensitive Pfade sind (Handbuch 9.3, Zeile «CI und Infrastruktur») die Workflows und alle anderen Dateien unter `.github/`, `.gitleaks.toml`, `.gitattributes`, `scripts/`, `apps/web/sast/` und der Abschnitt `[tool.ruff]` in `pyproject.toml`. Die Inline-Ausnahmen `# noqa: S…` und `// sast-allow` können in jeder Datei stehen; sie prüft der Code-Review im Sicherheitsinvarianten-Kurzcheck.
 
 ## 10. Grenzen und offene Punkte
 
