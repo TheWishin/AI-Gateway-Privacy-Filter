@@ -16,6 +16,9 @@ const NAV_PATHS: Record<RouteId, string> = {
 /** Door with an arrow: sign out. */
 const SIGN_OUT_PATH = "M6.25 2.75h-3.5v10.5h3.5M10.25 5l3 3-3 3M13 8H6.25";
 
+/** Letter i in a circle (same shape as --gw-icon-info): «Über Gateway AI». */
+const INFO_PATH = "M14.25 8a6.25 6.25 0 1 1-12.5 0 6.25 6.25 0 0 1 12.5 0zM8 7.25v4M8 4.75v.01";
+
 function OutlineIcon({ d }: { d: string }) {
   return (
     <svg
@@ -42,6 +45,10 @@ export function NavIcon({ id }: { id: RouteId }) {
 
 export function SignOutIcon() {
   return <OutlineIcon d={SIGN_OUT_PATH} />;
+}
+
+export function InfoIcon() {
+  return <OutlineIcon d={INFO_PATH} />;
 }
 
 /** Square app mark: an arch (gateway) on the brand colour. Colours come from base.css. */

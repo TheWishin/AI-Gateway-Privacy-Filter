@@ -59,6 +59,8 @@ Skizze bei 1280 px, Grundzustand.
 |              | Was Gateway AI tut                     (H2)    |              |
 |              | EIN-T06 / EIN-T07 / EIN-T08                    |              |
 |              +------------------------------------------------+              |
+|                                                                              |
+|  B3 Fusszeile: Gateway AI von LeLu KLG · lelu.one · Impressum · Datenschutz  |
 +------------------------------------------------------------------------------+
 ```
 
@@ -68,6 +70,7 @@ Skizze bei 1280 px, Grundzustand.
 **EIN-R13 [V]** Der Abschnitt «Was Gateway AI tut» ist immer sichtbar, auch im Fehlerfall, und enthält keine Werbeaussage (Charter §12). EIN-T08 entspricht `allgemein.app.coverage_note` im Katalog.
 **EIN-R14 [V]** Wer mit gültiger Sitzung `/login` aufruft, wird zu `/chat` weitergeleitet. Nach dem Abmelden zeigt S-01 EIN-T09 als Statushinweis.
 **EIN-R15 [V]** Während der Weiterleitung zum Identitätsanbieter zeigt die Schaltfläche nach Aktivierung EIN-T10 und bleibt fokussierbar (`aria-disabled="true"`), damit ein Doppelklick keinen zweiten Vorgang startet.
+**EIN-R16 [V]** Am unteren Rand der Seite steht klein und zentriert die Fusszeile B3: «Gateway AI von LeLu KLG» und die Links «lelu.one» (`https://lelu.one/`), «Impressum» (`https://lelu.one/impressum`) und «Datenschutz» (`https://lelu.one/datenschutz`). Die Links öffnen ein neues Fenster ohne Opener und ohne Referrer (`rel="noopener noreferrer"`, `referrerpolicy="no-referrer"`), haben feste Adressen ohne Werte aus Sitzung, Adresszeile oder Eingaben und laden nichts von lelu.one nach. In D1 umgesetzt, zusammen mit dem Dialog «Über Gateway AI» in der Seitenleiste (`docs/ux/designsystem/tokens-und-kontrastnachweis.md`, Abschnitt 10).
 
 ## 4. Rückkehr vom Identitätsanbieter
 

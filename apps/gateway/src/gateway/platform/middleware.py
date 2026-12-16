@@ -41,6 +41,8 @@ SECURITY_HEADERS: Final = (
     (b"cross-origin-resource-policy", b"same-origin"),
     (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), interest-cohort=()"),
     (b"cache-control", b"no-store"),
+    # No DNS lookups for link targets before a click (ux-konzept.md 7.2, links to lelu.one).
+    (b"x-dns-prefetch-control", b"off"),
 )
 
 
