@@ -1,0 +1,21 @@
+"""Run every gold set validator (tests/fixtures/goldset/<lang>/validate.py)."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+GOLDSET_DIR = Path(__file__).parent / "fixtures" / "goldset"
+VALIDATORS = sorted(GOLDSET_DIR.glob("*/validate.py"))
+
+
+@pytest.mark.parametrize("validator", VALIDATORS, ids=lambda p: p.parent.name)
+def test_goldset_validates(validator: Path) -> None:
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, str(validator)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
