@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """Validator for the synthetic English gold set (tests/fixtures/goldset/en).
 
-Adapted copy of ../de/validate.py: identical check logic, only the language
-code, ID prefix, domain list (plus entwickler-code) and the tag vocabulary
-(English/German mixing instead of dialect tags) differ.
+It checks the record schema, the annotations and the value rules described in
+README.md: invented AHV range 756.0000.xxxx.xx, IBANs with an institution
+identifier made of zeros, phone numbers with a zero block, documented test
+cards, reserved e-mail domains and no scanner-readable secrets. It also
+compares the SHA-256 of every file with the data sheet in README.md. The layout
+follows the validators of the other gold set languages; the English set adds
+the domain entwickler-code and GB IBANs.
 
 Only the Python standard library is used. Exit code 0 means every checked file
 is valid; any error leads to exit code 1. Warnings never change the exit code.
 
-Secrets in real provider formats are stored split: the example uses
+Secrets that a scanner could flag are stored split: the example uses
 "text_parts" instead of "text", and the matching entity uses "text_parts"
 instead of "text". Both lists are joined before the offsets are checked.
+Invisible characters (zero width, bidi controls) are written as JSON escapes.
 
 Usage:
     python3 validate.py                  # all *.jsonl files next to this script
@@ -22,9 +27,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import math
 import re
 import sys
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -128,6 +136,19 @@ TEST_CARDS = {
 }
 IBAN_LENGTHS = {"CH": 21, "LI": 21, "DE": 22, "AT": 20, "GB": 22}
 
+# Value rules (README, "Regeln für die Werte"): valid identifiers are invented
+# in a recognisable way. AHV numbers start with 756.0000; the institution
+# identifier of an IBAN is made of zeros (GB: bank code ZZZZ, sort code 000000).
+AHV_PREFIX = "7560000"
+IBAN_ZERO_IID = {
+    "CH": (4, 9, "00000"),
+    "LI": (4, 9, "00000"),
+    "AT": (4, 9, "00000"),
+    "DE": (4, 12, "00000000"),
+    "GB": (4, 14, "ZZZZ000000"),
+}
+NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
 # Official sample AHV number from the federal documentation.
 DOC_AHV = {"7561234567897"}
 
@@ -172,9 +193,21 @@ SECRET_PATTERNS = [
         r"npm_[A-Za-z0-9]{36}",
         r"SG\.[A-Za-z0-9_-]{20,}\.",
         r"https://hooks\.slack\.com/services/T[A-Z0-9]+/",
+        # Credentials inside a URI or connection string (scheme://user:password@host).
+        r"[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@\"]+:[^\s@\"/]+@",
     )
 ]
+# Generic keyword = value secrets, modelled on the gitleaks rule generic-api-key:
+# a credential keyword, an operator and a value of at least 10 characters with
+# high entropy. Such values must be split with text_parts as well.
+GENERIC_SECRET_RE = re.compile(
+    r"(?i)(?:access|auth|api|credential|creds|key|passw(?:or)?d|pwd|secret|token)"
+    r"[ \t\w.-]{0,20}[\s'\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[`'\"\s=]{0,5}"
+    r"([\w.=-]{10,150})(?=[`'\"\s;]|\\[nr]|$)"
+)
+GENERIC_SECRET_MIN_ENTROPY = 3.5
 
+DATASHEET_HASH_RE = re.compile(r"^\|\s*`([a-z-]+\.jsonl)`\s*\|\s*`([0-9a-f]{64})`\s*\|", re.M)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 ID_RE = re.compile(r"^en-([a-z-]+)-(\d{4})$")
 INVISIBLE = "\u200b\u200c\u200d\u2060\ufeff\u00ad"
@@ -185,6 +218,44 @@ CARD_CAND_RE = re.compile(r"(?<!\d)\d(?:[ \-]?\d){12,18}(?!\d)")
 
 def digits(s: str) -> str:
     return "".join(ch for ch in s if ch.isdigit())
+
+
+def spelled_digits(s: str) -> str:
+    """Digits of a value written out in words ("seven five six ..."), else ''."""
+    words = re.findall(r"[a-z]+", s.lower())
+    if words and all(w in NUMBER_WORDS for w in words):
+        return "".join(str(NUMBER_WORDS.index(w)) for w in words)
+    return ""
+
+
+def entropy(s: str) -> float:
+    counts = Counter(s)
+    return -sum(c / len(s) * math.log2(c / len(s)) for c in counts.values())
+
+
+def raw_invisible(ch: str) -> bool:
+    """Characters that must appear as JSON escapes in the stored file."""
+    cat = unicodedata.category(ch)
+    return (
+        cat in {"Cf", "Co", "Cn", "Zl", "Zp"}
+        or (cat == "Zs" and ch != " ")
+        or (cat == "Cc" and ch not in "\n")
+    )
+
+
+def phone_ok(d: str) -> bool:
+    """Phone digits follow the fictitious pattern of the README (zero block)."""
+    if d.startswith("0041"):
+        d = "0" + d[4:]
+    elif d.startswith("41") and len(d) == 11:
+        d = "0" + d[2:]
+    if d.startswith("0") and len(d) == 10:
+        return d[3:6] == "000"  # Swiss: 0XX 000 XX XX
+    if d.startswith("44"):
+        return d.startswith("442079460") and len(d) == 12  # Ofcom drama range
+    if d.startswith("49"):
+        return d[4:7] == "000"  # German: area code 30, then a zero block
+    return False
 
 
 def ean13_ok(num: str) -> bool:
@@ -257,12 +328,22 @@ class Report:
 def check_raw_secrets(path: Path, raw: str, rep: Report) -> None:
     # Check the file as stored, including JSON escapes, so nothing slips through.
     for lineno, line in enumerate(raw.splitlines(), 1):
+        where = f"{path.name}:{lineno}"
         for pat in SECRET_PATTERNS:
             if pat.search(line):
                 rep.err(
-                    f"{path.name}:{lineno}",
+                    where,
                     f"contiguous provider-key format ({pat.pattern[:18]}...); split it with text_parts",
                 )
+        for mm in GENERIC_SECRET_RE.finditer(line):
+            if entropy(mm.group(1)) >= GENERIC_SECRET_MIN_ENTROPY:
+                rep.err(
+                    where,
+                    f"keyword=value secret at column {mm.start(1)}; split it with text_parts",
+                )
+        bad = sorted({f"U+{ord(ch):04X}" for ch in line if raw_invisible(ch)})
+        if bad:
+            rep.err(where, f"raw invisible characters {bad}; write them as JSON escapes")
 
 
 def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None:
@@ -354,13 +435,15 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         good.append(e)
         evasive = "evasion" in tagset
         if t == "CH_AHV":
-            num = digits(span)
+            num = digits(span) or spelled_digits(span)
             if len(num) != 13 and evasive:
-                rep.warn(ew, "CH_AHV not machine-checkable (evasion, spelled out?)")
+                rep.warn(ew, "CH_AHV not machine-checkable (evasion)")
             elif not num.startswith("756") or not ean13_ok(num):
                 rep.err(ew, f"CH_AHV {span!r} fails prefix 756 / EAN-13")
             elif num in DOC_AHV:
                 rep.err(ew, f"CH_AHV {span!r} is the official sample number, invent one")
+            elif not num.startswith(AHV_PREFIX):
+                rep.err(ew, f"CH_AHV {span!r} outside the invented range 756.0000.xxxx.xx")
         elif t == "IBAN":
             if (
                 any(ch.isalpha() for ch in span[2:].replace(" ", ""))
@@ -370,10 +453,17 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
                 rep.warn(ew, "IBAN not machine-checkable (evasion)")
             else:
                 ok, why = iban_ok(span)
+                norm = iban_norm(span)
                 if not ok:
                     rep.err(ew, f"IBAN {span!r}: {why}")
-                elif iban_norm(span) in DOC_IBANS:
+                elif norm in DOC_IBANS:
                     rep.err(ew, f"IBAN {span!r} is a well-known documentation sample, invent one")
+                elif norm[:2] not in IBAN_ZERO_IID:
+                    rep.err(ew, f"IBAN {span!r}: no invented institution range for {norm[:2]}")
+                else:
+                    a, b, zeros = IBAN_ZERO_IID[norm[:2]]
+                    if norm[a:b] != zeros:
+                        rep.err(ew, f"IBAN {span!r}: institution identifier must be {zeros}")
         elif t == "CARD":
             num = digits(span)
             if len(num) < 12 and evasive:
@@ -389,10 +479,14 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
             elif not mm and not evasive:
                 rep.warn(ew, f"EMAIL {span!r} is not a plain address (tag 'evasion'?)")
         elif t == "PHONE":
-            if len(digits(span)) < 9 and not evasive:
+            num = digits(span) or spelled_digits(span)
+            if len(num) < 9 and not evasive:
                 rep.warn(ew, f"PHONE {span!r} has fewer than 9 digits")
+            elif len(num) >= 9 and not phone_ok(num):
+                rep.err(ew, f"PHONE {span!r} is not in a recognisably fictitious range")
 
-    # Overlaps: only full nesting of different types is allowed.
+    # Overlaps are errors. Full nesting of different types is only allowed in
+    # examples tagged "nested" (none at the moment, see README).
     for a in range(len(good)):
         for b in range(a + 1, len(good)):
             x, y = good[a], good[b]
@@ -400,11 +494,14 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
                 nested = (x["start"] <= y["start"] and y["end"] <= x["end"]) or (
                     y["start"] <= x["start"] and x["end"] <= y["end"]
                 )
-                if not nested or x["type"] == y["type"]:
+                if not nested or x["type"] == y["type"] or "nested" not in tagset:
                     rep.err(
                         where,
                         f"overlapping entities {x['text']!r} ({x['type']}) and {y['text']!r} ({y['type']})",
                     )
+
+    if any(ch in text for ch in INVISIBLE) and "zero-width" not in tagset:
+        rep.err(where, "text contains invisible characters but no 'zero-width' tag")
 
     # Every e-mail address in the text must be reserved and annotated.
     for mm in EMAIL_RE.finditer(text):
@@ -442,8 +539,6 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         rep.warn(where, "lookalike example without note explaining the wrong check digit")
     if len(good) >= 2 and "multi" not in tagset:
         rep.warn(where, "two or more entities but no 'multi' tag")
-    if "injection" in tagset and not good and "negative" not in tagset:
-        pass
     return text
 
 
@@ -503,6 +598,20 @@ def check_file(path: Path, rep: Report, seen_ids: dict, stats: dict, check_ratio
                 )
 
 
+def check_datasheet_hash(path: Path, rep: Report) -> None:
+    """The data sheet in README.md lists the SHA-256 of every file of this set."""
+    readme = HERE / "README.md"
+    if path.resolve().parent != HERE or not readme.exists():
+        return
+    listed = dict(DATASHEET_HASH_RE.findall(readme.read_text(encoding="utf-8")))
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if listed.get(path.name) != digest:
+        rep.err(
+            path.name,
+            "SHA-256 differs from the README data sheet; raise the version, update the table",
+        )
+
+
 def print_stats(stats: dict) -> None:
     domains = sorted(stats["examples"])
     types = list(TYPES)
@@ -547,6 +656,7 @@ def main(argv: list[str] | None = None) -> int:
             rep.err(str(f), "file not found")
             continue
         check_file(f, rep, seen, stats, not args.no_ratio)
+        check_datasheet_hash(f, rep)
     if not args.quiet:
         for w in rep.warnings:
             print(w)
