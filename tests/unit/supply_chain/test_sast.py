@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Collection, Iterable
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -38,6 +39,10 @@ SECURITY_PER_FILE_IGNORES = {
 EXTEND_EXCLUDE = ["spikes", "apps/web", "docs"]
 # Settings that would exclude, restrict or tune what ruff checks; none is set. "extension"
 # maps file types to languages: { ipynb = "markdown" } leaves every notebook unchecked.
+# Settings that change how a run behaves are not set either: "fix" (with "unsafe-fixes")
+# makes the project lint rewrite findings such as RUF100 and RUF101 instead of failing,
+# "preview" changes rules and their results, and "extend-include" adds file types whose
+# suppression comments check_sast_suppressions.py does not read.
 ABSENT_RUFF_SETTINGS = (
     "exclude",
     "include",
@@ -46,8 +51,20 @@ ABSENT_RUFF_SETTINGS = (
     "per-file-ignores",
     "extend-per-file-ignores",
     "flake8-bandit",
+    "fix",
+    "unsafe-fixes",
+    "extend-include",
+    "preview",
 )
-ABSENT_LINT_SETTINGS = ("exclude", "extend-per-file-ignores", "flake8-bandit")
+ABSENT_LINT_SETTINGS = ("exclude", "extend-per-file-ignores", "flake8-bandit", "preview")
+# The same settings as ruff resolves them (--show-settings), one line each.
+RESOLVED_RUN_SETTINGS = (
+    "fix = false",
+    "fix_only = false",
+    "unsafe_fixes = hint",
+    "file_resolver.extend_include = []",
+    "linter.preview = disabled",
+)
 
 
 def problems(source: str) -> list[str]:
@@ -310,7 +327,14 @@ def resolved_settings(*selection: str) -> str:
 
 
 def _section(settings: str, name: str, closing: str) -> str:
-    start = settings.index(f"\n{name} = ") + len(name) + 4
+    """The text of the setting ``name`` up to the next line ``closing``.
+
+    The setting must occur once: a free-text value (a path, a pattern) with a line feed
+    could print a forged copy of it earlier in the text.
+    """
+    header = f"\n{name} = "
+    assert settings.count(header) == 1, f"{name} must occur once in ruff's settings"
+    start = settings.index(header) + len(header)
     return settings[start : settings.index(f"\n{closing}\n", start)]
 
 
@@ -323,10 +347,33 @@ def enabled_rules(settings: str) -> set[str]:
     return set(_codes(_section(settings, "linter.rules.enabled", "]")))
 
 
-def per_file_ignores(settings: str) -> dict[tuple[str, bool], list[str]]:
-    """The resolved per-file ignores by (pattern, negated)."""
+# A key of [tool.ruff.lint.per-file-ignores] is a plain glob pattern. ruff prints it raw
+# in --show-settings, so a line feed or a quote could forge or hide the entries that the
+# tests read there, and a ".." segment names another directory than the pattern shows.
+# Braces only as a simple alternation such as {privacy,inference}.
+_UNSAFE_KEY = re.compile(r'[\x00-\x1f\x7f"\'\\]|(?:^|/)\.\.(?:/|$)')
+_ALTERNATION = re.compile(r"\{[A-Za-z0-9_.*-]+(?:,[A-Za-z0-9_.*-]+)+\}")
+
+
+def unsafe_per_file_ignore_keys(keys: Iterable[str]) -> list[str]:
+    """The keys that are no plain glob pattern (see _UNSAFE_KEY)."""
+    return [
+        key
+        for key in keys
+        if _UNSAFE_KEY.search(key) or {"{", "}"} & set(_ALTERNATION.sub("", key))
+    ]
+
+
+def per_file_ignore_keys() -> list[str]:
+    """The keys of [tool.ruff.lint.per-file-ignores] in pyproject.toml."""
+    return list(ruff_settings()["lint"].get("per-file-ignores", {}))
+
+
+def read_per_file_ignores(settings: str) -> dict[tuple[str, bool], list[str]]:
+    """The per-file ignores in the text of --show-settings by (pattern, negated)."""
     entries: dict[tuple[str, bool], list[str]] = {}
     if "\nlinter.per_file_ignores = {}\n" in settings:
+        assert settings.count("\nlinter.per_file_ignores = ") == 1
         return entries
     for entry in _section(settings, "linter.per_file_ignores", "}").split("absolute_matcher = ")[
         1:
@@ -335,6 +382,21 @@ def per_file_ignores(settings: str) -> dict[tuple[str, bool], list[str]]:
         negated = re.search(r"^negated = (true|false)$", entry, re.M)
         assert pattern is not None and negated is not None, entry
         entries[(pattern[1], negated[1] == "true")] = _codes(entry)
+    return entries
+
+
+def per_file_ignores(settings: str, keys: Collection[str]) -> dict[tuple[str, bool], list[str]]:
+    """The resolved per-file ignores by (pattern, negated), checked against ``keys``.
+
+    ``keys`` are the keys of [tool.ruff.lint.per-file-ignores] ("!" negates). Each must be
+    a plain pattern, and the entries read from ruff's text must be exactly these keys: a
+    crafted key could otherwise close the block early and hide the entries after it.
+    """
+    assert unsafe_per_file_ignore_keys(keys) == [], unsafe_per_file_ignore_keys(keys)
+    entries = read_per_file_ignores(settings)
+    expected = {(key.removeprefix("!"), key.startswith("!")) for key in keys}
+    assert len(entries) == len(keys)
+    assert set(entries) == expected, sorted(set(entries) ^ expected)
     return entries
 
 
@@ -361,6 +423,58 @@ def documented_exclusion(name: str) -> bool:
     )
 
 
+# The crafted keys of the second review: a key with a quote and line feeds closes the
+# block of per-file ignores early in the text of --show-settings, and the decoy sorts
+# after it, so a parser that cuts at the first closing line misses it.
+CRAFTED_KEYS = {
+    '"\nnegated = false\ndata = [\n]\n\n{a,\n}\n/..': ["E501"],
+    "zz/../apps/gateway/src/gateway/api/**": ["S307", "S602"],
+}
+
+
+def check_entries_are_the_keys(
+    entries: dict[tuple[str, bool], list[str]], keys: Collection[str]
+) -> None:
+    expected = {(key.removeprefix("!"), key.startswith("!")) for key in keys}
+    assert len(entries) == len(keys)
+    assert set(entries) == expected
+
+
+def ruff_setting_problems(ruff: dict[str, Any]) -> list[str]:
+    """What the ruff settings of pyproject.toml set beyond the documented exclusions."""
+    problems = [f"extend-exclude = {ruff.get('extend-exclude')}"] * (
+        ruff.get("extend-exclude") != EXTEND_EXCLUDE
+    )
+    problems += [key for key in ABSENT_RUFF_SETTINGS if key in ruff]
+    problems += [f"lint.{key}" for key in ABSENT_LINT_SETTINGS if key in ruff.get("lint", {})]
+    return problems
+
+
+def run_setting_problems(settings: str) -> list[str]:
+    """The settings of RESOLVED_RUN_SETTINGS that ruff does not resolve as listed there."""
+    lines = settings.splitlines()
+    problems = []
+    for expected in RESOLVED_RUN_SETTINGS:
+        name = expected.partition(" = ")[0]
+        found = [line for line in lines if line.startswith(f"{name} = ")]
+        if found != [expected]:
+            problems.append(f"{name}: {found}")
+    return problems
+
+
+def project_settings(project: Path, pyproject: str) -> str:
+    """The settings that ruff resolves in a throwaway project with ``pyproject``."""
+    (project / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+    (project / "probe.py").write_text("value = 1\n", encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "-m", "ruff", "check", "--show-settings", "probe.py"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
 # The ruff runs that apply the security rules: the SAST job (its own selection) and the
 # project lint of the python job (the selection of pyproject.toml).
 RUFF_RUNS = {"SAST job": ("--select", selftest.RUFF_SELECT), "project lint": ()}
@@ -377,7 +491,9 @@ class TestRuffConfiguration:
         for run, selection in RUFF_RUNS.items():
             ignored = {
                 key: sorted(code for code in codes if suppressions.SECURITY_CODE.fullmatch(code))
-                for key, codes in per_file_ignores(resolved_settings(*selection)).items()
+                for key, codes in per_file_ignores(
+                    resolved_settings(*selection), per_file_ignore_keys()
+                ).items()
             }
             assert {key: codes for key, codes in ignored.items() if codes} == expected, run
 
@@ -408,15 +524,67 @@ class TestRuffConfiguration:
         # the suppression check does not know (for example after a ruff update).
         settings = resolved_settings(*RUFF_RUNS["project lint"])
         assert "RUF101" in enabled_rules(settings)
-        assert all("RUF101" not in codes for codes in per_file_ignores(settings).values())
+        ignores = per_file_ignores(settings, per_file_ignore_keys())
+        assert all("RUF101" not in codes for codes in ignores.values())
 
     def test_ruff_settings_exclude_only_the_documented_paths(self) -> None:
+        assert ruff_setting_problems(ruff_settings()) == []
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"fix": True, "unsafe-fixes": True},
+            {"fix": True},
+            {"unsafe-fixes": True},
+            {"preview": True},
+            {"extend-include": ["*.pyw"]},
+            {"lint": {"preview": True}},
+        ],
+    )
+    def test_settings_that_change_the_run_are_refused(self, change: dict[str, Any]) -> None:
         ruff = ruff_settings()
-        assert ruff["extend-exclude"] == EXTEND_EXCLUDE
-        for key in ABSENT_RUFF_SETTINGS:
-            assert key not in ruff, key
-        for key in ABSENT_LINT_SETTINGS:
-            assert key not in ruff["lint"], key
+        changed = {**ruff, **change, "lint": {**ruff["lint"], **change.get("lint", {})}}
+        assert ruff_setting_problems(changed) != []
+
+    def test_ruff_runs_without_fixes_preview_or_other_file_types(self) -> None:
+        for run, selection in RUFF_RUNS.items():
+            assert run_setting_problems(resolved_settings(*selection)) == [], run
+
+    @pytest.mark.parametrize(
+        "setting",
+        [
+            "fix = true\nunsafe-fixes = true",
+            "unsafe-fixes = true",
+            "preview = true",
+            'extend-include = ["*.pyw"]',
+            "[tool.ruff.lint]\npreview = true",
+        ],
+    )
+    def test_resolved_run_settings_notice_each_change(self, tmp_path: Path, setting: str) -> None:
+        settings = project_settings(tmp_path, f"[tool.ruff]\n{setting}\n")
+        assert run_setting_problems(settings) != []
+
+    def test_per_file_ignore_keys_are_plain_patterns(self) -> None:
+        assert unsafe_per_file_ignore_keys(per_file_ignore_keys()) == []
+        assert "!packages/{privacy,inference}/src/**" in per_file_ignore_keys()
+
+    def test_crafted_keys_cannot_hide_per_file_ignores(self, tmp_path: Path) -> None:
+        # The keys of the second review of 087a5c0, built here, never in pyproject.toml.
+        table = {**ruff_settings()["lint"]["per-file-ignores"], **CRAFTED_KEYS}
+        lines = [f"{json.dumps(key)} = {json.dumps(codes)}" for key, codes in table.items()]
+        pyproject = "[tool.ruff.lint.per-file-ignores]\n" + "\n".join(lines) + "\n"
+        settings = project_settings(tmp_path, pyproject)
+        # ruff resolves the decoy: S307 and S602 are off under the api directory ...
+        assert "suspicious-eval-usage (S307)" in settings
+        # ... but the text of the block ends early and hides that entry.
+        decoy = ("zz/../apps/gateway/src/gateway/api/**", False)
+        assert decoy not in read_per_file_ignores(settings)
+        assert unsafe_per_file_ignore_keys(table) == list(CRAFTED_KEYS)
+        with pytest.raises(AssertionError):
+            per_file_ignores(settings, list(table))
+        # Without the check of the keys, the comparison with pyproject.toml still fails.
+        with pytest.raises(AssertionError):
+            check_entries_are_the_keys(read_per_file_ignores(settings), list(table))
 
     def test_ruff_lists_every_python_file_outside_the_documented_exclusions(self) -> None:
         # Besides its configuration, ruff skips files that a .gitignore, an .ignore file or
