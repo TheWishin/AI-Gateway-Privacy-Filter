@@ -6,12 +6,16 @@ import { formatDateTime } from "../shared/format";
 
 /** Status words of the API; an unmapped status falls back to a dash (closed enum, no content). */
 function statusLabel(status: AuditEvent["status"]): string {
-  return (status === undefined ? undefined : de.audit.status[status]) ?? "–";
+  return (status == null ? undefined : de.audit.status[status]) ?? "–";
 }
 
 /**
  * Audit rows: only allowlisted metadata columns. Nothing else of the event is read, so a
  * field that should not be there can never reach the screen.
+ *
+ * The API leaves out fields without a value (gateway-d1.yaml: optional, never `null`). The
+ * checks use `== null` so that a `null` from an older gateway shows the same as a missing
+ * field. The contract types stay unchanged, and the API tests pin the shape on the server.
  */
 export function AuditTable({ events }: { events: AuditEvent[] }) {
   return (
@@ -33,7 +37,7 @@ export function AuditTable({ events }: { events: AuditEvent[] }) {
             <tr key={event.id}>
               <td>{formatDateTime(event.occurred_at)}</td>
               <td>
-                {event.decision !== undefined ? (
+                {event.decision != null ? (
                   <DecisionBadge decision={event.decision} />
                 ) : event.status === "failed" ? (
                   <span className="badge badge--error">{de.decisions.error}</span>
@@ -43,14 +47,14 @@ export function AuditTable({ events }: { events: AuditEvent[] }) {
               </td>
               <td className="mono">{event.route ?? "–"}</td>
               <td>
-                {event.policy_version === undefined
+                {event.policy_version == null
                   ? "–"
                   : fmt(de.audit.versionValue, { version: event.policy_version })}
               </td>
               <td className="mono">{event.request_id}</td>
               <td>
                 {statusLabel(event.status)}
-                {event.provider_dispatched !== undefined && (
+                {event.provider_dispatched != null && (
                   <span className="field__hint">
                     {event.provider_dispatched ? de.audit.dispatched : de.audit.notTransmitted}
                   </span>

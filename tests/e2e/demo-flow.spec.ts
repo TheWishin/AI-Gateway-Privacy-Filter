@@ -608,28 +608,43 @@ test("Schritt 8: Protokoll zeigt je Anfrage Entscheidung, Route und Version", as
   // Two rows per sent request (start and end, same reference); previews leave no row.
   const rows = table.locator("tbody tr");
   await expect(rows).toHaveCount(2 * decidedChats.size);
+  // The status cell holds the status word and, for an end row, the dispatch hint.
   const cells = await rows.evaluateAll((trs) =>
-    trs.map((tr) => Array.from(tr.querySelectorAll("td"), (td) => (td.textContent ?? "").trim())),
+    trs.map((tr) => {
+      const tds = Array.from(tr.querySelectorAll("td"));
+      const status = tds[5];
+      return [
+        ...tds.slice(0, 5).map((td) => (td.textContent ?? "").trim()),
+        (status?.firstChild?.textContent ?? "").trim(),
+        (status?.querySelector(".field__hint")?.textContent ?? "").trim(),
+      ];
+    }),
   );
-  /** Per reference: [status, decision] of each row. */
-  const references = new Map<string, Array<[string, string]>>();
-  for (const [, decision, route, version, reference, status] of cells) {
+  /** Per reference: [status, decision, dispatch hint] of each row. */
+  const references = new Map<string, Array<[string, string, string]>>();
+  for (const [, decision, route, version, reference, status, hint] of cells) {
     expect(route, "Modellroute").toBe("demo");
     expect(version, "Richtlinienversion").toBe("Version 1");
     const key = reference ?? "";
-    references.set(key, [...(references.get(key) ?? []), [status ?? "", decision ?? ""]]);
+    references.set(key, [...(references.get(key) ?? []), [status ?? "", decision ?? "", hint ?? ""]]);
   }
   expect([...references.keys()].sort()).toEqual([...decidedChats].sort());
   for (const pair of references.values()) {
     expect(pair).toHaveLength(2);
-    const start = pair.find(([status]) => status.startsWith("Gestartet"));
-    const end = pair.find(([status]) => /^(Abgeschlossen|Gesperrt)/.test(status));
+    const start = pair.find(([status]) => status === "Gestartet");
+    const end = pair.find(([status]) => status === "Abgeschlossen" || status === "Gesperrt");
     expect(start, "Eintrag «Gestartet»").toBeDefined();
     expect(end, "Eintrag «Abgeschlossen» oder «Gesperrt»").toBeDefined();
-    if (end?.[0].startsWith("Gesperrt") === true) {
+    // At the start nothing is known about the provider call yet, so there is no dispatch hint.
+    expect(start?.[2], "Versandhinweis beim Start").toBe("");
+    if (end?.[0] === "Gesperrt") {
       // A block ends before any answer: the start row carries the decision, the end row none.
+      // The end row is «Gesperrt», not «Fehlgeschlagen», so it shows «–» and not «Fehler».
       expect(start?.[1]).toBe("Gesperrt");
       expect(end[1]).toBe("–");
+      expect(end[2], "Versandhinweis der Sperre").toBe("nicht übermittelt");
+    } else {
+      expect(end?.[2], "Versandhinweis des Abschlusses").toBe("übermittelt");
     }
   }
   await expect(table).toContainText("Gesperrt");
@@ -637,6 +652,29 @@ test("Schritt 8: Protokoll zeigt je Anfrage Entscheidung, Route und Version", as
   await expect(table).toContainText("Ersetzt");
   expect(findCanaries((await table.textContent()) ?? "", canaries())).toEqual([]);
   await shot(page, "09-protokoll");
+});
+
+test("Schritt 8: Lese-API sendet fehlende Angaben nicht als null", async () => {
+  needsScanner();
+  // gateway-d1.yaml: no AuditEvent property may be null, a field without a value is left out.
+  // The console shows null like a missing field, so only the payload itself shows a regression.
+  const response = await page.context().request.get("/api/v1/audit/events?stream=request&limit=100");
+  expect(response.status()).toBe(200);
+  const body = (await response.json()) as { data: Array<Record<string, unknown>> };
+  expect(body.data).toHaveLength(2 * decidedChats.size);
+  const nulls = body.data.flatMap((event) =>
+    Object.keys(event)
+      .filter((key) => event[key] === null)
+      .map((key) => `${String(event.event_type)}.${key}`),
+  );
+  expect(nulls, "Felder mit null").toEqual([]);
+  for (const event of body.data) {
+    if (event.status === "started") {
+      expect(Object.keys(event), "Start ohne Versandangabe").not.toContain("provider_dispatched");
+    } else {
+      expect(typeof event.provider_dispatched, "Versandangabe im Abschluss").toBe("boolean");
+    }
+  }
 });
 
 test("Schritt 8: Übersicht nur mit zusammengefassten Zahlen", async () => {
