@@ -123,8 +123,9 @@ def test_key_is_not_handed_out_without_admin_event(
     response = admin.post(KEYS_PATH, json={"expires_in_days": 30})
     assert response.status_code == 503
     assert "secret" not in response.text
-    (record,) = fake_stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID)
-    assert record.revoked_at is not None  # compensated: no unaudited usable key
+    # Rolled back with its admin event (INV-35): no key, not even a revoked one, is stored.
+    assert fake_stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID) == []
+    assert fake_stores.audit.admin_events() == []
 
 
 def test_key_list_pagination(admin: AdminClient, clock: Any) -> None:

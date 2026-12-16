@@ -1,0 +1,317 @@
+"""Control plane changes and their admin event in one transaction (INV-35, ADR-006).
+
+Through the API against the real SQLite store: while the audit cannot be written, or when a
+statement of the change fails with a driver error, every change answers 503 and leaves nothing
+behind. Once the fault is gone, the same request succeeds and writes exactly one admin event.
+Synthetic data only.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from gateway.application.services import Services
+from gateway.bootstrap import build_services, create_app
+from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID
+from gw_privacy.policy.defaults import default_policy_document
+from httpx import Response
+
+from tests.integration.control_plane.conftest import AdminClient
+
+from .conftest import (
+    admin_rows,
+    committed_rows,
+    failing_admin_events,
+    failing_after_write,
+    make_settings,
+    row_counts,
+)
+
+KEYS_PATH = f"/api/v1/service-accounts/{DEMO_SERVICE_ACCOUNT_ID}/keys"
+CUSTOM_TERM = "Projekt Falkenstein"
+
+
+def _provider_secret() -> str:
+    # Assembled at runtime so that no key-like literal lives in the repository.
+    return "test-only-" + "provider-" + "Q" * 24
+
+
+def _definition() -> dict[str, Any]:
+    document = copy.deepcopy(default_policy_document())
+    document["custom_terms"] = [CUSTOM_TERM]
+    return document
+
+
+def _gemini(**changes: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "name": "gemini",
+        "adapter_type": "google_gemini",
+        "endpoint_ref": "gemini-public",
+        "region_claim": "US",
+        "enabled": False,
+    }
+    body.update(changes)
+    return body
+
+
+def _assert_unavailable(response: Response) -> None:
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "PRIVACY_UNAVAILABLE"
+
+
+@pytest.fixture
+def sqlite_services(db_path: Path) -> Services:
+    return build_services(make_settings(db_path))
+
+
+@pytest.fixture
+def admin(sqlite_services: Services) -> Iterator[AdminClient]:
+    app = create_app(sqlite_services.settings, sqlite_services)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        yield AdminClient(client)
+
+
+def test_policy_creation_is_stored_only_with_its_admin_event(
+    admin: AdminClient, db_path: Path
+) -> None:
+    before = row_counts(db_path)
+    with failing_admin_events(db_path):
+        response = admin.post("/api/v1/policies", json={"definition": _definition()})
+    _assert_unavailable(response)
+    assert CUSTOM_TERM not in response.text
+    assert row_counts(db_path) == before
+    assert [p["version"] for p in admin.get("/api/v1/policies").json()["data"]] == [1]
+
+    created = admin.post("/api/v1/policies", json={"definition": _definition()})
+    assert created.status_code == 201
+    assert created.json()["version"] == 2
+    assert admin_rows(db_path) == [("policy.created", "policy", created.json()["id"])]
+
+
+def test_policy_activation_is_stored_only_with_its_admin_event(
+    admin: AdminClient, db_path: Path
+) -> None:
+    created = admin.post("/api/v1/policies", json={"definition": _definition()}).json()
+    activate = f"/api/v1/policies/{created['id']}/activate"
+    before = row_counts(db_path)
+    with failing_admin_events(db_path):
+        response = admin.post(activate)
+    _assert_unavailable(response)
+    assert row_counts(db_path) == before
+    statuses = {p["version"]: p["status"] for p in admin.get("/api/v1/policies").json()["data"]}
+    assert statuses == {1: "active", 2: "draft"}
+
+    activated = admin.post(activate)
+    assert activated.status_code == 200
+    assert activated.json()["version"] == 2
+    assert admin_rows(db_path) == [
+        ("policy.created", "policy", created["id"]),
+        ("policy.activated", "policy", created["id"]),
+    ]
+
+
+def test_key_creation_is_stored_only_with_its_admin_event(
+    admin: AdminClient, db_path: Path
+) -> None:
+    before = row_counts(db_path)
+    with failing_admin_events(db_path):
+        response = admin.post(KEYS_PATH, json={"expires_in_days": 30})
+    _assert_unavailable(response)
+    assert "secret" not in response.text  # the key was never shown
+    assert row_counts(db_path) == before  # and never stored, not even as revoked
+    assert admin.get(KEYS_PATH).json()["data"] == []
+
+    created = admin.post(KEYS_PATH, json={"expires_in_days": 30})
+    assert created.status_code == 201
+    assert admin_rows(db_path) == [("api_key.created", "api_key", created.json()["id"])]
+
+
+def test_key_revocation_is_stored_only_with_its_admin_event(
+    admin: AdminClient, db_path: Path
+) -> None:
+    created = admin.post(KEYS_PATH, json={"expires_in_days": 30}).json()
+    bearer = {"Authorization": "Bearer " + created["secret"]}
+    before = row_counts(db_path)
+    with failing_admin_events(db_path):
+        response = admin.delete(f"/api/v1/keys/{created['id']}")
+    _assert_unavailable(response)
+    assert row_counts(db_path) == before
+    (listed,) = admin.get(KEYS_PATH).json()["data"]
+    assert listed["revoked_at"] is None
+    assert admin.client.get("/v1/models", headers=bearer).status_code == 200  # still valid
+
+    assert admin.delete(f"/api/v1/keys/{created['id']}").status_code == 204
+    assert admin.client.get("/v1/models", headers=bearer).status_code == 401
+    assert admin_rows(db_path) == [
+        ("api_key.created", "api_key", created["id"]),
+        ("api_key.revoked", "api_key", created["id"]),
+    ]
+
+
+def test_provider_config_creation_is_stored_only_with_its_admin_event(
+    admin: AdminClient, sqlite_services: Services, db_path: Path
+) -> None:
+    before = row_counts(db_path)
+    with failing_admin_events(db_path):
+        response = admin.post("/api/v1/provider-configs", json=_gemini(secret=_provider_secret()))
+    _assert_unavailable(response)
+    assert _provider_secret() not in response.text
+    assert row_counts(db_path) == before
+    names = {c["name"] for c in admin.get("/api/v1/provider-configs").json()["data"]}
+    assert names == {"demo"}
+    assert not sqlite_services.secrets.has("gemini")  # the secret store was not touched
+
+    created = admin.post("/api/v1/provider-configs", json=_gemini(secret=_provider_secret()))
+    assert created.status_code == 201
+    assert created.json()["secret_set"] is True
+    assert admin_rows(db_path) == [
+        ("provider_config.created", "provider_config", created.json()["id"])
+    ]
+
+
+def test_provider_config_update_is_stored_only_with_its_admin_event(
+    admin: AdminClient, db_path: Path
+) -> None:
+    configs = {c["name"]: c for c in admin.get("/api/v1/provider-configs").json()["data"]}
+    demo = configs["demo"]
+    body = {
+        "name": "demo",
+        "adapter_type": "demo_offline",
+        "endpoint_ref": demo["endpoint_ref"],
+        "region_claim": demo["region_claim"],
+        "enabled": False,
+    }
+    with failing_admin_events(db_path):
+        response = admin.post("/api/v1/provider-configs", json=body)
+    _assert_unavailable(response)
+    configs = {c["name"]: c for c in admin.get("/api/v1/provider-configs").json()["data"]}
+    assert configs["demo"]["status"] == "approved"
+    assert configs["demo"]["approved_at"] == demo["approved_at"]
+    assert admin_rows(db_path) == []
+
+    updated = admin.post("/api/v1/provider-configs", json=body)
+    assert updated.status_code == 201
+    assert updated.json()["status"] == "disabled"
+    assert admin_rows(db_path) == [("provider_config.updated", "provider_config", demo["id"])]
+
+
+Setup = Callable[[AdminClient], str]
+Change = Callable[[AdminClient, str], Response]
+
+
+def _nothing(admin: AdminClient) -> str:
+    return ""
+
+
+def _draft_policy(admin: AdminClient) -> str:
+    return str(admin.post("/api/v1/policies", json={"definition": _definition()}).json()["id"])
+
+
+def _key(admin: AdminClient) -> str:
+    return str(admin.post(KEYS_PATH, json={"expires_in_days": 30}).json()["id"])
+
+
+DEMO_DISABLED = {
+    "name": "demo",
+    "adapter_type": "demo_offline",
+    "endpoint_ref": "demo-offline",
+    "region_claim": "CH",
+    "enabled": False,
+}
+
+
+@dataclass(frozen=True)
+class Fault:
+    """A change, its admin event and the table it writes first (the next statement fails)."""
+
+    event: str
+    setup: Setup
+    change: Change
+    table: str
+
+
+DRIVER_FAULTS = [
+    Fault(
+        "policy.created",
+        _nothing,
+        lambda admin, _: admin.post("/api/v1/policies", json={"definition": _definition()}),
+        "policies",
+    ),
+    Fault(
+        "policy.activated",
+        _draft_policy,
+        lambda admin, policy_id: admin.post(f"/api/v1/policies/{policy_id}/activate"),
+        "policy_activations",
+    ),
+    Fault(
+        "api_key.created",
+        _nothing,
+        lambda admin, _: admin.post(KEYS_PATH, json={"expires_in_days": 30}),
+        "api_keys",
+    ),
+    Fault(
+        "api_key.revoked",
+        _key,
+        lambda admin, key_id: admin.delete(f"/api/v1/keys/{key_id}"),
+        "api_keys",
+    ),
+    Fault(
+        "provider_config.created",
+        _nothing,
+        lambda admin, _: admin.post(
+            "/api/v1/provider-configs", json=_gemini(secret=_provider_secret())
+        ),
+        "provider_configs",
+    ),
+    Fault(
+        "provider_config.updated",
+        _nothing,
+        lambda admin, _: admin.post("/api/v1/provider-configs", json=DEMO_DISABLED),
+        "provider_configs",
+    ),
+]
+
+
+@pytest.mark.parametrize("fault", DRIVER_FAULTS, ids=lambda fault: fault.event)
+def test_a_driver_error_inside_a_change_leaves_nothing_behind(
+    admin: AdminClient, sqlite_services: Services, db_path: Path, fault: Fault
+) -> None:
+    """The statement after the change's own write fails once (the read-back, or for the
+    revocation the admin event). SQLite undoes only that statement, so the change must not go
+    on. Key creation used to catch a failed read-back as a prefix collision: it stored a second
+    key and committed the first one with it, never shown and never audited."""
+    target = fault.setup(admin)
+    before = committed_rows(db_path)
+    with failing_after_write(fault.table) as failed:
+        response = fault.change(admin, target)
+    assert failed, "the injected fault did not fire"
+    _assert_unavailable(response)
+    assert "secret" not in response.text
+    assert CUSTOM_TERM not in response.text
+    assert committed_rows(db_path) == before  # the change is not visible, not even in part
+    assert not sqlite_services.secrets.has("gemini")
+
+    retried = fault.change(admin, target)
+    assert retried.status_code in {200, 201, 204}
+    (event,) = admin_rows(db_path)[len(before["admin_events"]) :]
+    assert event[0] == fault.event
+    if fault.event == "api_key.created":  # exactly one key, the one that was shown
+        (key,) = set(committed_rows(db_path)["api_keys"]) - set(before["api_keys"])
+        assert key[1] == retried.json()["id"] == event[2]
+
+
+def test_audit_is_not_returned_when_its_read_cannot_be_audited(
+    admin: AdminClient, db_path: Path
+) -> None:
+    admin.post(KEYS_PATH, json={"expires_in_days": 30})
+    with failing_admin_events(db_path):
+        response = admin.get("/api/v1/audit/events?stream=admin")
+    _assert_unavailable(response)
+    assert "api_key" not in response.text
+    assert [row[0] for row in admin_rows(db_path)] == ["api_key.created"]

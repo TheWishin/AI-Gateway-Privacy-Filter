@@ -40,14 +40,14 @@ Zusätzlich in den Dateien verwendete Statuswerte (Nachtrag zu ADR-001 W-10):
 
 ## Index ADR-001 bis ADR-008
 
-Themen gemäss Master v0.2 §02 «ADRs (vor Build)». Titel, ADR-Owner und Status sind aus den Dateien übernommen (Stand 15.12.2026); massgebend ist jeweils die Zeile «Status» der Statustabelle im ADR.
+Themen gemäss Master v0.2 §02 «ADRs (vor Build)». Titel, ADR-Owner und Status sind aus den Dateien übernommen (Stand 15.12.2026, ADR-004: 16.12.2026); massgebend ist jeweils die Zeile «Status» der Statustabelle im ADR.
 
 | ADR | Titel (laut Datei) | Datei | ADR-Owner (laut Datei) | Entscheid des Auftraggebers nötig | Status (laut Datei) |
 |---|---|---|---|---|---|
 | ADR-001 | Modularer Monolith (Schnitt, Modulgrenzen, Kriterien für eine Aufteilung) | [ADR-001-modularer-monolith.md](ADR-001-modularer-monolith.md) | Software-Architekt | nein | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
 | ADR-002 | Identitätsprovider und OIDC-Anbindung | [ADR-002-identitaetsprovider.md](ADR-002-identitaetsprovider.md) | Security Engineer | ja (Produktwahl) | Vorgeschlagen - Entscheid des Inhabers ausstehend |
 | ADR-003 | Lokale Inferenz: Detector-Port, Inferenzadapter, Laufzeit, Modellqualität und Modelllizenzen | [ADR-003-lokale-inferenz.md](ADR-003-lokale-inferenz.md) | Local-AI/ML Engineer | nein | Angenommen (Team) Stufe 1, Stufe 2 nach Benchmark |
-| ADR-004 | Hosting und Provider-Verträge (Thema laut Spezifikation) | `ADR-004-hosting-provider-vertraege.md` (vorgesehen, liegt nicht vor) | DevOps/Platform Engineer (Vorschlag) | ja (Hosting-Anbieter, Vertragsgestaltung) | geplant |
+| ADR-004 | Hosting und Provider-Verträge (Hosting-Kategorie der Variante A, Vertragspartei der externen Anbieter) | [ADR-004-hosting-provider-vertraege.md](ADR-004-hosting-provider-vertraege.md) | DevOps/Platform Engineer | ja (Hosting-Kategorie, Vertragspartei der externen Anbieter) | Vorgeschlagen - Entscheid des Inhabers ausstehend |
 | ADR-005 | Row-Level-Security und Datenbankrollen | [ADR-005-rls-db-rollen.md](ADR-005-rls-db-rollen.md) | Datenbank-Architekt | nein | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
 | ADR-006 | Integrität des Audit-Protokolls | [ADR-006-auditintegritaet.md](ADR-006-auditintegritaet.md) | Datenbank-Architekt und Security Engineer | nein | Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
 | ADR-007 | Schlüsselmanagement für Anbieter-Schlüssel, Gateway-API-Schlüssel und Pepper | [ADR-007-schluesselmanagement.md](ADR-007-schluesselmanagement.md) | Security Engineer | teilweise: KMS- bzw. Secret-Store-Anbieter (E3, zusammen mit ADR-004) | E3: Vorgeschlagen - Entscheid des Inhabers ausstehend; Teilentscheide E1, E2, E4 bis E14: Angenommen (Team), vorbehaltlich Freigabe am Phasentor |
@@ -92,12 +92,12 @@ Nummern ohne Datei, auf die vorhandene ADRs verweisen (Status «geplant», Thema
 | Nr. | Entscheid | Optionen | Empfehlung |
 |---|---|---|---|
 | 1 | Wer nimmt ADRs an? | (a) Chefarchitekt/PO für alle, Owner nur für die ihm zugewiesenen Entscheide; (b) Owner für alle ADR-001 bis ADR-008 | (a) |
-| 2 | Identitätsprovider (ADR-002) und Hosting-Anbieter (ADR-004) | Optionen werden im jeweiligen ADR vorgelegt; Kosten im internen Dokument | Entscheid vor Beginn der Implementierung, da beide ADRs sonst nicht angenommen werden können |
-| 3 | Reihenfolge und Frist für ADR-001 bis ADR-008 | (a) alle als Entwurf bis zum Phase-Gate; (b) nur die für das erste Inkrement nötigen (001, 002, 003 Stufe 1, 005) bis zum Phase-Gate, übrige vor dem jeweiligen Ticket | (a), entspricht Master v0.2 §12 «Erster Sprint»; Stand 15.12.2026: ADR-004 liegt noch nicht vor |
+| 2 | Identitätsprovider (ADR-002) und Hosting-Anbieter (ADR-004) | Optionen werden im jeweiligen ADR vorgelegt; Kosten im internen Dokument | Entscheid vor Beginn der Implementierung, da beide ADRs sonst nicht angenommen werden können; ADR-004 zweistufig: Kategorie und Vorgehen bis G-R0, Anbieterwahl nach INFRA-02 als Validierungsergebnis, vor OPS-01 (ADR-004, offener Punkt 7) |
+| 3 | Reihenfolge und Frist für ADR-001 bis ADR-008 | (a) alle als Entwurf bis zum Phase-Gate; (b) nur die für das erste Inkrement nötigen (001, 002, 003 Stufe 1, 005) bis zum Phase-Gate, übrige vor dem jeweiligen Ticket | (a), entspricht Master v0.2 §12 «Erster Sprint»; ADR-004 liegt seit 16.12.2026 als Entwurf vor |
 | 4 | Doppelt belegte und ungenutzte Nummern ab ADR-009 | (a) Integrator bereinigt beim Zusammenführen der Tracks; (b) Nummern bleiben wie in den Dateien | (a); Liste siehe «Index ab ADR-009» |
 
 ## Auswirkungen auf das Backlog
 
-- ARCH-01 (Master v0.2 §11) erstellt ADR-001 bis ADR-008 nach dieser Vorlage; je ADR ein Ticket vom Typ `type:adr`. Offen ist ADR-004.
+- ARCH-01 (Master v0.2 §11) erstellt ADR-001 bis ADR-008 nach dieser Vorlage; je ADR ein Ticket vom Typ `type:adr`. ADR-004 liegt seit 16.12.2026 als Entwurf vor; der Entscheid des Inhabers steht aus.
 - Für die im ADR genannte Validierung (Messung, Spike, Test) entsteht je ein Folgeticket im zuständigen Epic; für ADR-003 Stufe 2 ist das LAI-02.
 - Der Integrator bereinigt die Nummern aus «Index ab ADR-009» (ADR-009, ADR-012, ADR-013, ADR-021, ADR-022), korrigiert die Verweise in den betroffenen Dokumenten und hält diesen Index bei jeder neuen ADR-Datei nach.

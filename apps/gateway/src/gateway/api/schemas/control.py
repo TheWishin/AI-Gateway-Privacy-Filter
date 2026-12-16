@@ -3,6 +3,10 @@
 D1 deviations, all marked as proposals in gateway-d1.yaml: policy definition
 ``schema_version`` 2 (IP_ADDRESS, custom terms; ÄV-02), ``model`` on provider configs, login
 routes and ``csrf_token`` on ``Me`` (ADR-010).
+
+Response fields follow the contract on ``null``: optional properties that may not be ``null``
+are ``Omittable`` and left out without a value; properties typed with ``null`` (``next_cursor``,
+``revoked_at``, ``approved_at``, ...) are always sent.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ from gateway.api.schemas.common import (
     CategoryCounts,
     ModelAlias,
     NextCursor,
+    Omittable,
     PolicyVersionRef,
     PrivacyDecision,
     RequestId,
@@ -63,7 +68,7 @@ class Me(ResponseModel):
     active_tenant_id: Uuid | None
     permissions: list[Scope]
     #: Proposal (ADR-010): CSRF token of the current session; absent for API keys.
-    csrf_token: str | None = None
+    csrf_token: Omittable[str] = None
 
 
 # --- Policies ------------------------------------------------------------------------------
@@ -152,24 +157,28 @@ class PolicyActivation(ResponseModel):
 
 
 class AuditEvent(ResponseModel):
+    """Fields without a value are left out, never ``null`` (for example ``decision`` of an end
+    event without a decision, ``provider_dispatched`` of a start event, request fields of admin
+    events)."""
+
     id: Uuid
     stream: Literal["request", "admin"]
     event_type: Annotated[str, Field(pattern=r"^[a-z_]{1,40}(\.[a-z_]{1,40}){1,3}$")]
     occurred_at: datetime
     request_id: RequestId
     actor_ref: ActorRef
-    policy_version: PolicyVersionRef | None = None
-    decision: PrivacyDecision | None = None
-    category_counts: CategoryCounts | None = None
-    route: ModelAlias | None = None
-    status: Literal["started", "succeeded", "blocked", "failed"] | None = None
-    error_code: str | None = None
-    provider_dispatched: bool | None = None
-    latency_ms: NonNegativeInt | None = None
-    tokens_in: NonNegativeInt | None = None
-    tokens_out: NonNegativeInt | None = None
-    resource_type: str | None = None
-    resource_id: str | None = None
+    policy_version: Omittable[PolicyVersionRef] = None
+    decision: Omittable[PrivacyDecision] = None
+    category_counts: Omittable[CategoryCounts] = None
+    route: Omittable[ModelAlias] = None
+    status: Omittable[Literal["started", "succeeded", "blocked", "failed"]] = None
+    error_code: Omittable[str] = None
+    provider_dispatched: Omittable[bool] = None
+    latency_ms: Omittable[NonNegativeInt] = None
+    tokens_in: Omittable[NonNegativeInt] = None
+    tokens_out: Omittable[NonNegativeInt] = None
+    resource_type: Omittable[str] = None
+    resource_id: Omittable[str] = None
 
 
 class AuditEventList(ResponseModel):
@@ -181,20 +190,20 @@ class AuditEventList(ResponseModel):
 
 
 class DecisionCounts(ResponseModel):
-    allow: NonNegativeInt | None = None
-    pseudonymize: NonNegativeInt | None = None
-    redact: NonNegativeInt | None = None
-    block: NonNegativeInt | None = None
+    allow: Omittable[NonNegativeInt] = None
+    pseudonymize: Omittable[NonNegativeInt] = None
+    redact: Omittable[NonNegativeInt] = None
+    block: Omittable[NonNegativeInt] = None
 
 
 class UsageRow(ResponseModel):
     day: date
     route: ModelAlias
     requests: NonNegativeInt
-    tokens_in: NonNegativeInt | None = None
-    tokens_out: NonNegativeInt | None = None
-    decision_counts: DecisionCounts | None = None
-    category_counts: CategoryCounts | None = None
+    tokens_in: Omittable[NonNegativeInt] = None
+    tokens_out: Omittable[NonNegativeInt] = None
+    decision_counts: Omittable[DecisionCounts] = None
+    category_counts: Omittable[CategoryCounts] = None
 
 
 class UsageReport(ResponseModel):
