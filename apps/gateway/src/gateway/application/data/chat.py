@@ -33,6 +33,7 @@ from gateway.application.data.common import (
     input_block_error,
     inspect_texts,
     load_policy,
+    log_check_unavailable,
     log_failure,
     merge_counts,
     privacy_headers,
@@ -164,6 +165,13 @@ class _ChatRun:
         )
         if inspection.decision is Action.BLOCK:
             error = input_block_error(inspection, input_stage, snapshot)
+            if error.code is not ErrorCode.POLICY_BLOCKED:
+                log_check_unavailable(
+                    "input_check_unavailable",
+                    self._request_id,
+                    block_reason=inspection.block_reason,
+                    detector=components.detector,
+                )
             audit.record_rejection(error.code)
             raise error
         input_headers = privacy_headers(
@@ -342,6 +350,12 @@ class _ChatRun:
                         version_ref=snapshot.version_ref, decision=Action.BLOCK
                     ),
                 )
+            log_check_unavailable(
+                "output_check_unavailable",
+                self._request_id,
+                block_reason=output.block_reason,
+                detector=components.detector,
+            )
             audit.finish_failed(
                 ErrorCode.PRIVACY_UNAVAILABLE, dispatched=True, output=stage, usage=answer.usage
             )
