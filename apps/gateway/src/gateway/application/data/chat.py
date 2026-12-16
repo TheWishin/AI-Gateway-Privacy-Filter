@@ -170,6 +170,7 @@ class _ChatRun:
         )
         audit.start()  # raises 503 before any provider contact if not written (T03)
         dispatched = False
+        answer: CanonicalResponse | None = None
         try:
             request = self._canonical_request(route, inspection)
             dispatched = True
@@ -200,7 +201,11 @@ class _ChatRun:
             raise
         except Exception as exc:  # noqa: BLE001 - unknown defect after audit start: block
             log_failure("chat_failed", self._request_id, exc)
-            audit.finish_failed(ErrorCode.PRIVACY_UNAVAILABLE, dispatched=dispatched)
+            audit.finish_failed(
+                ErrorCode.PRIVACY_UNAVAILABLE,
+                dispatched=dispatched,
+                usage=answer.usage if answer is not None else None,
+            )
             raise unavailable(dispatched=dispatched, headers=input_headers) from None
 
     def _elapsed_ms(self) -> int:
@@ -245,6 +250,7 @@ class _ChatRun:
                 dispatched=exc.dispatched,
                 audit=audit,
                 headers=headers,
+                usage=exc.usage,
             ) from None
         except Exception as exc:  # noqa: BLE001 - adapter defect: state unknown, never pass on
             log_failure("provider_defect", self._request_id, exc)
@@ -265,10 +271,13 @@ class _ChatRun:
         dispatched: bool,
         audit: _Audit,
         headers: Mapping[str, str],
+        usage: TokenUsage | None = None,
     ) -> GatewayError:
+        """``usage``: token counts of an answer that arrived but was refused (the provider
+        bills them); ``None`` if no answer was read."""
         code = ErrorCode.PROVIDER_TIMEOUT if timed_out else ErrorCode.PROVIDER_ERROR
         log_failure("provider_failed", self._request_id, reason=reason.value)
-        audit.finish_failed(code, dispatched=dispatched)
+        audit.finish_failed(code, dispatched=dispatched, usage=usage)
         refinement = (
             ErrorReason.PROVIDER_RATE_LIMITED
             if reason is ProviderReason.UPSTREAM_RATE_LIMITED
@@ -288,7 +297,10 @@ class _ChatRun:
         audit: _Audit,
         headers: Mapping[str, str],
     ) -> tuple[str, StageResult]:
-        """Output check on the complete, buffered answer (INV-10). Returns releasable text."""
+        """Output check on the complete, buffered answer (INV-10). Returns releasable text.
+
+        Every path that withholds the answer still counts the provider's tokens: the provider
+        has answered and bills them."""
         try:
             output = pipeline.check_output(
                 answer.text,
@@ -310,27 +322,36 @@ class _ChatRun:
                 raise PrivacyCoreError("released output without text")
         except Exception as exc:  # noqa: BLE001 - output check failure withholds the answer
             log_failure("output_check_failed", self._request_id, exc)
-            audit.finish_failed(ErrorCode.PRIVACY_UNAVAILABLE, dispatched=True)
+            audit.finish_failed(ErrorCode.PRIVACY_UNAVAILABLE, dispatched=True, usage=answer.usage)
             raise unavailable(dispatched=True, stage="output", headers=headers) from None
         if output.decision is Action.BLOCK or output.text is None:
             if output.block_reason is BlockReason.POLICY:
-                audit.finish_output_blocked(stage)
+                audit.finish_output_blocked(stage, usage=answer.usage)
                 raise OutputBlockedError(
                     category_counts=stage.category_counts,
                     headers=privacy_headers(
                         version_ref=snapshot.version_ref, decision=Action.BLOCK
                     ),
                 )
-            audit.finish_failed(ErrorCode.PRIVACY_UNAVAILABLE, dispatched=True, output=stage)
+            audit.finish_failed(
+                ErrorCode.PRIVACY_UNAVAILABLE, dispatched=True, output=stage, usage=answer.usage
+            )
             raise unavailable(dispatched=True, stage="output", headers=headers)
         if not output.text.strip():
             # Empty or whitespace-only text after the output check (R-17-11 can leave nothing
             # of a cut answer) is not passed on.
-            raise self._empty_output_failure(stage, audit=audit, headers=headers)
+            raise self._empty_output_failure(
+                stage, usage=answer.usage, audit=audit, headers=headers
+            )
         return output.text, stage
 
     def _empty_output_failure(
-        self, stage: StageResult, *, audit: _Audit, headers: Mapping[str, str]
+        self,
+        stage: StageResult,
+        *,
+        usage: TokenUsage,
+        audit: _Audit,
+        headers: Mapping[str, str],
     ) -> GatewayError:
         """The client gets the same 502 ``PROVIDER_ERROR`` (dispatched) as for an unusable
         provider answer, but the provider answer was valid. So the log line is
@@ -340,7 +361,7 @@ class _ChatRun:
         (reasons ``response_*``). The audit end event keeps the output stage, so its decision is
         set; after a provider failure it stays empty."""
         log_failure("output_empty_after_check", self._request_id)
-        audit.finish_failed(ErrorCode.PROVIDER_ERROR, dispatched=True, output=stage)
+        audit.finish_failed(ErrorCode.PROVIDER_ERROR, dispatched=True, output=stage, usage=usage)
         return GatewayError(
             ErrorCode.PROVIDER_ERROR, details={"provider_dispatched": True}, headers=headers
         )
@@ -449,15 +470,26 @@ class _Audit:
         self._started = True
 
     def _record_rejection_trail(
-        self, event: RequestEventEnd, decision: Action, counts: Mapping[str, int]
+        self,
+        end_event: Callable[[], RequestEventEnd],
+        decision: Action,
+        counts: Mapping[str, int],
+        usage: TokenUsage | None = None,
     ) -> None:
+        """Usage, then audit start (if not written yet) and end of a request without answer.
+
+        A missing start event is built before the end event, so its timestamp is never later
+        than the end's. ``usage`` holds the provider's counts of an answer that was withheld.
+        """
+        start_event = None if self._started else self._start_event()
+        event = end_event()
         try:
-            self._record_usage(decision, counts)
+            self._record_usage(decision, counts, usage)
         except Exception as exc:  # noqa: BLE001 - logged alarm; the answer stays withheld
             log_failure("usage_record_failed", self._request_id, exc)
-        if not self._started:
+        if start_event is not None:
             try:
-                self._stores.audit.start(self._start_event())
+                self._stores.audit.start(start_event)
             except Exception as exc:  # noqa: BLE001 - logged alarm (FP-31)
                 log_failure("audit_start_failed", self._request_id, exc)
                 return
@@ -471,25 +503,42 @@ class _Audit:
         """Input blocked, no provider call: status ``blocked`` (policy) or ``failed``."""
         status: RequestStatus = "blocked" if code is ErrorCode.POLICY_BLOCKED else "failed"
         self._record_rejection_trail(
-            self._end_event(status, error_code=code), Action.BLOCK, self._input.category_counts
-        )
-
-    def finish_failed(
-        self, code: ErrorCode, *, dispatched: bool, output: StageResult | None = None
-    ) -> None:
-        self._record_rejection_trail(
-            self._end_event("failed", error_code=code, dispatched=dispatched, output=output),
-            self._input.decision,
+            lambda: self._end_event(status, error_code=code),
+            Action.BLOCK,
             self._input.category_counts,
         )
 
-    def finish_output_blocked(self, output: StageResult) -> None:
+    def finish_failed(
+        self,
+        code: ErrorCode,
+        *,
+        dispatched: bool,
+        output: StageResult | None = None,
+        usage: TokenUsage | None = None,
+    ) -> None:
+        reported = _reported_usage(usage) if usage is not None else None
         self._record_rejection_trail(
-            self._end_event(
-                "blocked", error_code=ErrorCode.POLICY_BLOCKED, dispatched=True, output=output
+            lambda: self._end_event(
+                "failed", error_code=code, dispatched=dispatched, output=output, usage=reported
+            ),
+            self._input.decision,
+            self._input.category_counts,
+            reported,
+        )
+
+    def finish_output_blocked(self, output: StageResult, *, usage: TokenUsage) -> None:
+        reported = _reported_usage(usage)
+        self._record_rejection_trail(
+            lambda: self._end_event(
+                "blocked",
+                error_code=ErrorCode.POLICY_BLOCKED,
+                dispatched=True,
+                output=output,
+                usage=reported,
             ),
             Action.BLOCK,
             merge_counts(self._input.category_counts, output.category_counts),
+            reported,
         )
 
     def record_success(self, decision: Action, output: StageResult, usage: TokenUsage) -> None:

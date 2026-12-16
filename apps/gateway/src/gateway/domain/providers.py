@@ -98,14 +98,36 @@ NOT_SENT_REASONS: Final = frozenset(
 
 
 class ProviderError(Exception):
-    """Carries an enumerable reason only, never upstream text or the request."""
+    """Carries an enumerable reason only, never upstream text or the request.
 
-    def __init__(self, reason: ProviderReason, upstream_status: int | None = None) -> None:
+    ``usage`` holds the token counts the provider reported in an answer that was read but
+    refused (for example empty, filtered or not a plain text answer): the provider bills them
+    although the client gets an error. ``None`` if no answer was read or it had no plausible
+    counts; such failures count 0 tokens.
+    """
+
+    def __init__(
+        self,
+        reason: ProviderReason,
+        upstream_status: int | None = None,
+        *,
+        usage: TokenUsage | None = None,
+    ) -> None:
         if upstream_status is not None and not 100 <= upstream_status <= 599:
             raise ValueError("invalid upstream status")
+        if usage is not None and not isinstance(usage, TokenUsage):
+            raise ValueError("invalid usage")
         super().__init__(reason.value)
         self.reason = reason
         self.upstream_status = upstream_status
+        self.usage = usage
+
+    def with_usage(self, usage: TokenUsage) -> ProviderError:
+        """The same failure with the token counts of the refused answer (unchanged if both
+        counts are 0, which means: none reported)."""
+        if usage.input_tokens <= 0 and usage.output_tokens <= 0:
+            return self
+        return ProviderError(self.reason, self.upstream_status, usage=usage)
 
     @property
     def timed_out(self) -> bool:

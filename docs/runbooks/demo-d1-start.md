@@ -163,7 +163,7 @@ docker stop gw-ollama-pull
 
 `ollama list` zeigt vom Digest nur die ersten 12 Zeichen: mit dem Anfang von `GATEWAY_OLLAMA_DIGEST` vergleichen. Den vollen Digest prüft das Gateway selbst (siehe unten). Weil das Volume zuerst ausserhalb von Compose entsteht, kann Compose beim nächsten Start warnen, das Volume bestehe schon; das ist erwartet.
 
-Das Gateway löst `ollama` statisch auf (`extra_hosts`) und verbindet nur zu Loopback oder zu Adressen in `GATEWAY_OLLAMA_ALLOWED_CIDRS` (Standard `10.213.89.0/28`). Läuft der Container nicht, fragt das Gateway keinen anderen Rechner: Anfragen enden mit 503 `PRIVACY_UNAVAILABLE`. Beim Start und in `/health/ready` prüft das Gateway Modell und Digest (ohne Text); `/health/ready` meldet 503, bis die Prüfung gelingt, und fragt den Klassifizierer höchstens alle 10 Sekunden.
+Das Gateway löst `ollama` statisch auf (`extra_hosts`) und verbindet nur zu Loopback oder zu Adressen in `GATEWAY_OLLAMA_ALLOWED_CIDRS` (Standard `10.213.89.0/28`). Läuft der Container nicht, fragt das Gateway keinen anderen Rechner: Anfragen enden mit 503 `PRIVACY_UNAVAILABLE`. Beim Start und in `/health/ready` prüft das Gateway Modell und Digest (ohne Text); `/health/ready` meldet 503, bis die Prüfung gelingt, und fragt den Klassifizierer höchstens alle 10 Sekunden. Die Kanarienprüfung von `/health/ready` (Abschnitt 6) läuft mit `ollama` nur durch die Regelprüfung, ohne Modellaufruf: Durch das Modell bräuchte ein Durchlauf bis zu sieben Aufrufe (Prüfung und Egress-Recheck je Text). Ob das Modell gültig klassifiziert, zeigt deshalb erst eine Anfrage; scheitert die Klassifikation, endet sie mit 503 `PRIVACY_UNAVAILABLE` (fail closed).
 
 Im Container bindet das Gateway an `0.0.0.0`. Es startet nur, weil `compose.yaml` zusätzlich `GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true` setzt, und meldet das beim Start als Warnung im Log. Der Port muss deshalb immer mit dem Präfix `127.0.0.1:` veröffentlicht sein: die Zeile `ports` nie zu `"8080:8080"` ändern, sonst gehen Passwort, Schlüssel und Texte unverschlüsselt ins Netz. Ohne Compose gilt dasselbe:
 
@@ -174,6 +174,8 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file var/demo.env \
 ```
 
 ## 6. Fehlerbehebung
+
+`curl -s http://127.0.0.1:8080/health/ready` meldet `{"status":"ok"}` nur, wenn Datenbank, Anbieterverzeichnis und Prüfung bereit sind. Dazu schickt das Gateway feste, erfundene Kanarientexte durch dieselbe Datenschutzprüfung wie eine Anfrage, mit der Standardrichtlinie: Eine E-Mail-Adresse muss durch `[EMAIL_1]` ersetzt werden, ein Text mit E-Mail-Adresse und AHV-Nummer muss erkannt und gesperrt werden, ein harmloser Satz muss unverändert durchgehen. Sonst meldet `/health/ready` 503 `{"status":"unavailable"}`; so fällt zum Beispiel eine Prüfung auf, die jede Anfrage sperrt. Das Ergebnis gilt 10 Sekunden. Die Kanarientexte erreichen keinen Anbieter, kein Protokoll, keine Nutzungszahlen und kein Log; das Log enthält nur `component_ready` oder `component_not_ready` mit der Komponente `privacy_check`.
 
 | Meldung oder Symptom | Bedeutung | Abhilfe |
 |---|---|---|

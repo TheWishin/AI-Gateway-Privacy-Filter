@@ -85,9 +85,23 @@ def _usage(data: Mapping[str, Any]) -> TokenUsage:
 
 
 def parse_message(data: Mapping[str, Any]) -> CanonicalResponse:
-    """Strict mapping of a buffered Messages API body (spec section 6)."""
+    """Strict mapping of a buffered Messages API body (spec section 6).
+
+    A refused message (no text, refusal, tool use, ...) keeps the provider's token counts on
+    the ``ProviderError``: the provider bills them. A body that is not an assistant message
+    carries none.
+    """
     if data.get("type") != "message" or data.get("role") != "assistant":
         raise _schema_error()
+    try:
+        return _parse_content(data)
+    except ProviderError as exc:
+        refused = exc
+    # Raised outside the handler, so the error is not chained to the first one.
+    raise refused.with_usage(_usage(data))
+
+
+def _parse_content(data: Mapping[str, Any]) -> CanonicalResponse:
     content = data.get("content")
     if not isinstance(content, list):
         raise _schema_error()

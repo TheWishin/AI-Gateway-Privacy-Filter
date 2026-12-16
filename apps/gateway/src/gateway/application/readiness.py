@@ -4,6 +4,9 @@
 pile up behind a slow runtime. ``CachedProbe`` keeps the last answer for a short time and runs
 at most one probe at a time; a caller that finds a probe running gets the last answer (false
 before the first one). Logs carry the event name and the component only, never text.
+
+``privacy_canary`` checks that the privacy check of the data plane works on fixed synthetic
+texts (``/health/ready`` probe ``privacy_check``).
 """
 
 from __future__ import annotations
@@ -13,6 +16,20 @@ import threading
 import time
 from collections.abc import Callable
 from typing import Final
+
+from gw_privacy import pipeline
+from gw_privacy import policy as policy_engine
+from gw_privacy.policy.defaults import default_policy_document
+from gw_privacy.ports import LocalClassifier
+from gw_privacy.types import (
+    Action,
+    BlockReason,
+    ClassificationContext,
+    DataClass,
+    DetectionResult,
+    DetectionStatus,
+    InspectionResult,
+)
 
 logger = logging.getLogger("gateway.readiness")
 
@@ -58,3 +75,101 @@ class CachedProbe:
             return ready
         finally:
             self._lock.release()
+
+
+# --- Privacy canary ----------------------------------------------------------------------------
+#
+# Before the rule scanner was merged, ``/health/ready`` said ok while every request was
+# blocked. The canary runs fixed synthetic texts through ``pipeline.inspect``, the check every
+# request goes through, and is ready only if it detects, replaces and allows as expected. It
+# never touches the stores (no audit, no usage), never calls a provider and logs nothing; the
+# texts exist only inside ``privacy_canary``.
+
+#: Placeholder the transformation issues for the first e-mail address of a request.
+CANARY_EMAIL_PLACEHOLDER: Final = "[EMAIL_1]"
+
+
+def canary_texts() -> tuple[str, str, str]:
+    """E-mail text, value text (e-mail and AHV number) and clean sentence. The values are
+    synthetic (reserved domain, AHV number of the form 756.0000.xxxx.xx with a valid check
+    digit) and are assembled from parts, so no value stands contiguously in the source."""
+    mail = "kanarie" + "@" + "example" + ".com"
+    ahv = ".".join(("756", "0000", "4711", "09"))
+    return (
+        f"Bitte antworten Sie an {mail}.",
+        f"Kontakt {mail}, Versichertennummer {ahv}.",
+        "Die Sitzung beginnt morgen um neun Uhr im grossen Saal.",
+    )
+
+
+class _RulesOnly:
+    """Detector stand-in without findings: with it the canary runs the rule scanner, the
+    policy decision, the transformation and the egress recheck without any model call."""
+
+    @property
+    def label(self) -> str:
+        return "rules-only"
+
+    def classify(self, text: str, context: ClassificationContext) -> DetectionResult:
+        return DetectionResult(status=DetectionStatus.COMPLETE, detector=self.label)
+
+
+#: Used instead of a model classifier (see ``gateway.adapters.detection``).
+RULES_ONLY: Final[LocalClassifier] = _RulesOnly()
+
+
+def _counts(result: InspectionResult) -> dict[str, int]:
+    return {str(name): count for name, count in result.category_counts.items() if count}
+
+
+def privacy_canary(detector: LocalClassifier) -> bool:
+    """True only if the request check behaves as expected on the canary texts.
+
+    Policy: the default policy (store version 1), not the active one, so that a policy change
+    by the admin never makes the gateway unready. Expected: (1) the e-mail address is replaced
+    by its placeholder while the clean sentence passes unchanged; (2) the text with e-mail and
+    AHV number is detected (both classes counted) and blocked by the platform minimum;
+    (3) the clean sentence alone is allowed unchanged. Incomplete detection fails each step.
+    """
+    mail_text, value_text, clean_text = canary_texts()
+    policy = policy_engine.parse_policy(
+        default_policy_document(), policy_id="readiness-canary", version=1
+    )
+
+    replaced = pipeline.inspect((mail_text, clean_text), policy, detector)
+    texts = replaced.transformed_texts
+    if (
+        replaced.decision is not Action.PSEUDONYMIZE
+        or not replaced.detection_complete
+        or texts is None
+        or len(texts) != 2
+        or CANARY_EMAIL_PLACEHOLDER not in texts[0]
+        or "@" in texts[0]
+        or texts[1] != clean_text
+        or _counts(replaced).get(DataClass.CONTACT.value, 0) < 1
+    ):
+        return False
+
+    blocked = pipeline.inspect((value_text,), policy, detector)
+    counts = _counts(blocked)
+    if (
+        blocked.decision is not Action.BLOCK
+        or blocked.block_reason is not BlockReason.POLICY
+        or not blocked.detection_complete
+        or counts.get(DataClass.CH_ID.value, 0) < 1
+        or counts.get(DataClass.CONTACT.value, 0) < 1
+    ):
+        return False
+
+    allowed = pipeline.inspect((clean_text,), policy, detector)
+    return (
+        allowed.decision is Action.ALLOW
+        and allowed.detection_complete
+        and allowed.transformed_texts == (clean_text,)
+        and not _counts(allowed)
+    )
+
+
+def build_privacy_probe(detector: LocalClassifier, *, ttl_s: float = PROBE_TTL_S) -> CachedProbe:
+    """``privacy_canary`` behind the cache and single flight of ``CachedProbe``."""
+    return CachedProbe(lambda: privacy_canary(detector), name="privacy_check", ttl_s=ttl_s)
