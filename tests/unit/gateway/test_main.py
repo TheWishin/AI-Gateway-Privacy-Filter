@@ -53,6 +53,25 @@ def test_non_loopback_bind_without_flag_does_not_start(
     assert all(secret not in err for secret in SECRETS)
 
 
+def test_overlong_admin_password_does_not_start(
+    environment: pytest.MonkeyPatch,
+    served: list[dict[str, Any]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    overlong = "test-only-overlong-" + "p" * 256
+    environment.setenv("GATEWAY_ADMIN_PASSWORD", overlong)
+    with pytest.raises(SystemExit) as info:
+        main.run()
+    assert info.value.code == 2
+    assert served == []
+    err = capsys.readouterr().err
+    assert err.startswith(
+        "Gateway AI startet nicht: GATEWAY_ADMIN_PASSWORD ist länger als 256 Zeichen."
+    )
+    assert "test-only-overlong" not in err
+    assert all(secret not in err for secret in SECRETS)
+
+
 def test_container_start_warns_without_secrets(
     environment: pytest.MonkeyPatch,
     served: list[dict[str, Any]],

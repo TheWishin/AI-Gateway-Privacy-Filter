@@ -16,7 +16,7 @@ from gateway.domain.stores import ANONYMOUS_ACTOR, DEMO_ADMIN_ACTOR, AuditRecord
 from gateway.platform.config import Secret, load_settings
 from gateway.platform.errors import ErrorCode, GatewayError
 
-from tests.conftest import TEST_ENV
+from tests.conftest import TEST_ENV, assert_not_logged
 from tests.integration.control_plane.fakes import FakeClock, FakeStores
 
 PASSWORD = TEST_ENV["GATEWAY_ADMIN_PASSWORD"]
@@ -184,8 +184,8 @@ def test_login_whose_event_fails_is_revoked_and_503(
     assert services.control.sessions.count() == 0
     assert [event[0] for event in _events(fake_stores)] == ["session.created"]
     assert "admin_event_failed" in caplog.text
-    assert first.session_id not in caplog.text
-    assert PASSWORD not in caplog.text
+    # Every attribute of every record, also the extra= fields that caplog.text leaves out.
+    assert_not_logged(caplog, PASSWORD, first.session_id, first.csrf_token)
 
 
 def test_login_without_stores_is_503(services: Services) -> None:
@@ -209,7 +209,7 @@ def test_logout_whose_event_fails_still_ends_the_session(
     assert not login_use_case.logout(services, session=session, request_id="req_unitlogout1")
     assert services.control.sessions.count() == 0
     assert "admin_event_failed" in caplog.text
-    assert session.session_id not in caplog.text
+    assert_not_logged(caplog, PASSWORD, session.session_id, session.csrf_token)
 
 
 def test_failed_login_whose_event_fails_is_still_401(
@@ -227,4 +227,4 @@ def test_failed_login_whose_event_fails_is_still_401(
     assert raised.value.code == ErrorCode.UNAUTHENTICATED
     assert fake_stores.audit.admin_events() == []
     assert "admin_event_failed" in caplog.text
-    assert "wrong-password-0000" not in caplog.text
+    assert_not_logged(caplog, "wrong-password-0000", PASSWORD)

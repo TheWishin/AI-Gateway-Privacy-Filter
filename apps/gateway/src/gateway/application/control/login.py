@@ -20,23 +20,23 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
-from typing import Final, Literal
+from typing import Final
 
 from gateway.application.control.sessions import AdminSession
 from gateway.application.services import Services
 from gateway.domain.stores import ANONYMOUS_ACTOR, DEMO_ADMIN_ACTOR, StoreError
-from gateway.platform.config import Secret
+from gateway.platform.config import MAX_ADMIN_PASSWORD_LENGTH, Secret
 from gateway.platform.errors import ErrorCode, ErrorReason, GatewayError
 
 logger = logging.getLogger("gateway.control.login")
 
-#: Longest password the login accepts; a longer one is answered like a wrong one (401).
-PASSWORD_MAX_LENGTH: Final = 256
+#: Longest password the login accepts; a longer one is answered like a wrong one (401). The
+#: start refuses a longer configured password (``load_settings``), so it can always log in.
+PASSWORD_MAX_LENGTH: Final = MAX_ADMIN_PASSWORD_LENGTH
 #: Resource type of the session and login events (no resource id: no session reference).
 SESSION_RESOURCE: Final = "session"
 #: Failure class of ``auth.login_failed``: wrong, empty or overlong password.
 INVALID_CREDENTIALS: Final = "invalid_credentials"
-RevokeReason = Literal["replaced", "logout"]
 
 
 def _digest(value: str) -> bytes:

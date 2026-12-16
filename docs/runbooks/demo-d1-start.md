@@ -181,8 +181,10 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file var/demo.env \
 | «Fehlt: uv/npm/openssl» | Voraussetzung nicht installiert oder Pfad fehlt | Abschnitt 1, Terminal neu öffnen |
 | `GATEWAY_ADMIN_PASSWORD fehlt` | Variable nicht gesetzt (z. B. bei Start ohne Skript) | Über `./scripts/demo.sh` starten, es liest `var/demo.env` |
 | `GATEWAY_ADMIN_PASSWORD ist zu kurz` | Weniger als 12 Zeichen | Passwort in `var/demo.env` verlängern oder `var/` löschen (Abschnitt 8) |
+| `GATEWAY_ADMIN_PASSWORD ist länger als 256 Zeichen.` | Mehr als 256 Zeichen. Die Anmeldung nimmt höchstens 256 Zeichen an, mit einem längeren Passwort wäre keine Anmeldung möglich. | Passwort in `var/demo.env` kürzen oder `var/` löschen (Abschnitt 8) |
 | `GATEWAY_KEY_PEPPER fehlt oder ist zu kurz` | Pepper kürzer als 32 Zeichen oder leer | `var/demo.env` prüfen oder `var/` löschen |
 | `GATEWAY_KEY_PEPPER darf nicht gleich dem Admin-Passwort sein` | Beide Werte identisch | Werte trennen |
+| Start bricht mit `StoreError: STORE_SCHEMA_MISMATCH` ab | Die Demo-Datenbank in `var/` stammt von einem neueren Stand des Gateways (Schema-Version 2, eingeführt mit dem Protokoll der Anmeldungen). Die Erweiterung auf Version 2 geht nur in eine Richtung, ein älterer Stand startet mit dieser Datenbank bewusst nicht (fail closed). | Den neueren Stand verwenden. Für den älteren Stand das Gateway beenden und die Demo-Datenbank löschen (Abschnitt 8): `rm -rf var/`, das erzeugt auch Passwort und Pepper neu; mit Docker `docker compose down -v`. Protokoll, Richtlinien und Schlüssel der Demo gehen dabei verloren. |
 | `Gateway AI startet nicht: GATEWAY_OPENAI_MODEL hat ein ungültiges Format.` (oder `GATEWAY_ANTHROPIC_MODEL`) | Modell-ID mit unzulässigen Zeichen, zum Beispiel der Platzhalter mit spitzen Klammern. Das ganze Gateway startet nicht. | `unset GATEWAY_OPENAI_MODEL` (bzw. `GATEWAY_ANTHROPIC_MODEL`) oder die Variable mit der exakt kopierten ID neu setzen und den Rauchtest wiederholen (Abschnitt 4, Schritte 2 und 3), dann `./scripts/demo.sh` starten |
 | Bau der Oberfläche schlägt fehl (`npm ci` oder `npm run build`) | Node älter als 22.12 | `node --version` prüfen, Node 22 ab 22.12 installieren (Abschnitt 1), neues Terminal-Fenster öffnen |
 | 503 `PRIVACY_UNAVAILABLE` | Die Datenschutzprüfung ist nicht verfügbar (z. B. Klassifizierer nicht erreichbar, antwortet nicht innert `GATEWAY_OLLAMA_TIMEOUT_S` oder von einer nicht erlaubten Adresse). Das Gateway gibt dann bewusst nichts weiter (fail closed). | Mit `GATEWAY_CLASSIFIER=heuristic` (Standard) starten; bei `ollama` prüfen, ob der Dienst läuft (`docker compose --profile ollama ps`) und `curl -s http://127.0.0.1:8080/health/ready` `{"status":"ok"}` meldet; dann erneut senden |
@@ -211,7 +213,7 @@ npm run build
 npm run e2e
 ```
 
-Erwartet ist «21 passed». Meldet der Lauf «9 skipped», fehlt im Stand der Regel-Scanner (D1-03): Der Test erkennt das selbst und überspringt die Schritte mit einer Prüfentscheidung. Dann sperrt auch das Demo-Gateway jede Vorschau und jede Anfrage (Drehbuch, Offene Punkte 4). Ist Port 8093 belegt, mit `GW_E2E_PORT=8094 npm run e2e` starten.
+Erwartet ist «23 passed». Meldet der Lauf «10 skipped», fehlt im Stand der Regel-Scanner (D1-03): Der Test erkennt das selbst und überspringt die Schritte mit einer Prüfentscheidung. Dann sperrt auch das Demo-Gateway jede Vorschau und jede Anfrage (Drehbuch, Offene Punkte 4). Ist Port 8093 belegt, mit `GW_E2E_PORT=8094 npm run e2e` starten.
 
 ## 8. Beenden und zurücksetzen
 
