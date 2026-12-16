@@ -25,7 +25,8 @@ export function summarize(report: UsageReport): UsageSummaryData {
     tokensIn += row.tokens_in ?? 0;
     tokensOut += row.tokens_out ?? 0;
     routes.set(row.route, (routes.get(row.route) ?? 0) + row.requests);
-    if (row.decision_counts !== undefined) {
+    // Absent without a value (gateway-d1.yaml); `null` from an older gateway counts as absent.
+    if (row.decision_counts != null) {
       sawDecisions = true;
       for (const [key, count] of Object.entries(row.decision_counts)) {
         decisions[key] = (decisions[key] ?? 0) + count;

@@ -120,6 +120,7 @@ def test_seed_failure_leaves_provider_unconfigured(
         api_keys=stores.api_keys,
         provider_configs=Failing(),  # type: ignore[arg-type]
         usage=stores.usage,
+        unit_of_work=stores.unit_of_work,
     )
     seed_env_provider_configs(_settings(db, **_real(GATEWAY_OPENAI_API_KEY=KEY)), broken)
     assert stores.provider_configs.get("openai") is None

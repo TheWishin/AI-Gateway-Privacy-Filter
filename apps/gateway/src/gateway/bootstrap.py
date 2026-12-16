@@ -110,5 +110,5 @@ def create_app(settings: Settings, services: Services | None = None) -> FastAPI:
     install_error_handlers(app)
     include_routers(app)
     mount_web_ui(app, settings.web_dist)
-    app.add_middleware(GatewayMiddleware)
+    app.add_middleware(GatewayMiddleware, allowed_hosts=settings.allowed_hosts)
     return app

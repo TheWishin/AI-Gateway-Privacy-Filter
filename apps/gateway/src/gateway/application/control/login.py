@@ -2,7 +2,8 @@
 for the demo only (charter section 13).
 
 The password comes from ``settings.admin_password`` only and is compared in constant time over
-equal-length digests. Every attempt counts against a per-client and a global window. Failures
+equal-length digests. Every well-formed attempt counts against a per-client and a global window
+(the route refuses cross-site and non-JSON posts before, without counting them). Failures
 produce one generic 401; neither the presented nor the configured password ever appears in a
 response, log line or exception.
 """

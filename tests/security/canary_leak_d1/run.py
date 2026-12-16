@@ -36,6 +36,7 @@ from gw_privacy import policy as policy_engine
 from gw_privacy.heuristics import HeuristicDetector
 from gw_privacy.policy.defaults import default_policy_document
 
+from tests.conftest import SAME_ORIGIN_HEADERS, TEST_HOST
 from tests.security.canary_leak_d1.canaries import TEXT_ALPHABET, Place, Register, digit_tail
 from tests.security.canary_leak_d1.checker import (
     CHECKER_VERSION,
@@ -276,9 +277,13 @@ class _Run:
     ) -> httpx.Response:
         headers: dict[str, str] = dict(kwargs.pop("headers", {}))
         if auth == "key":
+            # As an application: only the key, never the admin's session cookie (CK-03).
             headers["Authorization"] = f"Bearer {key if key is not None else self.key}"
-        elif auth == "session" and method != "GET":
-            headers["X-CSRF-Token"] = self.csrf
+            return self.s.client.request(
+                label, method, url, cookies=False, headers=headers, **kwargs
+            )
+        if auth == "session" and method != "GET":
+            headers = {**SAME_ORIGIN_HEADERS, **headers, "X-CSRF-Token": self.csrf}
         return self.s.client.request(label, method, url, headers=headers, **kwargs)
 
     def raw_post(
@@ -1169,6 +1174,7 @@ def run_suite(workdir: Path, report_path: Path) -> RunResult:
         "GATEWAY_OPENAI_API_KEY": env_key.value,
         "GATEWAY_OPENAI_MODEL": "fake-ok",
         "GATEWAY_PROVIDER_TIMEOUT_S": str(PROVIDER_TIMEOUT_S),
+        "GATEWAY_ALLOWED_HOSTS": TEST_HOST,
     }
     collector = LogCollector()
     output_file = runner_dir / "process-output.bin"
@@ -1188,6 +1194,7 @@ def run_suite(workdir: Path, report_path: Path) -> RunResult:
         run.stack = stack
         scope.callback(stack.provider_http.close)
         scope.callback(stack.client.client.close)
+        scope.callback(stack.client.app_client.close)
 
         # Step 2: baseline before the first request.
         baseline_checker = Checker(register.canaries)

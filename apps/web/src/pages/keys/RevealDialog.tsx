@@ -56,10 +56,11 @@ export function RevealDialog({
         </p>
         <div className="field">
           <label htmlFor={`${ids}-secret`}>{r.keyLabel}</label>
-          {/* Read-only, monospace and wrapping: the whole key stays visible. */}
+          {/* Read-only, monospace and wrapping: the whole key stays visible. Never translated (LP-11). */}
           <textarea
             id={`${ids}-secret`}
-            className="input--mono input--wrap"
+            className="input--mono input--wrap notranslate"
+            translate="no"
             rows={2}
             readOnly
             autoComplete="off"

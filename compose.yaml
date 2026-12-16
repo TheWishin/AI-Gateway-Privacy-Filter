@@ -5,6 +5,8 @@ services:
     build: .
     image: gateway-ai-demo:d1
     ports:
+      # Keep the 127.0.0.1: prefix. The gateway binds 0.0.0.0 in the container and starts only
+      # because GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY below asserts this prefix (ADR-023 AB-10).
       - "127.0.0.1:8080:8080"
     environment:
       GATEWAY_ADMIN_PASSWORD: ${GATEWAY_ADMIN_PASSWORD:?GATEWAY_ADMIN_PASSWORD fehlt (mindestens 12 Zeichen)}

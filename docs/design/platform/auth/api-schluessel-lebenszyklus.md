@@ -120,7 +120,7 @@ Grenzfall zu R1 und R5: Hat ein Dienstkonto zwei nutzbare Schlüssel, ist eine g
 | Nr. | Regel |
 |---|---|
 | W1 | Widerruf über `DELETE /api/v1/keys/{key_id}` (Sitzung, CSRF, `keys:manage`), idempotent, ohne `If-Match` (API-ABW-28). Erneuter Widerruf: 204, `revoked_at` bleibt der erste Zeitpunkt, kein zweites Audit-Ereignis. |
-| W2 | Die Antwort 204 wird erst nach dem Commit von `revoked_at` und `revoked_by` gesendet. |
+| W2 | Die Antwort 204 wird erst nach dem Commit von `revoked_at` und `revoked_by` gesendet. Im Demo D1 gehört das Admin-Ereignis `api_key.revoked` zum selben Commit (Abschnitt 10). |
 | W3 | **Messbare Vorgabe:** Jede Anfrage mit dem widerrufenen Schlüssel, deren Authentisierung (Format-Dokument P07) nach dem Empfang der Antwort 204 beginnt, wird auf **jeder** Gateway-Instanz mit 401 abgelehnt. Zielwert: Zeit bis zur Ablehnung = 0 (die nächste Anfrage), Toleranz 0 Fehlannahmen. Harte Obergrenze für jede künftige Architektur: 1 Sekunde nach 204; eine Lösung mit Verzögerung > 0 braucht einen ADR. |
 | W4 | **Caches:** Kein Zwischenspeicher für Schlüssel, Digests oder Prüfergebnisse, weder im Prozess noch in Redis/Valkey noch in einem Reverse Proxy (Format-Dokument P14). Der Lookup liest immer vom Primärsystem der Datenbank, nie von einer Lesereplik. Wird je ein Cache eingeführt, muss er W3 einhalten (aktive Invalidierung vor 204, sonst kein Cache). |
 | W5 | Laufende Anfragen, deren Authentisierung vor dem Commit abgeschlossen war, werden nicht abgebrochen; sie enden spätestens mit dem Gesamt-Timeout der Data Plane. Annahme; Begründung: Ein Abbruch mitten im Provideraufruf verhindert den Versand nicht mehr und erzeugt nur unklare Zustände. Die Restdauer ist im Incident-Runbook zu nennen. |
@@ -203,6 +203,8 @@ Alle Schlüssel entstehen zur Laufzeit; «kein Provideraufruf» wird am Fake Pro
 | Rotation | nur manuell, Limit R1 | geführte Rotation (ÄV-LZ-01) |
 | Journal, Restore-Abgleich | nein (kein Backup im Demo) | MVP (B1 bis B7) |
 | Audit | `api_key.created`, `api_key.revoked` | übrige Ereignisse |
+| Audit nicht schreibbar | Schlüssel und Widerruf werden nur zusammen mit ihrem Ereignis gespeichert (eine Transaktion, INV-35). Sonst antwortet die API mit 503: Ein neuer Schlüssel wird weder gespeichert noch angezeigt, ein widerrufener bleibt gültig. Das ist Variante B von OP-LZ-06; D1 hat kein Journal, aus dem sich ein Widerruf ohne Ereignis rekonstruieren liesse | Widerruf gemäss Entscheid OP-LZ-06 (Abschnitt 8 Regel 2) |
+| Erneuter Widerruf | W1 gilt: 204, kein zweites `api_key.revoked`; `revoked_at` und `revoked_by` bleiben beim ersten Widerruf. Ob ein Aufruf den Schlüssel geändert hat, meldet der Store in derselben Schreibtransaktion (`ApiKeyStore.revoke_once`); ohne Änderung wird die Transaktion ohne Ereignis zurückgerollt, und die API antwortet mit 204 (`AdminChange.unchanged`). Passt die gemeldete Zeilenzahl nicht zum gelesenen Stand des Schlüssels, oder ist im selben Block ein Store-Aufruf gescheitert, antwortet sie mit 503 statt 204 (fail closed, `Rollback`). Zwei gleichzeitige Widerrufe schreiben genau ein Ereignis. LZ-T15 ist damit als Code-Test abgedeckt (`tests/integration/store/test_admin_change_atomicity.py`), als Testfall unter `docs/quality` noch nicht beschrieben | – |
 
 ## 11. Änderungsvorschläge
 

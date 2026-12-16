@@ -2,10 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypeVar
 
 from gw_privacy.types import DataClass
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt
+
+_T = TypeVar("_T")
+
+
+def _is_none(value: object) -> bool:
+    return value is None
+
+
+#: Optional property that the contract does not allow to be ``null`` (``type`` without
+#: ``null``): ``None`` means "absent", so serialization leaves the key out. Required properties
+#: that may be ``null`` (``next_cursor``, ``revoked_at``, ...) keep a plain ``X | None`` and are
+#: always sent. Deliberately a ``TypeVar`` alias: Pydantic silently drops ``exclude_if`` inside a
+#: ``type`` statement, and the key would be sent as ``null`` again.
+Omittable = Annotated[_T | None, Field(exclude_if=_is_none)]
 
 ModelAlias = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")]
 RequestId = Annotated[str, Field(pattern=r"^req_[A-Za-z0-9]{1,40}$")]
@@ -31,16 +45,16 @@ class ResponseModel(BaseModel):
 
 
 class CategoryCounts(ResponseModel):
-    """Findings per data class; a missing class means 0."""
+    """Findings per data class; a missing class means 0 and is left out."""
 
-    SECRET: NonNegativeInt | None = None
-    HIGH_RISK: NonNegativeInt | None = None
-    CH_ID: NonNegativeInt | None = None
-    FINANCIAL: NonNegativeInt | None = None
-    CONTACT: NonNegativeInt | None = None
-    PERSON: NonNegativeInt | None = None
-    CONFIDENTIAL: NonNegativeInt | None = None
-    UNKNOWN: NonNegativeInt | None = None
+    SECRET: Omittable[NonNegativeInt] = None
+    HIGH_RISK: Omittable[NonNegativeInt] = None
+    CH_ID: Omittable[NonNegativeInt] = None
+    FINANCIAL: Omittable[NonNegativeInt] = None
+    CONTACT: Omittable[NonNegativeInt] = None
+    PERSON: Omittable[NonNegativeInt] = None
+    CONFIDENTIAL: Omittable[NonNegativeInt] = None
+    UNKNOWN: Omittable[NonNegativeInt] = None
 
     @classmethod
     def from_counts(cls, counts: dict[DataClass, int] | dict[str, int]) -> CategoryCounts:

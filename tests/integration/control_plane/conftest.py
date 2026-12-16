@@ -20,7 +20,7 @@ from gw_privacy.policy import PolicyError
 from gw_privacy.types import Action, EntityType, PolicySnapshot
 from httpx import Response
 
-from tests.conftest import TEST_ENV
+from tests.conftest import SAME_ORIGIN_HEADERS, TEST_ENV
 from tests.integration.control_plane.fakes import FakeClock, FakeStores
 
 PASSWORD = TEST_ENV["GATEWAY_ADMIN_PASSWORD"]
@@ -70,7 +70,8 @@ def login(client: TestClient, password: str = PASSWORD) -> Response:
 
 
 class AdminClient:
-    """Logged-in test client that sends the CSRF token on every non-GET request."""
+    """Logged-in test client that sends the CSRF token on every non-GET request, together with
+    the Fetch Metadata and ``Origin`` of a same-origin browser request (CS-05)."""
 
     def __init__(self, client: TestClient) -> None:
         self.client = client
@@ -82,11 +83,11 @@ class AdminClient:
         return self.client.get(path, **kwargs)
 
     def post(self, path: str, **kwargs: Any) -> Response:
-        headers = {"X-CSRF-Token": self.csrf, **kwargs.pop("headers", {})}
+        headers = {**SAME_ORIGIN_HEADERS, "X-CSRF-Token": self.csrf, **kwargs.pop("headers", {})}
         return self.client.post(path, headers=headers, **kwargs)
 
     def delete(self, path: str, **kwargs: Any) -> Response:
-        headers = {"X-CSRF-Token": self.csrf, **kwargs.pop("headers", {})}
+        headers = {**SAME_ORIGIN_HEADERS, "X-CSRF-Token": self.csrf, **kwargs.pop("headers", {})}
         return self.client.delete(path, headers=headers, **kwargs)
 
 

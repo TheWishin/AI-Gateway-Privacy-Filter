@@ -203,29 +203,13 @@ def _next(services: Services, scope: str, position: Sequence[CursorValue] | None
     return services.control.cursors.encode(scope, position) if position is not None else None
 
 
-_COUNT_FIELDS: Final = frozenset({"category_counts", "decision_counts"})
-
-
-def _drop_count_nulls(value: object) -> object:
-    """Count objects list only non-zero classes; the contract types their values as integers."""
-    if isinstance(value, list):
-        return [_drop_count_nulls(item) for item in value]
-    if isinstance(value, dict):
-        return {
-            key: (
-                {k: v for k, v in item.items() if v is not None}
-                if key in _COUNT_FIELDS and isinstance(item, dict)
-                else _drop_count_nulls(item)
-            )
-            for key, item in value.items()
-        }
-    return value
-
-
 def _json(
     model: BaseModel, *, status: int = 200, headers: dict[str, str] | None = None
 ) -> JSONResponse:
-    body = _drop_count_nulls(model.model_dump(mode="json", by_alias=True))
+    # No ``exclude_none``: the contract requires several properties that may be ``null``
+    # (``next_cursor``, ``revoked_at``, ...). The schemas leave out ``Omittable`` fields without
+    # a value instead, which covers every optional property that may not be ``null``.
+    body = model.model_dump(mode="json", by_alias=True)
     return JSONResponse(body, status_code=status, headers=headers)
 
 

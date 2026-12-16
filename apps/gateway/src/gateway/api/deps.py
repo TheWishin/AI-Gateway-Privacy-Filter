@@ -3,9 +3,12 @@
 * ``data_plane_principal``: ``Authorization: Bearer gwk_...`` (gateway API key) or the demo
   session cookie; with the session, every state-changing request (all POSTs, they carry raw
   text) also needs a valid ``X-CSRF-Token`` (ADR-010, INV-26). If an Authorization header is
-  present, only the key counts: no fallback to the cookie.
+  present, only the key counts: no fallback to the cookie. A request with both an
+  Authorization header and the session cookie is refused with 401 (CK-03).
 * ``admin_principal``: session only; gateway keys are refused with 403 (API-ABW-05).
 * ``admin_mutation_principal``: session plus CSRF token.
+
+Every CSRF check also applies Fetch Metadata and ``Origin`` (CS-05, ``check_request_origin``).
 
 Tenant and actor come from server-side identity only. Tokens, cookies and keys never appear in
 errors or logs.
@@ -26,6 +29,7 @@ from gateway.application.services import Services
 from gateway.domain.auth import Principal
 from gateway.domain.stores import StoreError
 from gateway.platform.errors import ErrorCode, ErrorReason, GatewayError
+from gateway.platform.hosts import is_request_origin, origin_allowed
 
 #: Cookie name with ``Secure``; the ``__Host-`` prefix pins Path=/ and forbids Domain.
 SECURE_SESSION_COOKIE: Final = "__Host-gw_session"
@@ -91,12 +95,38 @@ def _session(request: Request, services: Services) -> AdminSession:
     return session
 
 
-def _check_csrf(request: Request, session: AdminSession) -> None:
-    """Synchronizer token in ``X-CSRF-Token``: exactly one, constant-time compare (CS-04).
-    A browser that reports a cross-origin request via Fetch Metadata is refused (CS-05)."""
-    fetch_site = request.headers.get("sec-fetch-site")
-    if fetch_site is not None and fetch_site != "same-origin":
+def _is_request_origin(request: Request, origin: str) -> bool:
+    hosts = request.headers.getlist("host")
+    return len(hosts) == 1 and is_request_origin(origin, hosts[0], request.url.scheme)
+
+
+def check_request_origin(request: Request, services: Services, *, required: bool) -> None:
+    """Fetch Metadata and ``Origin`` (CS-05). ``Sec-Fetch-Site``, when sent, must be
+    ``same-origin``. ``Origin``, when sent, is never ``null`` and must name an allowed host
+    (http or https). With ``Sec-Fetch-Site: same-origin`` any port is enough (the Vite dev
+    server proxies from its own port); without it ``Origin`` must be exactly the request's own
+    origin: scheme, host and port of the ``Host`` header. With ``required`` (every cookie-based
+    mutation) a request with neither header is refused as well; the login leaves it out
+    because a client without a browser sends neither. Raises 403 ``CSRF_CHECK_FAILED``.
+    Header values never appear in errors or logs."""
+    fetch_site = request.headers.getlist("sec-fetch-site")
+    origin = request.headers.getlist("origin")
+    if len(fetch_site) > 1 or len(origin) > 1:
         raise _csrf_failed()
+    if fetch_site and fetch_site[0] != "same-origin":
+        raise _csrf_failed()
+    if origin and not origin_allowed(origin[0], services.settings.allowed_hosts):
+        raise _csrf_failed()
+    if origin and not fetch_site and not _is_request_origin(request, origin[0]):
+        raise _csrf_failed()
+    if required and not fetch_site and not origin:
+        raise _csrf_failed()
+
+
+def _check_csrf(request: Request, services: Services, session: AdminSession) -> None:
+    """Synchronizer token in ``X-CSRF-Token``: exactly one, constant-time compare (CS-04),
+    after the Fetch Metadata and ``Origin`` check (CS-05)."""
+    check_request_origin(request, services, required=True)
     presented = request.headers.getlist(CSRF_HEADER)
     if (
         len(presented) != 1
@@ -126,12 +156,14 @@ def data_plane_principal(request: Request) -> Principal:
     services = get_services(request)
     authorization = request.headers.getlist("authorization")
     if authorization:
-        if len(authorization) != 1:
+        # CK-03, OL-T24: a request with both credentials is refused, never resolved to one of
+        # them (threat model 9.3). The web console sends the cookie only.
+        if len(authorization) != 1 or session_cookie_name(services) in request.cookies:
             raise _unauthenticated()
         return _api_key_principal(services, authorization[0])
     session = _session(request, services)
     if request.method.upper() not in _SAFE_METHODS:
-        _check_csrf(request, session)
+        _check_csrf(request, services, session)
     return _session_principal(session)
 
 
@@ -147,5 +179,5 @@ def admin_mutation_principal(request: Request) -> Principal:
     services = get_services(request)
     _refuse_api_keys(request)
     session = _session(request, services)
-    _check_csrf(request, session)
+    _check_csrf(request, services, session)
     return _session_principal(session)

@@ -12,6 +12,7 @@ from gateway.application.services import Services
 from gateway.domain.stores import DEMO_ADMIN_ACTOR, DEMO_SERVICE_ACCOUNT_ID, StoreError
 from gateway.platform.config import Settings
 
+from tests.conftest import SAME_ORIGIN_HEADERS
 from tests.integration.control_plane.conftest import AdminClient, build_app
 from tests.integration.control_plane.fakes import FakeClock, FakeStores
 
@@ -137,7 +138,9 @@ def test_session_get_without_csrf_is_allowed(admin: AdminClient) -> None:
 
 
 def test_session_post_needs_csrf(admin: AdminClient) -> None:
-    missing = admin.client.post("/__probe__", json={"text": "Anna Muster"})
+    missing = admin.client.post(
+        "/__probe__", json={"text": "Anna Muster"}, headers=SAME_ORIGIN_HEADERS
+    )
     assert missing.status_code == 403
     assert missing.json()["error"]["details"] == {"reason": "CSRF_CHECK_FAILED"}
     ok = admin.post("/__probe__", json={"text": "Anna Muster"})
@@ -157,11 +160,19 @@ def test_invalid_key_never_falls_back_to_session(admin: AdminClient) -> None:
     assert response.status_code == 401
 
 
-def test_valid_key_wins_over_session_cookie(admin: AdminClient) -> None:
+def test_valid_key_together_with_session_cookie_is_401(
+    admin: AdminClient, bare: TestClient
+) -> None:
+    """CK-03, OL-T24, threat model 9.3: a request with both credentials is refused, never
+    resolved to one of them. The web console never sends an Authorization header."""
     secret = _issue(admin)["secret"]
     response = admin.client.post("/__probe__", headers=_bearer(secret))
-    assert response.status_code == 200
-    assert response.json()["kind"] == "api_key"
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+    with_csrf = admin.post("/__probe__", headers=_bearer(secret))
+    assert with_csrf.status_code == 401
+    assert bare.post("/__probe__", headers=_bearer(secret)).json()["kind"] == "api_key"
+    assert admin.post("/__probe__").json()["kind"] == "session"
 
 
 def test_repeated_authorization_header_is_401(admin: AdminClient, bare: TestClient) -> None:
@@ -177,5 +188,6 @@ def test_me_with_api_key_shows_service_account(admin: AdminClient, bare: TestCli
     body = response.json()
     assert body["actor_type"] == "service_account"
     assert body["memberships"] == []
-    assert body["csrf_token"] is None
+    # gateway-d1.yaml: csrf_token is a string, "absent for API keys" (left out, not null).
+    assert "csrf_token" not in body
     assert set(body["permissions"]) == {"chat:invoke", "models:read", "privacy:preview"}

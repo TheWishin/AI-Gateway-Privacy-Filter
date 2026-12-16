@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Final, Literal
 from urllib.parse import urlsplit
 
+from gateway.platform.hosts import LOOPBACK_HOSTS, canonical_host
+
 MIN_ADMIN_PASSWORD_LENGTH: Final = 12
 MIN_PEPPER_LENGTH: Final = 32
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
@@ -87,6 +89,11 @@ class Settings:
     ollama_allowed_cidrs: tuple[str, ...] = DEFAULT_OLLAMA_ALLOWED_CIDRS
     #: ``Secure`` flag on cookies. Off only when bound to a loopback address (ADR-023 AB-2).
     cookie_secure: bool = True
+    #: Canonical host names the gateway answers under, each with any port (ADR-023 AB-10).
+    #: Other ``Host`` headers get 400 before routing; ``Origin`` must name one of them (CS-05).
+    allowed_hosts: frozenset[str] = LOOPBACK_HOSTS
+    #: The operator states that a non-loopback bind is published on 127.0.0.1 only (container).
+    published_on_loopback_only: bool = False
 
     @property
     def is_loopback(self) -> bool:
@@ -97,7 +104,7 @@ REAL_PROVIDERS: Final = ("openai", "anthropic", "gemini")
 
 
 def _is_loopback(host: str) -> bool:
-    if host == "localhost":
+    if host.lower() == "localhost":
         return True
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -128,6 +135,26 @@ def _float(environ: Mapping[str, str], name: str, default: float, low: float, hi
     if not low <= value <= high:
         raise ConfigError(f"{name} muss zwischen {low:g} und {high:g} liegen.")
     return value
+
+
+def _allowed_hosts(environ: Mapping[str, str], bind_host: str) -> frozenset[str]:
+    """Loopback names, a loopback bind address and the names from ``GATEWAY_ALLOWED_HOSTS``
+    (comma separated, without port, scheme or wildcard)."""
+    names = set(LOOPBACK_HOSTS)
+    bind_name = canonical_host(bind_host)
+    if bind_name is not None and _is_loopback(bind_host):
+        names.add(bind_name)
+    for entry in environ.get("GATEWAY_ALLOWED_HOSTS", "").split(","):
+        if not entry.strip():
+            continue
+        name = canonical_host(entry.strip())
+        if name is None:
+            raise ConfigError(
+                "GATEWAY_ALLOWED_HOSTS enthält einen ungültigen Eintrag. Erlaubt sind Hostnamen "
+                "und IP-Adressen ohne Port, Schema und Platzhalter, durch Kommas getrennt."
+            )
+        names.add(name)
+    return frozenset(names)
 
 
 def _ollama_url(raw: str) -> str:
@@ -245,15 +272,19 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
     web_dist_raw = env.get("GATEWAY_WEB_DIST")
     web_dist = Path(web_dist_raw) if web_dist_raw else None
 
-    cookie_secure = _bool(env, "GATEWAY_COOKIE_SECURE", default=not _is_loopback(bind_host))
-    # In a container the gateway binds 0.0.0.0 while compose publishes the port on 127.0.0.1
-    # only; the operator states that explicitly.
+    # D1 runs on the local machine only (ADR-023 AB-10): plain HTTP, no TLS. A bind beyond
+    # loopback would put the admin password, gateway keys and raw text on the network. In a
+    # container the gateway binds 0.0.0.0 while the port is published on 127.0.0.1 only; the
+    # operator states that explicitly (compose.yaml), and the start logs a warning.
     loopback_published = _bool(env, "GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY", default=False)
-    if not cookie_secure and not (_is_loopback(bind_host) or loopback_published):
+    if not (_is_loopback(bind_host) or loopback_published):
         raise ConfigError(
-            "GATEWAY_COOKIE_SECURE=false ist nur erlaubt, wenn das Gateway an 127.0.0.1 "
-            "oder localhost gebunden ist."
+            "GATEWAY_BIND_HOST muss 127.0.0.1, ::1 oder localhost sein. Eine andere Adresse ist "
+            "nur im Container erlaubt, wenn der Port ausschliesslich auf 127.0.0.1 "
+            "veröffentlicht ist (zum Beispiel 127.0.0.1:8080:8080) und "
+            "GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true gesetzt ist."
         )
+    cookie_secure = _bool(env, "GATEWAY_COOKIE_SECURE", default=not _is_loopback(bind_host))
 
     return Settings(
         admin_password=Secret(password),
@@ -272,4 +303,6 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         ollama_timeout_s=_float(env, "GATEWAY_OLLAMA_TIMEOUT_S", 20.0, 1.0, 120.0),
         ollama_allowed_cidrs=ollama_allowed_cidrs,
         cookie_secure=cookie_secure,
+        allowed_hosts=_allowed_hosts(env, bind_host),
+        published_on_loopback_only=loopback_published,
     )

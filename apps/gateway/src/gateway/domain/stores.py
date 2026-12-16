@@ -7,6 +7,7 @@ D1 implementation: SQLite (ADR-023 AB-1), single tenant ``t_demo``.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Final, Literal, Protocol
@@ -142,7 +143,8 @@ class AuditStore(Protocol):
         resource_type: str,
         resource_id: str | None,
     ) -> None:
-        """Record a control plane mutation without content (D1-10 acceptance 4)."""
+        """Record a control plane mutation without content (D1-10 acceptance 4). Write it through
+        the stores of ``UnitOfWork.atomic()``, together with the change it records (INV-35)."""
         ...
 
     def list(
@@ -176,6 +178,11 @@ class IssuedApiKey:
     secret: str = field(repr=False)
 
 
+#: What ``ApiKeyStore.revoke_once`` did: revoked the key now, or nothing because it was revoked
+#: before (``revoked_at`` keeps the first time).
+RevokeOutcome = Literal["revoked", "already_revoked"]
+
+
 class ApiKeyStore(Protocol):
     def issue(self, service_account_id: str, *, expires_in_days: int, actor: str) -> IssuedApiKey:
         """At least 256 bits of randomness; store prefix and HMAC-SHA256(pepper, secret)."""
@@ -187,6 +194,11 @@ class ApiKeyStore(Protocol):
 
     def revoke(self, key_id: str, *, actor: str) -> bool:
         """Effective immediately. ``False`` if unknown."""
+        ...
+
+    def revoke_once(self, key_id: str, *, actor: str) -> RevokeOutcome | None:
+        """``revoke`` that reports whether this call changed the key: ``already_revoked`` if
+        it was revoked before (nothing is written), ``None`` if unknown."""
         ...
 
     def list(self, service_account_id: str) -> Sequence[ApiKeyRecord]: ...
@@ -270,6 +282,36 @@ class ProviderSecretStore(Protocol):
     def clear(self, provider_id: str) -> None: ...
 
 
+# --- Unit of work (INV-35, ADR-006) ------------------------------------------------------------
+
+
+class Rollback(Exception):
+    """Raised inside ``UnitOfWork.atomic()`` to end a block that changed nothing: the block is
+    rolled back and ends without an exception, unless a store call of the block raised before
+    (then ``StoreError``, see ``UnitOfWork.atomic``)."""
+
+
+class UnitOfWork(Protocol):
+    def atomic(self) -> AbstractContextManager[Stores]:
+        """Open one transaction over all stores and yield stores bound to it.
+
+        Writes through the yielded stores commit together when the block ends without an
+        exception and are all rolled back when it raises, so a control plane change and its
+        admin event are stored together or not at all. Raises ``StoreError`` if the transaction
+        cannot be opened, was lost or cannot be committed; nothing of the block is stored then.
+        A store call that raises may already have written part of its change: let its
+        exception end the block instead of going on (an implementation may refuse to commit a
+        block that went on). A block that raises ``Rollback`` stores nothing and ends without
+        an exception, but only if none of its store calls raised, not even one whose exception
+        the block handled: otherwise ``atomic()`` raises ``StoreError``, so that a failure
+        never ends as "nothing changed". Writes through other store objects are not part of the
+        transaction. Inside a block, such a write can wait for the block's own write lock and
+        then fail. The yielded stores are unusable after the block, and units of work do not
+        nest.
+        """
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class Stores:
     policies: PolicyStore
@@ -277,6 +319,7 @@ class Stores:
     api_keys: ApiKeyStore
     provider_configs: ProviderConfigStore
     usage: UsageStore
+    unit_of_work: UnitOfWork
 
     def ping(self) -> bool:
         """Cheap readiness check used by ``/health/ready``."""

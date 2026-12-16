@@ -3,8 +3,10 @@
 Rules for every use case here:
 
 * Missing stores or a ``StoreError`` -> 503 (fail closed); nothing is skipped.
-* Every mutation writes one admin event (actor, action, target id; no content). If that write
-  fails, the call fails with 503 and no secret is handed out.
+* Every mutation writes one admin event (actor, action, target id; no content) in the same
+  transaction as the change (``admin_change``, INV-35, ADR-006). If the event cannot be written,
+  nothing is stored, the call fails with 503 and no secret is handed out. A request that changes
+  nothing (a repeated revocation, W1) writes no event (``AdminChange.unchanged``).
 * Policy definitions contain custom terms: they are never logged and never echoed in errors;
   a ``PolicyError`` is mapped to reason and pointer only.
 * Provider secrets are write-only: they go to ``services.secrets`` and are never returned.
@@ -33,6 +35,7 @@ from gateway.domain.stores import (
     IssuedApiKey,
     PolicyStatus,
     ProviderConfigRecord,
+    Rollback,
     StoredPolicy,
     StoreError,
     Stores,
@@ -155,7 +158,10 @@ def record_admin_event(
     resource_type: str,
     resource_id: str | None,
 ) -> None:
-    """Admin event without content (D1-10 acceptance 4). Failure -> 503."""
+    """Admin event without content (D1-10 acceptance 4). Failure -> 503.
+
+    A change records its event through ``AdminChange.record`` instead, so that both share one
+    transaction; only the audited read (``audit.read``) calls this directly."""
     try:
         stores.audit.admin_event(
             request_id=request_id,
@@ -167,6 +173,68 @@ def record_admin_event(
     except StoreError:
         logger.error(
             "admin_event_failed", extra={"request_id": request_id, "event_type": event_type}
+        )
+        raise unavailable() from None
+
+
+@dataclass(slots=True)
+class AdminChange:
+    """Stores bound to the transaction of one control plane change, and its admin event."""
+
+    stores: Stores
+    principal: Principal
+    request_id: str
+    recorded: bool = False
+    #: Set by ``unchanged()``: the block ends without a change and without an event.
+    no_change: bool = False
+
+    def record(self, event_type: str, resource_type: str, resource_id: str | None) -> None:
+        """Write the admin event of this change into its transaction. Failure -> 503."""
+        if self.no_change:
+            raise StoreError("ADMIN_CHANGE_CONFLICT")
+        record_admin_event(
+            self.stores,
+            self.principal,
+            request_id=self.request_id,
+            event_type=event_type,
+            resource_type=resource_type,
+            resource_id=resource_id,
+        )
+        self.recorded = True
+
+    def unchanged(self) -> None:
+        """End the block without a change and without an admin event, for a request that
+        changes nothing, such as a repeated revocation (W1). Call it only after the store
+        calls of the block reported that they changed nothing: the block is rolled back, so
+        nothing it wrote is stored. If a store call of the block raised, even one whose
+        exception the block handled, the block fails with 503 instead (``Rollback``). After
+        ``record()`` it fails (503), and so does ``record()`` after it."""
+        if self.recorded:
+            raise StoreError("ADMIN_CHANGE_CONFLICT")
+        self.no_change = True
+
+
+@contextlib.contextmanager
+def admin_change(stores: Stores, principal: Principal, *, request_id: str) -> Iterator[AdminChange]:
+    """One transaction for a control plane change and its admin event (INV-35, ADR-006).
+
+    Both commit together when the block ends. If the event, the change or the commit fails,
+    nothing is stored and the call fails with 503; an exception of the block (404, 503) is
+    passed on after the rollback. A block that recorded no event is not committed either; it
+    fails with 503 unless it called ``unchanged()``, which rolls it back and ends it normally,
+    provided that none of its store calls raised.
+    """
+    try:
+        with stores.unit_of_work.atomic() as tx:
+            change = AdminChange(tx, principal, request_id)
+            yield change
+            if change.no_change:
+                raise Rollback  # stores nothing; StoreError if a store call of the block raised
+            if not change.recorded:
+                raise StoreError("ADMIN_EVENT_MISSING")
+    except StoreError as exc:
+        logger.error(
+            "admin_change_failed", extra={"request_id": request_id, "error_type": exc.code}
         )
         raise unavailable() from None
 
@@ -310,16 +378,9 @@ def create_policy(
         latest = stores.policies.list(limit=1)
         active = stores.policies.active()
     validate_policy_definition(definition, version=latest[0].version + 1 if latest else 1)
-    with store_guard():
-        created = stores.policies.create(definition, actor=principal.actor_ref)
-    record_admin_event(
-        stores,
-        principal,
-        request_id=request_id,
-        event_type="policy.created",
-        resource_type="policy",
-        resource_id=created.policy_id,
-    )
+    with admin_change(stores, principal, request_id=request_id) as change:
+        created = change.stores.policies.create(definition, actor=principal.actor_ref)
+        change.record("policy.created", "policy", created.policy_id)
     return _view(created, active)
 
 
@@ -348,19 +409,12 @@ def activate_policy(
         and active.policy_id != target.policy_id
         and relaxes(target.definition, active.definition)
     )
-    with store_guard():
+    with admin_change(stores, principal, request_id=request_id) as change:
         try:
-            activated = stores.policies.activate(policy_id, actor=principal.actor_ref)
+            activated = change.stores.policies.activate(policy_id, actor=principal.actor_ref)
         except KeyError:
             raise not_found() from None
-    record_admin_event(
-        stores,
-        principal,
-        request_id=request_id,
-        event_type="policy.activated",
-        resource_type="policy",
-        resource_id=activated.policy_id,
-    )
+        change.record("policy.activated", "policy", activated.policy_id)
     replaced = active_id if active_id is not None and active_id != activated.policy_id else None
     return PolicyActivationResult(
         policy=activated,
@@ -516,47 +570,34 @@ def issue_api_key(
     service_account_id: str,
     expires_in_days: int,
 ) -> IssuedApiKey:
-    """Issue a key; the secret is returned exactly once by the caller and never stored."""
+    """Issue a key; the secret is returned exactly once by the caller and never stored.
+    Without its admin event the key is not stored at all, and its secret is never shown."""
     ensure_service_account(service_account_id)
     stores = require_stores(services)
-    with store_guard():
-        issued = stores.api_keys.issue(
+    with admin_change(stores, principal, request_id=request_id) as change:
+        issued = change.stores.api_keys.issue(
             service_account_id, expires_in_days=expires_in_days, actor=principal.actor_ref
         )
-    try:
-        record_admin_event(
-            stores,
-            principal,
-            request_id=request_id,
-            event_type="api_key.created",
-            resource_type="api_key",
-            resource_id=issued.record.key_id,
-        )
-    except GatewayError:
-        # No unaudited usable key: revoke it again; its secret was never shown.
-        with contextlib.suppress(StoreError, KeyError):
-            stores.api_keys.revoke(issued.record.key_id, actor=principal.actor_ref)
-        raise
+        change.record("api_key.created", "api_key", issued.record.key_id)
     return issued
 
 
 def revoke_api_key(
     services: Services, principal: Principal, *, request_id: str, key_id: str
 ) -> None:
-    """Immediate and idempotent for known keys; unknown -> 404."""
+    """Immediate and idempotent for known keys; unknown -> 404. Revoking a revoked key changes
+    nothing and writes no second admin event; ``revoked_at`` keeps the first time (W1).
+    Without its admin event the key stays valid and the call fails with 503 (INV-35; D1 has no
+    revocation journal)."""
     stores = require_stores(services)
-    with store_guard():
-        found = stores.api_keys.revoke(key_id, actor=principal.actor_ref)
-    if not found:
-        raise not_found()
-    record_admin_event(
-        stores,
-        principal,
-        request_id=request_id,
-        event_type="api_key.revoked",
-        resource_type="api_key",
-        resource_id=key_id,
-    )
+    with admin_change(stores, principal, request_id=request_id) as change:
+        outcome = change.stores.api_keys.revoke_once(key_id, actor=principal.actor_ref)
+        if outcome is None:
+            raise not_found()
+        if outcome == "already_revoked":
+            change.unchanged()
+        else:
+            change.record("api_key.revoked", "api_key", key_id)
 
 
 # --- Provider configs -----------------------------------------------------------------------------
@@ -623,9 +664,9 @@ def save_provider_config(
         raise invalid(param="/secret")
     if is_real and command.enabled and not services.settings.allow_real_providers:
         raise GatewayError(ErrorCode.FORBIDDEN, reason=ErrorReason.REAL_PROVIDERS_DISABLED)
-    with store_guard():
-        existing = stores.provider_configs.get(command.name)
-        record = stores.provider_configs.upsert(
+    with admin_change(stores, principal, request_id=request_id) as change:
+        existing = change.stores.provider_configs.get(command.name)
+        record = change.stores.provider_configs.upsert(
             name=command.name,
             adapter_type=command.adapter_type,
             endpoint_ref=command.endpoint_ref,
@@ -634,14 +675,12 @@ def save_provider_config(
             model=command.model,
             actor=principal.actor_ref,
         )
-    record_admin_event(
-        stores,
-        principal,
-        request_id=request_id,
-        event_type="provider_config.updated" if existing else "provider_config.created",
-        resource_type="provider_config",
-        resource_id=record.config_id,
-    )
+        change.record(
+            "provider_config.updated" if existing else "provider_config.created",
+            "provider_config",
+            record.config_id,
+        )
+    # Only after the commit: a change that was rolled back leaves the secret store untouched.
     if command.secret is not None:
         services.secrets.set(command.name, command.secret)
     return _views(services, [record])[0]

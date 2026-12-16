@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { expectNoTranslate } from "../../test/browserLeaks";
 import { de } from "../../texts/de";
 import { parseExpiry } from "./AccountKeys";
 import { apiError, json, mockApi, renderRoute } from "../shared/testing";
@@ -77,6 +78,8 @@ describe("API keys", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByDisplayValue(SECRET)).toBeTruthy();
+    // LP-11: the secret is closed to the browser's page translation.
+    expectNoTranslate(within(dialog).getByDisplayValue(SECRET));
     expect(within(dialog).getByText(de.keys.reveal.lead)).toBeTruthy();
     const post = calls.find((call) => call.method === "POST");
     expect(post?.body).toEqual({ expires_in_days: 30 });

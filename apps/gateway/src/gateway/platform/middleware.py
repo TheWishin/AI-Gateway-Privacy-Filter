@@ -1,5 +1,5 @@
-"""ASGI middleware: request id, security headers, minimal access log, last-resort error
-envelope (D1-01).
+"""ASGI middleware: host allowlist, request id, security headers, minimal access log,
+last-resort error envelope (D1-01).
 
 The access log contains method, route template, status, duration and request id only. Never
 paths with values, query strings, headers or bodies.
@@ -17,7 +17,8 @@ from typing import Any, Final
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from gateway.platform.errors import HTTP_STATUS, ErrorCode, error_body
+from gateway.platform.errors import HTTP_STATUS, ErrorCode, ErrorReason, error_body
+from gateway.platform.hosts import LOOPBACK_HOSTS, host_allowed
 
 logger = logging.getLogger("gateway.access")
 error_logger = logging.getLogger("gateway.errors")
@@ -90,9 +91,19 @@ def log_unexpected_error(request_id: str, exc: BaseException) -> None:
     _log_failure(request_id, type(exc).__name__, _error_origin(exc))
 
 
+def _single_host_header(scope: Scope) -> str | None:
+    values = [value for name, value in scope.get("headers", []) if name == b"host"]
+    return values[0].decode("latin-1") if len(values) == 1 else None
+
+
 class GatewayMiddleware:
     """Assigns a server-side request id (client values are ignored), adds security headers to
     every HTTP response and writes one access log line without content.
+
+    Before routing it refuses every request whose ``Host`` header is missing, repeated or not
+    one of ``allowed_hosts`` (any port) with 400 ``INVALID_REQUEST``: a page that rebinds its
+    own DNS name to 127.0.0.1 must not become a same-origin client of the gateway (ADR-023
+    AB-10). The header value is neither logged nor echoed.
 
     It is also the last resort for exceptions that no handler mapped: it answers 503
     ``PRIVACY_UNAVAILABLE`` itself (with request id and security headers) and does not re-raise.
@@ -100,10 +111,18 @@ class GatewayMiddleware:
     and re-raise, and the server would log the traceback including the exception message.
     """
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, allowed_hosts: frozenset[str] = LOOPBACK_HOSTS) -> None:
         self.app = app
+        self.allowed_hosts = allowed_hosts
+
+    def _host_allowed(self, scope: Scope) -> bool:
+        host = _single_host_header(scope)
+        return host is not None and host_allowed(host, self.allowed_hosts)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket" and not self._host_allowed(scope):
+            await send({"type": "websocket.close", "code": 1008})
+            return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -126,6 +145,17 @@ class GatewayMiddleware:
             await send(message)
 
         try:
+            if not self._host_allowed(scope):
+                logger.warning("host_not_allowed", extra={"request_id": rid})
+                await _send_error(
+                    scope,
+                    receive,
+                    send_wrapper,
+                    rid,
+                    ErrorCode.INVALID_REQUEST,
+                    details={"reason": ErrorReason.INVALID_VALUE.value},
+                )
+                return
             failure = await self._call_app(scope, receive, send_wrapper)
             if failure is not None:
                 # Fail closed. Deliberately no re-raise: see the class docstring.
@@ -162,9 +192,20 @@ class GatewayMiddleware:
 
 
 async def _send_unavailable(scope: Scope, receive: Receive, send: Send, request_id: str) -> None:
-    code = ErrorCode.PRIVACY_UNAVAILABLE
+    await _send_error(scope, receive, send, request_id, ErrorCode.PRIVACY_UNAVAILABLE)
+
+
+async def _send_error(
+    scope: Scope,
+    receive: Receive,
+    send: Send,
+    request_id: str,
+    code: ErrorCode,
+    *,
+    details: dict[str, object] | None = None,
+) -> None:
     response = JSONResponse(
-        error_body(code, request_id),
+        error_body(code, request_id, details),
         status_code=HTTP_STATUS[code],
         headers={"x-should-retry": "false"},
     )

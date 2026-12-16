@@ -140,12 +140,18 @@ def _is_json_utf8(content_type: str) -> bool:
     return True
 
 
-async def read_json_body(request: Request, limit: int = DATA_PLANE_BODY_LIMIT) -> Any:
-    """Content type check, size limit, strict parse. Use in every route with a JSON body."""
+def require_json_content_type(request: Request) -> None:
+    """415 unless the body is declared as UTF-8 JSON (CS-06). Reads headers only, so a route
+    can refuse a form or text post before any other work."""
     if not _is_json_utf8(request.headers.get("content-type", "")):
         raise GatewayError(
             ErrorCode.INVALID_REQUEST, reason=ErrorReason.UNSUPPORTED_FEATURE, status=415
         )
+
+
+async def read_json_body(request: Request, limit: int = DATA_PLANE_BODY_LIMIT) -> Any:
+    """Content type check, size limit, strict parse. Use in every route with a JSON body."""
+    require_json_content_type(request)
     raw = await read_limited_body(request, limit)
     if not raw:
         raise GatewayError(ErrorCode.INVALID_REQUEST, reason=ErrorReason.MALFORMED_JSON)
