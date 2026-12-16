@@ -92,7 +92,7 @@ Nummern ohne Datei, auf die vorhandene ADRs verweisen (Status «geplant», Thema
 | Nr. | Entscheid | Optionen | Empfehlung |
 |---|---|---|---|
 | 1 | Wer nimmt ADRs an? | (a) Chefarchitekt/PO für alle, Owner nur für die ihm zugewiesenen Entscheide; (b) Owner für alle ADR-001 bis ADR-008 | (a) |
-| 2 | Identitätsprovider (ADR-002) und Hosting-Anbieter (ADR-004) | Optionen werden im jeweiligen ADR vorgelegt; Kosten im internen Dokument | Entscheid vor Beginn der Implementierung, da beide ADRs sonst nicht angenommen werden können |
+| 2 | Identitätsprovider (ADR-002) und Hosting-Anbieter (ADR-004) | Optionen werden im jeweiligen ADR vorgelegt; Kosten im internen Dokument | Entscheid vor Beginn der Implementierung, da beide ADRs sonst nicht angenommen werden können; ADR-004 zweistufig: Kategorie und Vorgehen bis G-R0, Anbieterwahl nach INFRA-02 als Validierungsergebnis, vor OPS-01 (ADR-004, offener Punkt 7) |
 | 3 | Reihenfolge und Frist für ADR-001 bis ADR-008 | (a) alle als Entwurf bis zum Phase-Gate; (b) nur die für das erste Inkrement nötigen (001, 002, 003 Stufe 1, 005) bis zum Phase-Gate, übrige vor dem jeweiligen Ticket | (a), entspricht Master v0.2 §12 «Erster Sprint»; ADR-004 liegt seit 16.12.2026 als Entwurf vor |
 | 4 | Doppelt belegte und ungenutzte Nummern ab ADR-009 | (a) Integrator bereinigt beim Zusammenführen der Tracks; (b) Nummern bleiben wie in den Dateien | (a); Liste siehe «Index ab ADR-009» |
 
