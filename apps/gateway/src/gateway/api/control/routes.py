@@ -14,7 +14,7 @@ import logging
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Final, Literal, cast
+from typing import Annotated, Final, Literal, cast, get_args
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -39,6 +39,7 @@ from gateway.api.schemas.control import (
     ApiKeyList,
     AuditEvent,
     AuditEventList,
+    AuditReason,
     DecisionCounts,
     Me,
     Membership,
@@ -105,6 +106,7 @@ _DATA_CLASSES: Final = frozenset(member.value for member in DataClass)
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 #: Shown instead of a stored actor ref that does not match the contract format.
 _UNKNOWN_ACTOR: Final = "act_unknown00"
+_AUDIT_REASONS: Final = frozenset(get_args(AuditReason))
 
 
 # --- Request helpers ------------------------------------------------------------------------------
@@ -232,6 +234,14 @@ def _actor(value: str) -> str:
     return value
 
 
+def _reason(value: str | None) -> str | None:
+    """Known reason codes only; anything else is dropped (closed list, never free text)."""
+    if value is None or value in _AUDIT_REASONS:
+        return value
+    logger.warning("stored_audit_reason_invalid")
+    return None
+
+
 def _category_counts(counts: Mapping[str, int]) -> CategoryCounts | None:
     """Known data classes with a count above 0; anything else is dropped."""
     values = {
@@ -290,6 +300,7 @@ def _audit_event(record: AuditRecord) -> AuditEvent:
             "tokens_out": record.tokens_out,
             "resource_type": record.resource_type,
             "resource_id": record.resource_id,
+            "reason": _reason(record.reason),
         }
     )
 

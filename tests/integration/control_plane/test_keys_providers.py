@@ -89,6 +89,7 @@ def test_issue_and_revoke_keys_with_admin_events(
     assert admin.delete(f"/api/v1/keys/{body['id']}").status_code == 204
     assert admin.get(KEYS_PATH).json()["data"] == [listed]
     assert [e.event_type for e in fake_stores.audit.admin_events()] == [
+        "session.created",  # the login of the fixture
         "api_key.created",
         "api_key.revoked",
     ]
@@ -129,7 +130,8 @@ def test_key_is_not_handed_out_without_admin_event(
     assert "secret" not in response.text
     # Rolled back with its admin event (INV-35): no key, not even a revoked one, is stored.
     assert fake_stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID) == []
-    assert fake_stores.audit.admin_events() == []
+    # Only the login of the fixture, written before the fault.
+    assert [e.event_type for e in fake_stores.audit.admin_events()] == ["session.created"]
 
 
 def test_key_list_pagination(admin: AdminClient, clock: Any) -> None:

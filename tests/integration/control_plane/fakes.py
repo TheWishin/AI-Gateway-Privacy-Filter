@@ -226,6 +226,7 @@ class FakeAuditStore:
         event_type: str,
         resource_type: str,
         resource_id: str | None,
+        reason: str | None = None,
     ) -> None:
         self.access.check(write=True)
         if self.fail_admin:
@@ -240,6 +241,7 @@ class FakeAuditStore:
                 actor_ref=actor_ref,
                 resource_type=resource_type,
                 resource_id=resource_id,
+                reason=reason,
             )
         )
 
