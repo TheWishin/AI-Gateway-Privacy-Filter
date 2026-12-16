@@ -212,10 +212,14 @@ def find_ahv(view: str) -> list[Candidate]:
         found.append(
             Candidate(match.start(), match.end(), EntityType.CH_AHV, certainty, RECOGNIZER_AHV)
         )
-    covered = [(item.start, item.end) for item in found]
+    # View positions of the strict matches: a loose match that overlaps one is skipped. One
+    # lookup per match instead of a scan over all strict matches (linear, dos-limits-01).
+    covered = bytearray(len(view))
+    for item in found:
+        covered[item.start : item.end] = b"\x01" * (item.end - item.start)
     for match in _AHV_LOOSE.finditer(view):
         start, end = match.span()
-        if any(start < other_end and other_start < end for other_start, other_end in covered):
+        if covered.find(1, start, end) != -1:
             continue
         digits = "".join(char for char in match.group() if char.isdigit())
         if ean13_valid(digits):
