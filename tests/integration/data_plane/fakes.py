@@ -282,7 +282,7 @@ class FakeUsageStore:
 
 
 class UnusedStore:
-    """API keys and provider configs are not used by the data plane use cases."""
+    """API keys, provider configs and the unit of work are not used by the data plane use cases."""
 
     def __getattr__(self, name: str) -> Any:
         raise AssertionError("store not expected in the data plane")

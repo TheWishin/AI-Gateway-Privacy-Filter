@@ -84,25 +84,122 @@ def open_engine(path: Path) -> Engine:
     return engine
 
 
-class Db:
-    """Wraps the engine; maps every low-level failure to a content-free ``StoreError``."""
+#: Low-level failures that ``Db`` maps to a content-free ``StoreError``.
+_DRIVER_ERRORS: Final = (SQLAlchemyError, sqlite3.Error, OSError, ValueError, TypeError)
 
-    def __init__(self, engine: Engine) -> None:
+
+class _OpenTransaction:
+    """The connection of one ``Db.atomic()`` block while that block runs."""
+
+    def __init__(self, conn: Connection) -> None:
+        self.conn = conn
+        self.open = True
+        #: A store call raised. SQLite usually undoes only the failed statement, so earlier
+        #: writes of that call may still be in the transaction: it must not be committed.
+        self.failed = False
+
+    def active(self) -> bool:
+        # SQLite rolls a transaction back by itself after some errors (I/O, full disk). Without
+        # this check, later statements would run in autocommit mode outside the unit of work.
+        raw: object = self.conn.connection.dbapi_connection
+        return isinstance(raw, sqlite3.Connection) and raw.in_transaction
+
+    def join(self) -> Connection:
+        if not self.open or self.failed or not self.active():
+            raise StoreError()
+        return self.conn
+
+    @contextmanager
+    def call(self) -> Iterator[Connection]:
+        """One store call inside the unit. If it raises, the unit is marked failed: later
+        calls raise ``StoreError`` and ``atomic()`` rolls back instead of committing, also
+        when the caller handles the exception and ends the block normally."""
+        conn = self.join()
+        try:
+            yield conn
+        except BaseException:
+            self.failed = True
+            raise
+
+
+class Db:
+    """Wraps the engine; maps every low-level failure to a content-free ``StoreError``.
+
+    ``atomic()`` yields a ``Db`` bound to one open write transaction: its ``tx()`` reuses that
+    connection and neither begins nor commits, so every store built on it writes into the same
+    transaction (INV-35). A store call that raises there marks the transaction failed, and it
+    is rolled back instead of committed.
+    """
+
+    def __init__(self, engine: Engine, *, transaction: _OpenTransaction | None = None) -> None:
         self.engine = engine
+        self._transaction = transaction
 
     @contextmanager
     def tx(self, *, read_only: bool = False) -> Iterator[Connection]:
         try:
-            with (
-                self.engine.connect().execution_options(gw_read_only=read_only) as conn,
-                conn.begin(),
-            ):
-                yield conn
+            if self._transaction is not None:
+                # Part of a unit of work: ``atomic()`` begins and commits, not this call.
+                with self._transaction.call() as conn:
+                    yield conn
+            else:
+                with (
+                    self.engine.connect().execution_options(gw_read_only=read_only) as conn,
+                    conn.begin(),
+                ):
+                    yield conn
         except (StoreError, KeyError):
             raise
-        except (SQLAlchemyError, sqlite3.Error, OSError, ValueError, TypeError):
+        except _DRIVER_ERRORS:
             # ``from None``: driver messages may echo bound values.
             raise StoreError() from None
+
+    @contextmanager
+    def atomic(self) -> Iterator[Db]:
+        """One write transaction (``BEGIN IMMEDIATE``) for several stores (``UnitOfWork``).
+
+        Commits when the block ends normally and rolls back when it raises; the exception of
+        the block is passed on unchanged. A transaction that cannot be opened, was lost, saw a
+        store call raise or cannot be committed raises ``StoreError`` and nothing of the block
+        is stored.
+        """
+        if self._transaction is not None:
+            raise StoreError()  # no nesting: the outer block owns the transaction
+        try:
+            conn = self.engine.connect().execution_options(gw_read_only=False)
+        except _DRIVER_ERRORS:
+            raise StoreError() from None
+        bound = _OpenTransaction(conn)
+        try:
+            try:
+                transaction = conn.begin()
+            except _DRIVER_ERRORS:
+                raise StoreError() from None
+            try:
+                yield Db(self.engine, transaction=bound)
+                if bound.failed:
+                    raise StoreError()  # the block went on after a failed store call
+            except BaseException:
+                bound.open = False
+                with suppress(*_DRIVER_ERRORS):
+                    transaction.rollback()
+                raise
+            bound.open = False
+            try:
+                if not bound.active():
+                    raise StoreError()
+                transaction.commit()
+            except _DRIVER_ERRORS:
+                raise StoreError() from None
+        finally:
+            bound.open = False
+            with suppress(*_DRIVER_ERRORS):
+                if bound.active():
+                    # Still inside the transaction (failed commit or rollback). Returned to the
+                    # pool, the connection would keep it and the write lock; closed, it drops it.
+                    conn.invalidate()
+            with suppress(*_DRIVER_ERRORS):
+                conn.close()
 
 
 def invalid() -> StoreError:

@@ -12,7 +12,8 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from gateway.adapters.persistence.sqlite import _schema as s
 from gateway.adapters.persistence.sqlite._db import (
@@ -76,26 +77,32 @@ class SqliteApiKeyStore:
                 "created_by": actor,
                 "expires_at": enc(created + timedelta(days=expires_in_days)),
             }
-            try:
-                with self._db.tx() as conn:
-                    account = conn.execute(
-                        select(s.service_accounts.c.id).where(
-                            s.service_accounts.c.tenant_id == TENANT,
-                            s.service_accounts.c.id == service_account_id,
-                        )
-                    ).first()
-                    if account is None:
-                        raise KeyError(service_account_id)
-                    conn.execute(insert(s.api_keys).values(**values))
-                    row = conn.execute(
-                        select(s.api_keys).where(
-                            s.api_keys.c.tenant_id == TENANT, s.api_keys.c.id == key_id
-                        )
-                    ).one()
-            except StoreError:
-                # Prefix collision is the only expected unique violation: retry.
-                continue
-            return IssuedApiKey(record=_record(row), secret=secret)
+            with self._db.tx() as conn:
+                account = conn.execute(
+                    select(s.service_accounts.c.id).where(
+                        s.service_accounts.c.tenant_id == TENANT,
+                        s.service_accounts.c.id == service_account_id,
+                    )
+                ).first()
+                if account is None:
+                    raise KeyError(service_account_id)
+                # A taken prefix inserts nothing instead of failing. No failed statement is
+                # caught and retried: inside a unit of work SQLite would undo only that
+                # statement, and the earlier writes of the attempt would be committed with the
+                # change (INV-35). Every other failure ends the call.
+                conn.execute(
+                    sqlite_insert(s.api_keys)
+                    .values(**values)
+                    .on_conflict_do_nothing(index_elements=["prefix"])
+                )
+                row = conn.execute(
+                    select(s.api_keys).where(
+                        s.api_keys.c.tenant_id == TENANT, s.api_keys.c.id == key_id
+                    )
+                ).first()
+            if row is not None:
+                return IssuedApiKey(record=_record(row), secret=secret)
+            # Prefix collision, the only expected conflict: try a new prefix.
         raise StoreError()
 
     def verify(self, presented: str, *, now: datetime) -> ApiKeyRecord | None:

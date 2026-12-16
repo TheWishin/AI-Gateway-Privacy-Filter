@@ -165,6 +165,7 @@ sequenceDiagram
 | Append-only | SQLite-Trigger `BEFORE UPDATE` und `BEFORE DELETE` mit `RAISE(ABORT)` auf Audit- und Admin-Ereignissen; kein Löschpfad, da D1 keine Retention-Jobs hat | E1 vollständig |
 | Schreibrolle | SQLite kennt keine Rollen: ein einziges Modul `AuditWriter` mit nur Insert-Methoden; Review-Check | `gw_audit_writer` gemäss ADR-005 |
 | Start/Abschluss | E2 vollständig, auch für den Demo-Anbieter; Fehlerinjektion in Tests | E2 vollständig |
+| Admin-Ereignisse | Änderung der Control Plane und `admin_events`-Eintrag in einer SQLite-Transaktion (`BEGIN IMMEDIATE`, Port `UnitOfWork`); ist der Eintrag nicht schreibbar, bleibt die Änderung aus und die API antwortet mit 503 (INV-35); Fehlerinjektion in Tests | INV-35 in PostgreSQL; Verhalten beim Widerruf offen (OP-LZ-06 im Lebenszyklus der API-Schlüssel) |
 | Alarm | Log-Eintrag ohne Inhalt und Zähler in Health/Übersicht | Metrik `gateway_audit_write_failures_total`, Alarmkatalog |
 | Abgleich | beim Prozessstart: jedes `egress_authorized` ohne `completed` erhält `reconciled outcome_unknown` (D1 nutzt ADR-013 Variante b). Setzt Änderungsvorschlag W9 voraus; ohne W9 nur Log-Eintrag und Zähler beim Start | periodischer Job |
 | Allowlist | Pydantic strict mit `extra="forbid"`, CHECKs in SQLite | zusätzlich DB-CHECKs, JSON-Schema |

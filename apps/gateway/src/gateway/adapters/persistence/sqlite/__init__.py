@@ -6,6 +6,9 @@ SQLAlchemy Core, ``create_all`` plus ``schema_version`` table (ADR-023 AB-1).
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from gw_privacy.policy.defaults import default_policy_document
 from sqlalchemy import func, insert, select
 
@@ -78,16 +81,35 @@ def _seed(db: Db) -> None:
             )
 
 
+class SqliteUnitOfWork:
+    """``UnitOfWork`` on SQLite: one ``BEGIN IMMEDIATE`` transaction that all stores share.
+    A block that went on after a failed store call is rolled back (``StoreError``)."""
+
+    def __init__(self, db: Db, pepper: bytes) -> None:
+        self._db = db
+        self._pepper = pepper
+
+    @contextmanager
+    def atomic(self) -> Iterator[Stores]:
+        with self._db.atomic() as bound:
+            yield _stores(bound, self._pepper)
+
+
+def _stores(db: Db, pepper: bytes) -> Stores:
+    return Stores(
+        policies=SqlitePolicyStore(db),
+        audit=SqliteAuditStore(db),
+        api_keys=SqliteApiKeyStore(db, pepper),
+        provider_configs=SqliteProviderConfigStore(db),
+        usage=SqliteUsageStore(db),
+        unit_of_work=SqliteUnitOfWork(db, pepper),
+    )
+
+
 def build_stores(settings: Settings) -> Stores:
     """Open (or create) the database at ``settings.database_path``, create the schema, seed the
     default policy version 1 (active), the demo service account and the demo provider config."""
     db = Db(open_engine(settings.database_path))
     _init_schema(db)
     _seed(db)
-    return Stores(
-        policies=SqlitePolicyStore(db),
-        audit=SqliteAuditStore(db),
-        api_keys=SqliteApiKeyStore(db, settings.key_pepper.reveal().encode("utf-8")),
-        provider_configs=SqliteProviderConfigStore(db),
-        usage=SqliteUsageStore(db),
-    )
+    return _stores(db, settings.key_pepper.reveal().encode("utf-8"))
