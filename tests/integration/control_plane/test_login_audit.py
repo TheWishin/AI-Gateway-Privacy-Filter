@@ -8,12 +8,13 @@ only; ``testclient`` is the client address of Starlette's ``TestClient``.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from gateway.application.control.login import PASSWORD_MAX_LENGTH
-from gateway.application.control.state import ControlPlaneState
+from gateway.application.control.state import LOGIN_LIMIT_PER_CLIENT, ControlPlaneState
 from gateway.application.services import Services
 from gateway.domain.stores import ANONYMOUS_ACTOR, DEMO_ADMIN_ACTOR
 from gateway.platform.config import Settings
@@ -21,7 +22,7 @@ from gateway.platform.errors import MESSAGES, ErrorCode
 from gateway.platform.ratelimit import SlidingWindowLimiter
 from httpx import Response
 
-from tests.conftest import SAME_ORIGIN_HEADERS
+from tests.conftest import SAME_ORIGIN_HEADERS, assert_not_logged
 from tests.integration.control_plane.conftest import PASSWORD, AdminClient, build_app, login
 from tests.integration.control_plane.contract import contract_problems
 from tests.integration.control_plane.fakes import FakeClock, FakeStores
@@ -68,8 +69,9 @@ def _assert_generic_401(response: Response) -> None:
 
 
 def test_login_relogin_and_logout_write_session_events(
-    client: TestClient, fake_stores: FakeStores, clock: FakeClock
+    client: TestClient, fake_stores: FakeStores, clock: FakeClock, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.DEBUG)
     first = login(client)
     first_id = client.cookies.get("gw_session")
     clock.advance(timedelta(seconds=1))
@@ -87,13 +89,17 @@ def test_login_relogin_and_logout_write_session_events(
         ("session.created", DEMO_ADMIN_ACTOR, "session", None, None),
         ("session.revoked", DEMO_ADMIN_ACTOR, "session", None, "logout"),
     ]
-    secrets = [PASSWORD, str(first_id), first.json()["csrf_token"], csrf, CLIENT_ADDRESS]
+    second_id = second.cookies.get("gw_session")
+    assert first_id is not None and second_id is not None
+    secrets = [PASSWORD, first_id, second_id, first.json()["csrf_token"], csrf, CLIENT_ADDRESS]
     for event in events:
         # Only the allowlisted admin fields carry a value.
         assert (event.route, event.policy_version, event.decision, event.status) == (None,) * 4
         assert (event.error_code, event.latency_ms, dict(event.category_counts)) == (None, None, {})
         for secret in secrets:
             assert secret not in repr(event)
+    assert "admin_login_succeeded" in caplog.text
+    assert_not_logged(caplog, *secrets)
 
 
 def test_failed_logins_write_login_failed_without_identity(
@@ -107,8 +113,11 @@ def test_failed_logins_write_login_failed_without_identity(
     ] * 3
     for event in events:
         assert DEMO_ADMIN_ACTOR not in repr(event)
-        for secret in ("wrong-password-0000", OVERLONG, str(len(OVERLONG)), CLIENT_ADDRESS):
+        for secret in ("wrong-password-0000", OVERLONG, CLIENT_ADDRESS):
             assert secret not in repr(event)
+        # No field holds the password length. The random event id and request id are left out:
+        # they can contain the same digits by chance.
+        assert str(len(OVERLONG)) not in repr(replace(event, event_id="", request_id=""))
 
 
 def test_read_api_shows_the_reason_within_the_contract(
@@ -203,24 +212,41 @@ def test_requests_refused_before_counting_write_no_event(
     headers: dict[str, str],
     status: int,
 ) -> None:
-    for password in (PASSWORD, "wrong-password-0000"):
+    # More refused requests than the per-client window of the app allows.
+    assert LOGIN_LIMIT_PER_CLIENT == 10
+    for attempt in range(LOGIN_LIMIT_PER_CLIENT + 2):
+        password = PASSWORD if attempt % 2 == 0 else "wrong-password-0000"
         body = b'{"password": "' + password.encode() + b'"}'
         response = client.post(
             LOGIN, content=body, headers={"Content-Type": content_type, **headers}
         )
         assert response.status_code == status
+        assert "set-cookie" not in response.headers
     assert fake_stores.audit.admin_events() == []
-    assert login(client).status_code == 200  # nothing was counted
+    # Nothing was counted: the correct login still gets through, it is not throttled (429).
+    assert login(client).status_code == 200
+    assert _types(fake_stores) == ["session.created"]
+    # The window is in force: it ends after the limit of counted attempts, the login included.
+    for _ in range(LOGIN_LIMIT_PER_CLIENT - 1):
+        _assert_generic_401(login(client, "wrong-password-0000"))
+    assert login(client).status_code == 429
 
 
 def test_throttled_attempts_write_no_event(
-    settings: Settings, services: Services, fake_stores: FakeStores
+    settings: Settings,
+    services: Services,
+    fake_stores: FakeStores,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     client = _limited_client(settings, services, per_client=1)
+    caplog.set_level(logging.DEBUG)
     _assert_generic_401(login(client, "wrong-password-0000"))
     for password in (PASSWORD, "wrong-password-0000", ""):
         assert login(client, password).status_code == 429
     assert _types(fake_stores) == ["auth.login_failed"]
+    # The throttle is the only login log call that is handed the client address.
+    assert "admin_login_rate_limited" in caplog.text
+    assert_not_logged(caplog, "wrong-password-0000", PASSWORD, CLIENT_ADDRESS)
 
 
 # --- Failure handling when the audit cannot be written -------------------------------------------
@@ -253,8 +279,9 @@ def test_login_whose_event_fails_is_503_without_cookie(
     assert client.get("/api/v1/me").status_code == 401
     assert _types(fake_stores) == ["session.created"]  # the first login only
     assert "admin_event_failed" in caplog.text
-    assert str(previous_id) not in caplog.text
-    assert PASSWORD not in caplog.text
+    # Every attribute of every record, also the extra= fields that caplog.text leaves out.
+    previous_csrf = previous.json()["csrf_token"]
+    assert_not_logged(caplog, PASSWORD, str(previous_id), previous_csrf, CLIENT_ADDRESS)
 
 
 def test_logout_whose_event_fails_still_ends_the_session(
@@ -276,8 +303,7 @@ def test_logout_whose_event_fails_still_ends_the_session(
     assert admin.get("/api/v1/me").status_code == 401
     assert _types(fake_stores) == ["session.created"]
     assert "admin_event_failed" in caplog.text
-    assert str(session_id) not in caplog.text
-    assert admin.csrf not in caplog.text
+    assert_not_logged(caplog, PASSWORD, str(session_id), admin.csrf, CLIENT_ADDRESS)
 
 
 def test_failed_login_whose_event_fails_is_still_401(
@@ -288,4 +314,4 @@ def test_failed_login_whose_event_fails_is_still_401(
     _assert_generic_401(login(client, "wrong-password-0000"))
     assert fake_stores.audit.admin_events() == []
     assert "admin_event_failed" in caplog.text
-    assert "wrong-password-0000" not in caplog.text
+    assert_not_logged(caplog, "wrong-password-0000", PASSWORD, CLIENT_ADDRESS)

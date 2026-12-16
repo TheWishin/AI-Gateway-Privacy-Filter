@@ -33,7 +33,7 @@ Das Skript erzeugt beim ersten Start ein Demo-Passwort in `var/demo.env`, baut d
 
 | Variable | Bedeutung | Standard |
 |---|---|---|
-| `GATEWAY_ADMIN_PASSWORD` | Passwort des Demo-Administrators (mindestens 12 Zeichen) | Pflicht |
+| `GATEWAY_ADMIN_PASSWORD` | Passwort des Demo-Administrators (12 bis 256 Zeichen, sonst startet das Gateway nicht) | Pflicht |
 | `GATEWAY_KEY_PEPPER` | Geheimer Pepper für API-Schlüssel-Digests (mindestens 32 Zeichen) | Pflicht |
 | `GATEWAY_ALLOW_REAL_PROVIDERS` | Echte KI-Anbieter freischalten | `false` |
 | `GATEWAY_OPENAI_API_KEY`, `GATEWAY_OPENAI_MODEL` | Schlüssel und Modell-ID für OpenAI | leer |

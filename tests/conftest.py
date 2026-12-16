@@ -43,3 +43,16 @@ def bare_client(settings: Settings, bare_services: Services) -> Iterator[TestCli
     app = create_app(settings, services=bare_services)
     with TestClient(app, raise_server_exceptions=False) as client:
         yield client
+
+
+def assert_not_logged(caplog: pytest.LogCaptureFixture, *secrets: str) -> None:
+    """No value of ``secrets`` in any attribute of any captured log record. ``caplog.text`` holds
+    the formatted message only and leaves out the ``extra=`` fields, so every attribute of the
+    record is checked. A finding names the position in ``secrets``, never the value."""
+    assert caplog.records, "no log record captured"
+    assert all(len(secret) >= 8 for secret in secrets), "value too short to search for"
+    for record in caplog.records:
+        attributes = vars(record)
+        dump = "\n".join([record.getMessage(), repr(attributes), *map(str, attributes.values())])
+        leaked = [index for index, secret in enumerate(secrets) if secret in dump]
+        assert not leaked, f"secrets {leaked} in a log record of {record.name}"

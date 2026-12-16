@@ -679,6 +679,19 @@ test("Schritt 8: Lese-API sendet fehlende Angaben nicht als null", async () => {
   }
 });
 
+test("Schritt 8: Protokoll «Anmeldung und Verwaltung» zeigt die Anmeldung ohne Passwort", async () => {
+  await openArea("Protokoll", "Protokoll");
+  await page.getByLabel("Bereich", { exact: true }).selectOption({ label: "Anmeldung und Verwaltung" });
+  const table = page.getByRole("table", { name: "Einträge zu Anmeldung und Verwaltung, neueste zuerst" });
+  // The login of this run; «Angemeldet als …» in the header is outside the table.
+  await expect(table.getByRole("cell", { name: "Angemeldet", exact: true }).first()).toBeVisible();
+  const adminPassword = process.env.GW_E2E_ADMIN_PASSWORD ?? "";
+  expect(adminPassword.length, "Admin-Passwort aus dem Testaufbau").toBeGreaterThanOrEqual(12);
+  const pageText = await page.locator("body").innerText();
+  expect(findCanaries(pageText, [{ label: "Admin-Passwort", value: adminPassword }])).toEqual([]);
+  await expectDomClean("Protokoll, Anmeldung und Verwaltung");
+});
+
 test("Schritt 8: Übersicht nur mit zusammengefassten Zahlen", async () => {
   await openArea("Übersicht", "Übersicht");
   await expect(
