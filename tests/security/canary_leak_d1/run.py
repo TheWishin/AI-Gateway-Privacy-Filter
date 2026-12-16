@@ -28,6 +28,7 @@ from fake_provider.app import CANARY as FAKE_PROVIDER_MARKER
 from gateway.adapters.persistence.sqlite._audit import SqliteAuditStore
 from gateway.adapters.providers.demo import DEMO_SYNTHETIC_IBAN
 from gateway.adapters.providers.openai import OpenAIAdapter
+from gateway.adapters.providers.registry import GatewayProviderRegistry
 from gateway.api.deps import LOCAL_SESSION_COOKIE, SECURE_SESSION_COOKIE
 from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID
 from gateway.platform.config import load_settings
@@ -147,6 +148,10 @@ def core_ready() -> bool:
 
 class InjectedFault(Exception):
     """Raised by the fault-injecting seams of CL-13; message and locals carry the input."""
+
+
+#: Installs a fault-raising replacement for one stage (CL-13).
+FaultSeam = Callable[[pytest.MonkeyPatch, Callable[..., Any]], None]
 
 
 def _raiser(stage: str, payload: str, calls: list[str]) -> Callable[..., Any]:
@@ -786,35 +791,42 @@ class _Run:
         self.expect("CL-10", "Anmeldung mit unbekanntem Feld", response, 400, "INVALID_REQUEST")
 
     def cl13(self) -> None:
-        """Fault injection in every pipeline stage; message and locals carry the input."""
+        """Fault injection in every pipeline stage, on the chat path and on the preview path
+        (``POST /api/v1/privacy/preview``); message and locals carry the input."""
         reg = self.register
+        # label, module, name, the chat request reaches the provider, the stage runs in a preview
         core_stages = (
-            ("Normalisierung", "gw_privacy.normalize", "normalize", False),
-            ("Rule Scanner", "gw_privacy.rules", "scan", False),
-            ("Vereinigung", "gw_privacy.resolve", "resolve_overlaps", False),
-            ("Policy-Entscheid", "gw_privacy.policy", "decide", False),
-            ("Richtlinie laden", "gw_privacy.policy", "parse_policy", False),
-            ("Transformation", "gw_privacy.transform", "transform", False),
-            ("Egress-Recheck", "gw_privacy.egress", "recheck_egress", False),
-            ("Pipeline-Fassade", "gw_privacy.pipeline", "inspect", False),
-            ("Output-Filter", "gw_privacy.output", "check_output", True),
+            ("Normalisierung", "gw_privacy.normalize", "normalize", False, True),
+            ("Rule Scanner", "gw_privacy.rules", "scan", False, True),
+            ("Vereinigung", "gw_privacy.resolve", "resolve_overlaps", False, True),
+            ("Policy-Entscheid", "gw_privacy.policy", "decide", False, True),
+            ("Richtlinie laden", "gw_privacy.policy", "parse_policy", False, True),
+            ("Transformation", "gw_privacy.transform", "transform", False, True),
+            ("Egress-Recheck", "gw_privacy.egress", "recheck_egress", False, True),
+            ("Pipeline-Fassade", "gw_privacy.pipeline", "inspect", False, True),
+            ("Output-Filter", "gw_privacy.output", "check_output", True, False),
         )
-        class_stages: tuple[tuple[str, type, str, bool], ...] = (
-            ("Classifier-Adapter", HeuristicDetector, "classify", False),
-            ("Provider-Adapter", OpenAIAdapter, "complete", False),
-            ("Audit-Start", SqliteAuditStore, "start", False),
-            ("Audit-Ende", SqliteAuditStore, "finish", True),
+        class_stages: tuple[tuple[str, type, str, bool, bool], ...] = (
+            ("Classifier-Adapter", HeuristicDetector, "classify", False, True),
+            ("Provider-Adapter", OpenAIAdapter, "complete", False, False),
+            ("Audit-Start", SqliteAuditStore, "start", False, False),
+            ("Audit-Ende", SqliteAuditStore, "finish", True, False),
         )
-        stages: list[
-            tuple[str, Callable[[pytest.MonkeyPatch, Callable[..., Any]], None], bool]
-        ] = []
-        for label, module, name, sent in core_stages:
+        stages: list[tuple[str, FaultSeam, bool, bool]] = []
+        for label, module, name, sent, previewed in core_stages:
             stages.append(
-                (label, lambda mp, fn, m=module, n=name: patch_everywhere(mp, m, n, fn), sent)
+                (
+                    label,
+                    lambda mp, fn, m=module, n=name: patch_everywhere(mp, m, n, fn),
+                    sent,
+                    previewed,
+                )
             )
-        for label, owner, name, sent in class_stages:
-            stages.append((label, lambda mp, fn, o=owner, n=name: mp.setattr(o, n, fn), sent))
-        for label, apply, sent in stages:
+        for label, owner, name, sent, previewed in class_stages:
+            stages.append(
+                (label, lambda mp, fn, o=owner, n=name: mp.setattr(o, n, fn), sent, previewed)
+            )
+        for label, apply, sent, previewed in stages:
             email = reg.email("S", "CL-13")
             neutral = reg.marker(
                 "N", "CL-13", places=(Place("SK-14", OPENAI_BODY),) if sent else ()
@@ -845,6 +857,75 @@ class _Run:
                 self.check(
                     "CL-13", f"{label}: null Anfragen am Fake Provider", self.fake_count() == before
                 )
+            self.cl13_preview(label, apply, previewed=previewed)
+        # Seams of the preview use case itself, so that its own fail-closed handlers run too:
+        # the route lookup (``routes_unavailable``) and the catch-all for unexpected defects
+        # (``preview_failed``, reached by a helper that raises instead of answering 503).
+        self.cl13_preview(
+            "Routen-Register",
+            lambda mp, fn: mp.setattr(GatewayProviderRegistry, "routes", fn),
+            previewed=True,
+            needs_core=False,
+        )
+        self.cl13_preview(
+            "Vorschau-Ablauf",
+            lambda mp, fn: patch_everywhere(
+                mp, "gateway.application.data.common", "load_policy", fn
+            ),
+            previewed=True,
+            needs_core=False,
+        )
+
+    def cl13_preview(
+        self, label: str, apply: FaultSeam, *, previewed: bool, needs_core: bool = True
+    ) -> None:
+        """One preview with the fault of ``label`` injected. A stage that runs in a preview
+        (``previewed``) must end in 503; any other stage must leave the preview untouched.
+        Key authentication: the session limit of the preview (10 per minute) is too small."""
+        reg = self.register
+        email = reg.email("S", "CL-13")
+        shown = (Place("SK-03", r"response:preview#\d+:body", required=self.ready),)
+        neutral = reg.marker("N", "CL-13", places=() if previewed else shown)
+        text = f"Bitte an {email.value} weiterleiten. {neutral.value}"
+        reg.hash_target("CL-13", text)
+        before = self.fake_count()
+        calls: list[str] = []
+        with pytest.MonkeyPatch.context() as mp:
+            apply(mp, _raiser(label, text, calls))
+            response = self.call(
+                "preview",
+                "POST",
+                "/api/v1/privacy/preview",
+                auth="key",
+                json={"model": "openai", "text": text},
+            )
+        what = f"Vorschau, {label}"
+        if previewed:
+            self.check(
+                "CL-13",
+                f"{what}: Fehler in der Stufe ausgelöst",
+                bool(calls),
+                needs_core=needs_core,
+            )
+            self.check(
+                "CL-13",
+                f"{what}: Status 503 erwartet, erhalten {response.status_code}",
+                response.status_code == 503,
+            )
+            self.check(
+                "CL-13",
+                f"{what}: fester Fehlercode",
+                _error_code(response) == "PRIVACY_UNAVAILABLE",
+            )
+        else:
+            self.check(
+                "CL-13",
+                f"{what}: Stufe nicht im Vorschaupfad, Status 200 erwartet, erhalten "
+                f"{response.status_code}",
+                not calls and response.status_code == 200,
+                needs_core=True,
+            )
+        self.check("CL-13", f"{what}: null Anfragen am Fake Provider", self.fake_count() == before)
 
     def cl16(self) -> None:
         """Provider failures: timeouts, 429, 5xx, error text with O value, connection loss."""

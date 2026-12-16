@@ -6,8 +6,9 @@ Frozen signature (D1-02). D1-03 replaces the body and may add private modules in
 from __future__ import annotations
 
 import bisect
+import itertools
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Final
 
 from gw_privacy.normalize import NormalizationError, NormalizedText, normalize
@@ -161,8 +162,13 @@ def _custom_term_keys(custom_terms: Sequence[str]) -> list[str]:
 
 
 def _without_double_matches(candidates: list[Candidate], size: int) -> list[Candidate]:
-    """Drop phone matches on IBAN/AHV digits, nested phone matches and card matches on
-    digit runs that already are an IBAN, AHV or phone number. Linear in ``size``."""
+    """Drop phone matches on IBAN/AHV digits, nested phone matches, card matches on digit runs
+    that already are an IBAN, AHV or phone number, and AHV matches inside a valid IBAN.
+
+    Exact duplicates (a type recognizer and the chain recognizer on the same span) go first.
+    Linear in ``size`` plus O(n log n) in the number ``n`` of candidates: no pairwise checks.
+    """
+    candidates = list(dict.fromkeys(candidates))
     strong = _coverage(size, (item for item in candidates if item.entity in _PHONE_YIELDS_TO))
     phones = sorted(
         (item for item in candidates if item.entity is EntityType.PHONE),
@@ -177,11 +183,11 @@ def _without_double_matches(candidates: list[Candidate], size: int) -> list[Cand
         if strong.find(1, phone.start, phone.end) == -1:
             kept_phones.append(phone)
     blocked = _coverage(size, kept_phones, base=strong)
-    valid_ibans = [
+    inside_valid_iban = _containment(
         item
         for item in candidates
         if item.entity is EntityType.IBAN and item.certainty is Certainty.CONFIRMED
-    ]
+    )
     result = [
         item
         for item in candidates
@@ -191,14 +197,27 @@ def _without_double_matches(candidates: list[Candidate], size: int) -> list[Cand
         )
         and not (
             # An AHV-like digit group inside a valid IBAN is part of the account number.
-            item.entity is EntityType.CH_AHV and any(_contains(iban, item) for iban in valid_ibans)
+            item.entity is EntityType.CH_AHV and inside_valid_iban(item)
         )
     ]
     return result + kept_phones
 
 
-def _contains(outer: Candidate, inner: Candidate) -> bool:
-    return outer.start <= inner.start and inner.end <= outer.end and outer != inner
+def _containment(items: Iterable[Candidate]) -> Callable[[Candidate], bool]:
+    """Test "lies within one of ``items``" in O(log n): spans sorted by start, the running
+    maximum of their ends, binary search for the last start at or before the probe's start.
+
+    Only for probes of another entity type than ``items`` (a candidate never contains itself).
+    """
+    spans = sorted((item.start, item.end) for item in items)
+    starts = [start for start, _ in spans]
+    reach = list(itertools.accumulate((end for _, end in spans), max))
+
+    def contains(probe: Candidate) -> bool:
+        index = bisect.bisect_right(starts, probe.start) - 1
+        return index >= 0 and reach[index] >= probe.end
+
+    return contains
 
 
 def _coverage(size: int, items: Iterable[Candidate], base: bytearray | None = None) -> bytearray:

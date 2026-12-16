@@ -112,7 +112,7 @@ Nicht Gegenstand: Erkennungsqualität (Benchmark, Master v0.2 §10) ist ein Rele
 - **Aussage:** Rohtext, Treffertexte, Platzhalter-Zuordnungen und daraus abgeleitete Hashes werden nirgends persistiert: nicht in Datenbank, Zählerdienst, Dateien, Queues, Caches oder Backups.
 - **Quelle:** Leitplanken; Master v0.2 §04 Audit und Fehler (keine Treffertexte, keine Prompt-Hashes); §05 («Keine Textpayloads», Retention 0 Tage); §03 Transformation (keine Hashes als Anonymisierung).
 - **Durchsetzung:** Keine Freitextspalten für Request-Daten; Zähler-Schlüssel nur aus serverseitigen IDs; keine Memoisierung auf Text; Pipeline ohne Broker; Root-Dateisystem read-only.
-- **Test:** T08, T-SEC-08 (Canary-Scan über DB-Dump, Zählerdienst, Dateisystem).
+- **Test:** T08, T-SEC-08 (Canary-Scan über DB-Dump, Zählerdienst, Dateisystem). Keine Memoisierung: Ruff-Regel TID251 (`functools.lru_cache`, `functools.cache` in `packages/privacy` und `packages/inference`, threat-model.md LP-20) und `tests/architecture/test_core_purity.py`.
 - **Review-Check:** Schreibt der PR Werte in DB, Zählerdienst, Datei oder Cache, die aus Request- oder Antworttext stammen können?
 
 #### INV-14 Logs, Traces und Metriken nur aus einer Metadaten-Allowlist
