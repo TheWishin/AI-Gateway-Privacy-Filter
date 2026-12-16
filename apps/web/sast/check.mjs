@@ -42,7 +42,7 @@ for (const path of files) {
   allowed.push(...result.allowed);
 }
 console.log(
-  `Web SAST: ${files.length} files scanned; ${findings.length} findings, ` +
+  `Web SAST: ${files.length} files scanned; ${findings.length} finding(s), ` +
     `${allowed.length} allowed with a reason.`,
 );
 for (const { finding, reason } of allowed) {
