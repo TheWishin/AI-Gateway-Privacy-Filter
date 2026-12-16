@@ -18,8 +18,8 @@ for the history scan, and both scans refuse a ``filter`` attribute in a ``.gitat
 file (Git LFS and other filters): git stores what the filter returns, a pointer file or
 ciphertext, never the content. The worktree scan checks the files it scans, the history
 scan every version of a ``.gitattributes`` file in its commits. Whatever the attributes
-say, both scans also refuse a Git LFS pointer file: in the working tree, or as any blob of
-the commits reachable from HEAD.
+say, both scans also refuse a Git LFS pointer file with content: in the working tree, or as
+any blob of the commits reachable from HEAD.
 
 The rules are the default rules of the pinned gitleaks release, vendored in
 ``.github/supply-chain/gitleaks-default-rules.toml`` without the global path allowlist of
@@ -692,8 +692,9 @@ def is_lfs_pointer(head: bytes) -> bool:
     As git-lfs: in the first LFS_POINTER_HEAD bytes, leading white space stripped, empty
     lines and extension lines (``ext-<digit>-<name> <value>``) are skipped, and the next
     line must be ``version <spec URL>`` with one of the URLs that git-lfs accepts. This
-    holds for every pointer that git-lfs reads, also one with extension lines before the
-    version line. It is a little more: blank lines and trailing white space after the URL
+    holds for every pointer that git-lfs reads (except the empty file, which git-lfs reads
+    as the pointer of the empty object and which hides nothing), also one with extension
+    lines before the version line or padded with white space beyond the bytes read here. It is a little more: blank lines and trailing white space after the URL
     count too, and the oid and size lines are not needed. Any other first line, such as
     ``version 2.0: dropped git-lfs support`` at the top of a changelog, is no pointer.
     """

@@ -288,6 +288,9 @@ def lfs_pointer(
 EXTENSIONS = (f"ext-0-foo sha256:{'5' * 64}", f"ext-1-bar sha256:{'6' * 64}")
 STANDARD = lfs_pointer()
 CHANGELOG = b"version 2.0: dropped git-lfs support\n\n- The build no longer needs LFS.\n"
+# A pointer, white space up to byte 1024 and other text: git-lfs reads the first 1024
+# bytes only and takes the blob for a pointer (smudge downloads the object, drops the rest).
+PADDED = STANDARD.ljust(1024) + b"Release notes of the design file.\n" * 51
 # Each head: whether the scans refuse it, and whether git-lfs 3.4.1 reads it as a pointer
 # ('git lfs pointer --check' exits 0). Every pointer of git-lfs with content is refused;
 # the scans refuse a little more (trailing white space after the URL, no oid or size).
@@ -316,6 +319,9 @@ LFS_HEADS: dict[str, tuple[bytes, bool, bool]] = {
         False,
     ),
     "version line only": (b"version https://git-lfs.github.com/spec/v1\n", True, False),
+    # git-lfs reads the first 1024 bytes of every blob and file, whatever its size.
+    "pointer after 850 bytes of white space": (b" " * 850 + STANDARD, True, True),
+    "pointer padded past 1024 bytes, then text": (PADDED, True, True),
     "changelog": (CHANGELOG, False, False),
     "other version": (b"version 1.2.3\n", False, False),
     "other spec URL": (STANDARD.replace(b"spec/v1", b"spec/v2"), False, False),
@@ -331,6 +337,16 @@ LFS_HEADS: dict[str, tuple[bytes, bool, bool]] = {
     # git-lfs reads an empty file as the pointer of the empty object; it hides no content.
     "empty": (b"", False, True),
 }
+
+
+def test_every_pointer_of_git_lfs_with_content_is_refused() -> None:
+    # The rule behind the table: the scans refuse every non-empty head that git-lfs reads.
+    assert [
+        name
+        for name, (head, refused, git_lfs) in LFS_HEADS.items()
+        if head and git_lfs and not refused
+    ] == []
+    assert len(PADDED) > 2 * scan.LFS_POINTER_HEAD
 
 
 @pytest.mark.parametrize(
@@ -405,6 +421,7 @@ def run_cli(target: str, tmp_path: Path, checkout: Path, monkeypatch: pytest.Mon
             "one extension first",
             "two extensions first",
             "extension first, CRLF",
+            "pointer padded past 1024 bytes, then text",
         )
     ],
 )

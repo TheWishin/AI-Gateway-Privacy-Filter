@@ -8,8 +8,8 @@
 # their content. The history scan prints every diff as text (git log --text), so neither
 # .gitattributes nor a NUL byte hides a change, and it scans octopus merges and the commit
 # messages too. Both scans refuse a filter attribute (Git LFS and others) in .gitattributes
-# and any Git LFS pointer file. This file adds one rule for Gateway AI API keys and the
-# documented exceptions below.
+# and any Git LFS pointer file with content. This file adds one rule for Gateway AI API
+# keys and the documented exceptions below.
 #
 # Exceptions live only in this file and are reviewed as a sensitive change (engineering
 # handbook 9.3); the CI passes --ignore-gitleaks-allow, so inline "gitleaks:allow" comments
