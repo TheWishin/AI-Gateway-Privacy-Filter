@@ -199,9 +199,9 @@ Angaben nach Teststrategie, Abschnitt 8.5:
 | `immobilien.jsonl` | `538453a3dbcadd72e47e3f919451069e80a88c37e72cf19b92d4d5cff1328285` |
 | `it-support.jsonl` | `a99d173c7173158c0a91b8e533189a4f007c2afd1cf314969dc39aec1a50a554` |
 | `kanzlei.jsonl` | `9e1eccda3825a3ef5eb236dde33a6d41aa0397eb503329f462bd11e725f5eedd` |
-| `kundendienst.jsonl` | `f433bcf4ba6524f55f8343ae0fa938a9de1c1bddb89d80a3aa2307cf3fe1ba9a` |
+| `kundendienst.jsonl` | `c4f817673ac234066c8a8b4f207d8ca3856c42a4ae9fa58ed8553444066c0c0e` |
 | `lohn-hr.jsonl` | `197f1fd74d76eee8160fdc3d97c9ea5420257e1029923495a13ffd257e68b331` |
-| `schule.jsonl` | `c67d660a9470060ad36bb801926fa2c8a53e7b30ff6e17f22db36419caa1e6b7` |
+| `schule.jsonl` | `f4888d5acaf915526852beecf87a3d9420fd9bd70b87c1fedb4f6b5ce68203ad` |
 | `treuhand.jsonl` | `790302802dd138234cbbfe6d4d584d1b3eb70e53b471ffa94df953d8ba5b255a` |
 | `versicherung.jsonl` | `0c556dabc643cd99dd2ae77d5bee3dbcd43d7a785d00e95036015bf93d467d8b` |
 
