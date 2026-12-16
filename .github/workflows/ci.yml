@@ -117,3 +117,157 @@ jobs:
       - name: Browser end-to-end tests (real gateway, demo provider, synthetic data)
         working-directory: apps/web
         run: npm run e2e
+
+  # Supply-chain gate (SEC-01): secret scan, SCA, SBOM with licence check, SAST.
+  # Thresholds, exceptions and local commands: docs/infrastructure/lieferketten-gate.md
+  secret-scan:
+    name: secret scan (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      # SHA-256 of gitleaks_8.30.1_linux_x64.tar.gz as listed in the release checksums file.
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Check out repository (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (pinned release, verified checksum)
+        id: gitleaks
+        run: |
+          dir="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$dir"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --output "$dir/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $dir/gitleaks.tar.gz" | sha256sum --check --strict
+          tar -xzf "$dir/gitleaks.tar.gz" -C "$dir" gitleaks
+          "$dir/gitleaks" version
+      - name: Scan git history (every commit reachable from HEAD)
+        if: ${{ !cancelled() && steps.gitleaks.outcome == 'success' }}
+        run: python3 scripts/secret_scan.py --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" scan --target history
+      - name: Scan working tree
+        if: ${{ !cancelled() && steps.gitleaks.outcome == 'success' }}
+        run: python3 scripts/secret_scan.py --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" scan --target worktree
+      - name: Self-test (planted fake secrets must be reported)
+        if: ${{ !cancelled() && steps.gitleaks.outcome == 'success' }}
+        run: python3 scripts/secret_scan.py --gitleaks "$RUNNER_TEMP/gitleaks/gitleaks" selftest
+
+  dependency-audit:
+    name: dependency audit (pip-audit, npm audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: "0.11.32"
+          enable-cache: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          # No dependency cache in the gate jobs (cache poisoning, zizmor).
+          package-manager-cache: false
+      - name: Install audit tools (locked dependency group supply-chain)
+        id: tools
+        run: UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/supply-chain-tools" uv sync --locked --only-group supply-chain
+      - name: Python dependencies (pip-audit with OSV, every advisory blocks)
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: >-
+          python3 scripts/check_vulnerabilities.py python
+          --pip-audit "$RUNNER_TEMP/supply-chain-tools/bin/pip-audit"
+          --ignores .github/supply-chain/vulnerability-ignores.toml
+      - name: Web dependencies (npm audit, high and critical block)
+        if: ${{ !cancelled() }}
+        run: >-
+          python3 scripts/check_vulnerabilities.py npm --project apps/web --min-severity high
+          --ignores .github/supply-chain/vulnerability-ignores.toml
+      - name: Self-test (known vulnerable versions must block)
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: >-
+          python3 scripts/supply_chain_selftest.py vulnerabilities
+          --pip-audit "$RUNNER_TEMP/supply-chain-tools/bin/pip-audit"
+
+  sbom-licenses:
+    name: SBOM and licence check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: "0.11.32"
+          enable-cache: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          # No dependency cache in the gate jobs (cache poisoning, zizmor).
+          package-manager-cache: false
+      - name: Install SBOM tools (locked dependency group supply-chain)
+        run: UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/supply-chain-tools" uv sync --locked --only-group supply-chain
+      - name: Generate CycloneDX SBOMs (Python runtime, dev, CI tools; web)
+        id: sbom
+        run: python3 scripts/generate_sboms.py --tools "$RUNNER_TEMP/supply-chain-tools" --output "$RUNNER_TEMP/sbom"
+      - name: Upload SBOMs (CI artefact, not committed)
+        if: ${{ !cancelled() && steps.sbom.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Licence check (allowlist policy, unknown and copyleft fail)
+        if: ${{ !cancelled() && steps.sbom.outcome == 'success' }}
+        run: >-
+          python3 scripts/check_licenses.py
+          --policy .github/supply-chain/license-policy.toml
+          --runtime-sbom "$RUNNER_TEMP/sbom/python-runtime.cdx.json"
+          --runtime-sbom "$RUNNER_TEMP/sbom/web.cdx.json"
+          --dev-sbom "$RUNNER_TEMP/sbom/python-dev.cdx.json"
+          --dev-sbom "$RUNNER_TEMP/sbom/python-ci-tools.cdx.json"
+      - name: Self-test (planted copyleft and unlicensed dependencies must fail)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/supply_chain_selftest.py licenses
+
+  sast:
+    name: SAST (ruff security rules, web rules)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: "0.11.32"
+          enable-cache: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          # No dependency cache in the gate jobs (cache poisoning, zizmor).
+          package-manager-cache: false
+      - name: Python (ruff rule group S, derived from bandit)
+        run: uv run --locked --only-dev ruff check --select S .
+      - name: Install locked web dependencies
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Web (project rules for INV-17 and INV-18)
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        run: npm run sast

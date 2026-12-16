@@ -1,0 +1,38 @@
+# Gitleaks configuration for the CI secret scan (SEC-01).
+#
+# The default rule set of the pinned gitleaks release stays active. This file adds one rule
+# for Gateway AI API keys and the documented exceptions below. Exceptions live only in this
+# file and are reviewed as a sensitive change (engineering handbook 9.3); the CI passes
+# --ignore-gitleaks-allow, so inline "gitleaks:allow" comments have no effect.
+# Every exception names the rules it applies to and the exact file; never add a broad path.
+# Documentation: docs/infrastructure/lieferketten-gate.md
+
+title = "Gateway AI secret scan"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "gateway-ai-api-key"
+description = "Gateway AI API key: gwk_, 8-character public prefix, 43-character base64url secret"
+regex = '''gwk_[a-z0-9]{8}_([A-Za-z0-9_-]{43})'''
+secretGroup = 1
+# Real keys come from the OS CSPRNG (32 bytes, base64url) and have an entropy far above 4.
+# Obviously fake placeholders such as the EXAMPLE_ONLY value in the OpenAPI contract stay
+# below this threshold.
+entropy = 3.5
+keywords = ["gwk_"]
+
+[[allowlists]]
+description = """Test vectors of the secret recognizer in the privacy core. The test checks that \
+secret-like strings are detected, so the file must contain them; every value is synthetic and \
+assembled from fragments at runtime. Only the two generic rules that match these fragments are \
+allowed for this one file; all other rules, including the Gateway AI key rule, still apply."""
+targetRules = ["generic-api-key", "discord-client-id"]
+paths = ['''(?:^|/)packages/privacy/tests/rules_scanner/test_recognizers\.py$''']
+
+[[allowlists]]
+description = """Synthetic AHV evasion fixture. The German note in one test vector contains the word \
+"Token" next to a digit sequence, which the generic rule reads as an assignment. No secret."""
+targetRules = ["generic-api-key"]
+paths = ['''(?:^|/)tests/fixtures/recognizers/evasion/trennzeichen-leerraum\.jsonl$''']
