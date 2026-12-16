@@ -11,6 +11,11 @@ import uvicorn
 
 from gateway.bootstrap import create_app
 from gateway.platform.config import ConfigError, Settings, load_settings
+from gateway.platform.process_hardening import (
+    START_CHECK,
+    ProcessHardeningError,
+    disable_core_dumps,
+)
 
 logger = logging.getLogger("gateway.main")
 
@@ -21,6 +26,10 @@ PUBLISHED_ON_LOOPBACK_WARNING: Final = (
     "127.0.0.1 veröffentlicht ist (Präfix 127.0.0.1:, zum Beispiel 127.0.0.1:8080:8080). Ohne "
     "dieses Präfix sind Admin-Passwort, Gateway-Schlüssel und Rohtext unverschlüsselt im Netz."
 )
+
+
+#: Log event when the start is refused because core dumps stay possible (fields: control, check).
+CORE_DUMPS_NOT_DISABLED: Final = "core_dumps_not_disabled"
 
 
 def warn_if_published_on_loopback(settings: Settings) -> None:
@@ -34,6 +43,15 @@ def run() -> None:
     # A failing log handler would print "--- Logging error ---" with the exception being handled,
     # message included, and that message can carry request content (INV-13 to INV-15).
     logging.raiseExceptions = False
+    # First, before the configuration and before any request: no core dumps (INV-20).
+    try:
+        disable_core_dumps()
+    except ProcessHardeningError as exc:
+        logger.critical(
+            CORE_DUMPS_NOT_DISABLED, extra={"control": exc.control, "check": START_CHECK}
+        )
+        print(f"Gateway AI startet nicht: {exc}", file=sys.stderr)  # noqa: T201
+        raise SystemExit(2) from None
     try:
         settings = load_settings()
     except ConfigError as exc:

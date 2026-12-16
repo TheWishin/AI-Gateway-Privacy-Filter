@@ -69,7 +69,7 @@ Option B. Die folgenden Abweichungen gelten **nur für D1** und nur für synthet
 | AB-7 | Kontextbezogene Erkennung durch lokales LLM (§03) | Lokales Modell optional; ohne Modell eine sichtbar gekennzeichnete Namensheuristik | Grenze in der Oberfläche angesagt; HIGH_RISK wird ohne Modell nicht erkannt | R1 (PRIV-01) |
 | AB-8 | Sprach-Gate DE/EN/FR (§03) | Kein Sprach-Gate | In der Vorführung angesagt | Pilot |
 | AB-9 | Rate Limits und Quoten in Valkey (ADR-011) | Zähler im Prozessspeicher | Grenzen für Grösse, Nachrichtenzahl und `max_tokens` wie §06 | R1 |
-| AB-10 | Betrieb nach §08 | Ein Prozess, Bindung an `127.0.0.1` als Standard, kein Deployment ausserhalb lokaler Umgebungen | Container non-root, keine Telemetrie; Start bricht bei einer Bindung ausserhalb von Loopback ab, ausser im Container mit `GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true` (Warnung im Log); Host-Allowlist vor dem Routing (Präzisierung 5) | R1/R2 |
+| AB-10 | Betrieb nach §08 | Ein Prozess, Bindung an `127.0.0.1` als Standard, kein Deployment ausserhalb lokaler Umgebungen | Container non-root (auch `ollama`), keine Telemetrie; keine Core Dumps und kein Swap (INV-20): das Gateway setzt beim Start `RLIMIT_CORE` auf 0 und unter Linux `PR_SET_DUMPABLE` auf 0, sonst kein Start; Compose zusätzlich `ulimits core: 0`, `memswap_limit` gleich `mem_limit`; Start bricht bei einer Bindung ausserhalb von Loopback ab, ausser im Container mit `GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true` (Warnung im Log); Host-Allowlist vor dem Routing (Präzisierung 5) | R1/R2 |
 | AB-11 | Zugriff auf den Klassifizierer nur für Gateway-Workloads (§08 Local AI, Threat Model §10 «Interne Ziele») | Ollama ohne Authentisierung; der Digest-Pin ist keine Authentisierung | Erreichbar nur über Loopback oder das interne Compose-Netz `classifier` (`internal: true`, feste Adressen, Name statisch über `extra_hosts`); der Adapter verbindet nur zu Loopback oder `GATEWAY_OLLAMA_ALLOWED_CIDRS` und genau zur geprüften Adresse; Pin-Prüfung beim Start und in `/health/ready`; eine Frist je Klassifikation, keine komprimierten oder übergrossen Antworten (egress-providers-01, -02). Restrisiko im Threat Model §10 | R1: `llama-server --api-key` oder mTLS (LAI-04) |
 
 ### Präzisierungen zu AB-2 und AB-10 (interne Sicherheitsprüfung, 16.12.2026)
@@ -82,7 +82,7 @@ Option B. Die folgenden Abweichungen gelten **nur für D1** und nur für synthet
 
 ## Validierung
 
-1. Tests in D1: Schema ohne Textspalte, Passwort erscheint in keiner Antwort, Cookie-Attribute, CSRF-Pflicht mit Fetch Metadata und `Origin` (OL-T15), Schlüssel und Cookie zugleich (OL-T24), Cross-Site-Anmeldeposts ohne Zählung, Host-Allowlist, Startabbruch bei Bindung ausserhalb von Loopback, Plattform-Minimum nicht abschwächbar, echte Anbieter ohne Freischaltung nicht erreichbar.
+1. Tests in D1: Schema ohne Textspalte, Passwort erscheint in keiner Antwort, Cookie-Attribute, CSRF-Pflicht mit Fetch Metadata und `Origin` (OL-T15), Schlüssel und Cookie zugleich (OL-T24), Cross-Site-Anmeldeposts ohne Zählung, Host-Allowlist, Startabbruch bei Bindung ausserhalb von Loopback, Startabbruch ohne Core-Dump-Schutz, Compose-Grenzen, Plattform-Minimum nicht abschwächbar, echte Anbieter ohne Freischaltung nicht erreichbar.
 2. Die Kanarien-Lecktests aus `docs/quality/suiten/kanarien-lecktests.md` (Pflichtfälle für D1) laufen in der CI.
 
 ## Konsequenzen

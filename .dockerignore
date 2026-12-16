@@ -3,9 +3,25 @@
 **/__pycache__
 **/node_modules
 apps/web/dist
-var
 docs
 spikes
 tests
-*.sqlite3
-.env*
+# Secrets and local data at any depth, like .gitignore: a plain pattern matches only at the root
+# of the build context, and whole-folder COPY lines would bake such files into the image.
+**/.env*
+**/*.pem
+**/*.key
+**/secrets
+**/var
+**/*.sqlite3*
+**/*.log
+data/local
+**/*.gguf
+**/*.safetensors
+**/*.onnx
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
+# Browser test output: traces hold the synthetic admin password and keys of a test run.
+**/playwright-report
+**/test-results
