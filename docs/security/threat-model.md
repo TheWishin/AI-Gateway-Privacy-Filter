@@ -655,7 +655,7 @@ Geprüft wurde `main` mit Stand `d83b1c4` in fünf Dimensionen: Anmeldung und We
 | egress-providers-02 | Klassifizierer: Grössengrenze erst nach dem Entpacken, keine Gesamtfrist | niedrig | behoben, PR #39 (gemergt) |
 | egress-providers-03 | Anbieter-Ausgang: Gesamtfrist je Aufruf nicht durchgesetzt | niedrig | behoben, PR #39 (gemergt) |
 | dos-limits-01 | Datenschutz-Kern: Rechenzeit des Regel-Scanners je Anfrage | mittel | behoben, PR #50 (gemergt); Frist und Kandidatengrenzen nach ADR-015 E5 fehlen weiterhin (ADR-023 AB-12) |
-| dos-limits-02 | Datenschutz-Kern: Klassifizierer-Aufrufe je Anfrage ohne Gesamtfrist | mittel | in PR #47, offen |
+| dos-limits-02 | Datenschutz-Kern: Klassifizierer-Aufrufe je Anfrage ohne Gesamtfrist | mittel | behoben, PR #47 (gemergt); Grenzen des Tors (je Prozess, kein `Retry-After`) im PR beschrieben |
 | privacy-invariants-text-memoization | Datenschutz-Kern: Caches auf Fragmenten von Anfragetext (LP-20) | niedrig | behoben, PR #50 (gemergt) |
 | privacy-invariants-canary-coverage-gaps | Tests: Kanarien-Suite ohne Fehlerinjektion in der Privacy-Vorschau | niedrig | behoben, PR #50 (gemergt) |
 | secrets-ci-ops-01 | Betrieb: Core Dumps nicht abgeschaltet (INV-20, LP-09) | niedrig | behoben, PR #44 (gemergt) |
@@ -664,7 +664,7 @@ Geprüft wurde `main` mit Stand `d83b1c4` in fünf Dimensionen: Anmeldung und We
 
 PR #41 hat einen Testkonflikt zwischen PR #38 und PR #40 auf `main` behoben (nur Testcode). Die Spalte «Status» gibt den Stand beim Schreiben wieder und wird beim Merge der offenen PRs nachgeführt.
 
-**Offene Befunde.** Beschrieben sind Bereich, Wirkung und Abhilfe, keine Nachstellung.
+**Befunde im Einzelnen.** Stand der Prüfung von `d83b1c4`, ohne die schon mit PR #37 bis #39 behobenen. Beschrieben sind Bereich, Wirkung und Abhilfe, keine Nachstellung. Den aktuellen Status nennt die Tabelle.
 
 - dos-limits-01: Bei bestimmten Kombinationen von Treffern wächst die Rechenzeit des Regel-Scanners stärker als linear; schon eine Anfrage innerhalb der Grössengrenzen verlangsamt den Prozess spürbar. Wirkung: Verfügbarkeit, kein Datenabfluss. Abhilfe: Zuordnung mit linearer Laufzeit, Kandidaten- und Zeitbudget nach ADR-015 E5 (RISK-SEC-09, LT-09, INV-36, T-SEC-22).
 - dos-limits-02: Mit zugeschaltetem lokalem Modell sind Zahl und Gesamtdauer der Klassifizierer-Aufrufe je Anfrage nicht begrenzt. Wirkung: Verfügbarkeit; die Anfrage sperrt weiterhin fail closed. Abhilfe: Gesamtfrist je Anfrage, früher Abbruch nach einer Sperre, begrenzte Warteschlange (INV-LAI-10). Das Demo-Drehbuch läuft ohne lokales Modell.
