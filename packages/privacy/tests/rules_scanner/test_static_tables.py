@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import itertools
 import unicodedata
+from types import MappingProxyType
+from typing import Any
 
+import pytest
 from gw_privacy.normalize import _cut_before
 from gw_privacy.normalize._chars import composition_seconds
 from gw_privacy.rules import _markers, scan
@@ -63,6 +66,19 @@ def test_fold_tables_hold_the_fold_of_every_listed_character() -> None:
         char = chr(code)
         assert _markers._MARKER_FOLDS[char] == _markers._fold_marker_char(char)
         assert _markers._KEY_FOLDS[char] == _markers._fold_key_char(char)
+
+
+@pytest.mark.parametrize("name", ["_MARKER_FOLDS", "_KEY_FOLDS"])
+def test_fold_tables_are_read_only(name: str) -> None:
+    """A fill-on-miss change would turn a fold table into a process-wide cache keyed by request
+    text (INV-13, threat model LP-20). The tables are read-only views: writing fails."""
+    table: Any = getattr(_markers, name)
+    assert isinstance(table, MappingProxyType)
+    outside = "\N{LATIN CAPITAL LETTER E WITH MACRON AND ACUTE}"
+    assert outside not in table
+    with pytest.raises(TypeError):
+        table[outside] = table["E"]
+    assert outside not in table
 
 
 def test_characters_outside_the_fold_tables_fold_like_the_listed_ones() -> None:
