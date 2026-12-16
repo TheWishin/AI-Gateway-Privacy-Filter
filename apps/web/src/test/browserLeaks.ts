@@ -14,10 +14,14 @@ export function expectNoTranslate(element: Element): void {
   expect(element.classList.contains("notranslate"), "class notranslate").toBe(true);
 }
 
-/** A field for user text or tenant terms: no translation, spell check, autofill or name (F-37). */
+/**
+ * A field for user text or tenant terms: no translation, spell check, writing suggestions,
+ * autofill or name (F-37).
+ */
 export function expectGuardedField(field: Element): void {
   expectNoTranslate(field);
   expect(field.getAttribute("spellcheck"), "spellcheck").toBe("false");
+  expect(field.getAttribute("writingsuggestions"), "writingsuggestions").toBe("false");
   expect(field.getAttribute("autocomplete"), "autocomplete").toBe("off");
   expect(field.getAttribute("autocorrect"), "autocorrect").toBe("off");
   expect(field.getAttribute("autocapitalize"), "autocapitalize").toBe("off");

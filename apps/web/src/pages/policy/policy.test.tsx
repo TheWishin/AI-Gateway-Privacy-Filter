@@ -204,7 +204,7 @@ describe("Policy", () => {
     expect(screen.getByText(de.policy.terms.empty)).toBeTruthy();
   });
 
-  it("keeps custom terms away from translation, spell check and autofill (LP-11)", async () => {
+  it("keeps custom terms away from translation, spell check, writing suggestions and autofill (LP-11)", async () => {
     mockApi(server());
     renderRoute("/policy");
     expectGuardedField(await screen.findByLabelText(de.policy.terms.fieldLabel));

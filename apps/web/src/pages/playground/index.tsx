@@ -416,7 +416,8 @@ export default function PlaygroundPage() {
                   {t.input.keyboardHint}
                 </p>
               </div>
-              {/* LP-11, F-37: no translation, spell check, autofill or name for the raw text. */}
+              {/* LP-11, F-37: no translation, spell check, writing suggestions, autofill or name
+                  for the raw text. */}
               <textarea
                 id="pg-text"
                 className="notranslate"
@@ -427,6 +428,7 @@ export default function PlaygroundPage() {
                 autoCorrect="off"
                 autoCapitalize="off"
                 spellCheck={false}
+                writingsuggestions="false"
                 aria-invalid={fieldError !== null}
                 aria-describedby={fieldError !== null ? "pg-text-hint pg-text-error" : "pg-text-hint"}
                 onChange={(event) => onTextChange(event.target.value)}

@@ -51,7 +51,8 @@ export function TermsEditor({
             </p>
           </div>
           <div className="group__control">
-            {/* Terms can be client or project names: no translation, spell check, autofill (LP-11). */}
+            {/* Terms can be client or project names: no translation, spell check, writing
+                suggestions or autofill (LP-11). */}
             <input
               id={inputId}
               type="text"
@@ -61,6 +62,7 @@ export function TermsEditor({
               autoCorrect="off"
               autoCapitalize="off"
               spellCheck={false}
+              writingsuggestions="false"
               value={value}
               aria-invalid={error !== null}
               aria-describedby={error !== null ? `${inputId}-hint ${errorId}` : `${inputId}-hint`}

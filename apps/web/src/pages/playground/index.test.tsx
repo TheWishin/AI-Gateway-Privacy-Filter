@@ -425,9 +425,9 @@ describe("Playground states", () => {
   });
 });
 
-/** LP-11, UX-112, F-37: browser translation and spell check must not see the text. */
+/** LP-11, UX-112, F-37: browser translation, spell check and writing suggestions must not see the text. */
 describe("Playground browser features", () => {
-  it("keeps the draft away from translation, spell check, autofill and form submit", async () => {
+  it("keeps the draft from translation, spell check, writing suggestions, autofill and submit", async () => {
     await renderPage();
     const field = screen.getByLabelText(t.input.label);
     expectGuardedField(field);
