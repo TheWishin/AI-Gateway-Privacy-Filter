@@ -187,7 +187,7 @@ Regel **F-25 [V]:** Weil Pfeiltasten in Auswahllisten und Optionsgruppen den Wer
 | F-34 | Kein `maxlength`, nie abschneiden (CHAT-R26). Über 100 % ist Senden nicht auslösbar (`aria-disabled`, Grund als Text). |
 | F-35 | Ansage nur beim Überschreiten von 80 % und 100 %, je einmal, über die Statuszeile (CHAT-R45). |
 | F-36 | Kein Speichern im Browser: kein Entwurf in `localStorage`, `sessionStorage`, IndexedDB, URL oder `history.state`; kein Wiederherstellen nach Reload (UX-106, UX-112). |
-| F-37 | `autocomplete="off"`, `spellcheck="false"`, `translate="no"` (UX-112). Kein `name`-Attribut, kein natives `form`-Absenden. |
+| F-37 | `autocomplete="off"`, `spellcheck="false"`, `autocorrect="off"`, `autocapitalize="off"`, `writingsuggestions="false"`, `translate="no"` mit Klasse `notranslate` (UX-112). Kein `name`-Attribut, kein natives `form`-Absenden. |
 
 ## 11. Kontraste
 

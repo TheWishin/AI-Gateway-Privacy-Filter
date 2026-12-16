@@ -168,6 +168,7 @@ Das Compose-File veröffentlicht den Port nur auf `127.0.0.1:8080`, hält echte 
 | Provider 429 | Kontingent oder Rate-Limit beim Hersteller erreicht | Warten, Kontingent prüfen. Keine automatische Wiederholung. Erscheint als `PROVIDER_ERROR` mit Grund `PROVIDER_RATE_LIMITED`, in der Oberfläche als «Der Anbieter nimmt zurzeit keine weiteren Anfragen an.» |
 | 429 `RATE_LIMITED`, «Zu viele Anfragen in kurzer Zeit.» | Limit des Gateways, zum Beispiel mehr als zehn Vorschauen pro Minute. «Senden» zählt nicht. | Die Zeit aus dem Header `Retry-After` bzw. aus der Meldung abwarten |
 | Antwort gekürzt («Gekürzt: Die Antwort hat das Längenlimit erreicht.») oder statt der Antwort «Das Modell hat keine verwertbare Antwort geliefert.», auch wenn der Rauchtest erfolgreich war. | Modell mit Denkphase: Die Denk-Tokens zählen zum Limit von 2048 Tokens pro Antwort | In der Karte des Anbieters ein Modell ohne Denkphase in «Modell-ID» eintragen, «Speichern», erneut senden (kein Neustart nötig) |
+| Der Browser bietet für die Konsole keine Übersetzung an | Gewollt: Die Konsole sperrt die Seitenübersetzung des Browsers, weil ein Übersetzungsdienst den eingegebenen Originaltext an den Browserhersteller senden könnte (Threat Model LP-11) | Kein Fehler. Die Oberfläche gibt es im Demo nur auf Deutsch |
 | 403 `POLICY_BLOCKED` | Richtlinie hat die Anfrage gesperrt (gewollt, z. B. bei AHV-Nummer) | Kein Fehler, Teil der Vorführung |
 | Anmeldung schlägt fehl | Falsches Passwort | Zeile `GATEWAY_ADMIN_PASSWORD` in `var/demo.env` prüfen |
 

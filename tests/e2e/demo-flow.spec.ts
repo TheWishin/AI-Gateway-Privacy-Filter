@@ -314,6 +314,8 @@ test("Schritt 2: Senden an den Demo-Anbieter, Antwort nennt die Platzhalter", as
   await expect(statusLine()).toHaveText("Antwort erhalten.");
   await expect(historyItems()).toHaveCount(2);
   await expect(historyItems().nth(0)).toContainText(mixedText);
+  // LP-11 (UX-112): the browser's page translation must skip the original text in the history.
+  await expect(historyItems().nth(0)).toHaveJSProperty("translate", false);
   const answer = historyItems().nth(1);
   await expect(answer).toContainText(/^Modell demo, \d{2}:\d{2}/);
   await expect(answer).toContainText(
