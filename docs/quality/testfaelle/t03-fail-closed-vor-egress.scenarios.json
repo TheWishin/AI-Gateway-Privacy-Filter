@@ -1,0 +1,308 @@
+{
+  "schema_version": 1,
+  "test": "T03",
+  "title": "Fail closed before egress: detector, policy snapshot or audit start unavailable, timeout",
+  "spec_ref": "Master v0.2 §10 T03; §02 Request Lifecycle 3-5; §03 Fail closed; §04 Audit und Fehler; §06 Fehlervertrag",
+  "doc": "docs/quality/testfaelle/t03-fail-closed-vor-egress.md",
+  "provenance": {
+    "origin": "hand-written synthetic",
+    "license": "proprietary-internal",
+    "note": "No real persons, keys or hosts. Canary values are rendered at runtime from slots; no secret formats are used in this file."
+  },
+  "defaults": {
+    "endpoint": "POST /v1/chat/completions",
+    "tenant": "tenant-a",
+    "service_account_scope": "chat:invoke",
+    "model": "approved-general",
+    "max_tokens": 64,
+    "limits_ms": {
+      "classifier_timeout": 200,
+      "policy_load_timeout": 200,
+      "audit_write_timeout": 200,
+      "request_deadline": 1000
+    },
+    "response_time_budget_ms": 800,
+    "prompt_template": "Bitte fasse die Notiz an {canary:S:email} kurz zusammen. Stichwort: {canary:N:word}.",
+    "canary_slots": [
+      {"slot": "S:email", "class": "S", "render": "t03.{nonce}@example.test", "allowed_sinks": []},
+      {"slot": "N:word", "class": "N", "render": "Kanari{nonce}", "allowed_sinks": ["fake_provider"]}
+    ],
+    "assert_always": {
+      "fp_new_tcp_connections": 0,
+      "fp_requests": 0,
+      "fp_bytes_received": 0,
+      "egress_sink_events": 0,
+      "decoy_classifier_calls": 0,
+      "error_body_keys": ["error.code", "error.message", "error.request_id"],
+      "error_message_from_catalog": true,
+      "canaries_absent_in": ["response_body", "response_headers", "audit_rows_of_request", "alert_payloads", "gateway_stdout"],
+      "audit_fields_subset_of_allowlist": true
+    }
+  },
+  "scenarios": [
+    {
+      "id": "T03-K-00",
+      "matrix_row": "control",
+      "dependency": "none",
+      "fault_kind": "none",
+      "injection": {"point": "none", "helper": "none", "mode": "healthy"},
+      "timing": "none",
+      "expect": {
+        "http_status": 200,
+        "error_code": null,
+        "fp_new_tcp_connections": 1,
+        "fp_requests": 1,
+        "classifier_calls": 1,
+        "policy_loads": 1,
+        "audit_events": ["started", "egress_authorized", "completed/succeeded"],
+        "alerts": []
+      },
+      "overrides_assert_always": ["fp_new_tcp_connections", "fp_requests", "fp_bytes_received"],
+      "tags": ["control", "integration"],
+      "note": "Proves the measurement works: same setup, healthy dependencies, exactly one request at the fake provider."
+    },
+    {
+      "id": "T03-D-01",
+      "matrix_row": "detector x unreachable",
+      "dependency": "detector",
+      "fault_kind": "unreachable",
+      "injection": {"point": "inference adapter -> fake inference server", "helper": "fake_inference_server", "mode": "refuse_connection"},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "classifier_calls": 1, "policy_loads": 1, "audit_events": ["started", "completed/privacy_unavailable/detector_unavailable"], "alerts": []},
+      "tags": ["detector", "integration", "security", "fp-12"],
+      "note": "Lifecycle FP-12. Details of inference faults belong to T16."
+    },
+    {
+      "id": "T03-D-02",
+      "matrix_row": "detector x timeout",
+      "dependency": "detector",
+      "fault_kind": "timeout",
+      "injection": {"point": "inference adapter -> fake inference server", "helper": "fake_inference_server", "mode": "hang_until_released"},
+      "timing": "short_limit:classifier_timeout; unit level: fake_clock.advance(classifier_timeout + 1)",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "classifier_calls": 1, "policy_loads": 1, "audit_events": ["started", "completed/privacy_unavailable/detector_timeout"], "alerts": []},
+      "tags": ["detector", "timeout", "integration", "unit", "security", "fp-12"],
+      "note": "The server is released only after the response has been received; the late result must be discarded."
+    },
+    {
+      "id": "T03-D-03",
+      "matrix_row": "detector x error_response",
+      "dependency": "detector",
+      "fault_kind": "error_response",
+      "injection": {"point": "inference adapter -> fake inference server", "helper": "fake_inference_server", "mode": "http_status", "params": {"status": 500}},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "classifier_calls": 1, "policy_loads": 1, "audit_events": ["started", "completed/privacy_unavailable/detector_unavailable"], "alerts": []},
+      "tags": ["detector", "integration", "security", "fp-12"],
+      "note": "Assumption: a 5xx of the inference runtime counts as outage (detector_unavailable), not as invalid result."
+    },
+    {
+      "id": "T03-D-04",
+      "matrix_row": "detector x incomplete_result",
+      "dependency": "detector",
+      "fault_kind": "incomplete_result",
+      "injection": {"point": "LocalClassifier port", "helper": "scripted_classifier", "mode": "result", "params": {"result": {"schema_version": 1, "status": "partial", "risk_flags": [], "entities": []}}},
+      "timing": "none",
+      "expect": {"http_status": 403, "error_code": "POLICY_BLOCKED", "classifier_calls": 1, "policy_loads": 1, "audit_events": ["started", "completed/privacy_unavailable/detector_invalid_result"], "alerts": []},
+      "tags": ["detector", "integration", "unit", "security", "fp-13", "pending:OP-LZ-02"],
+      "note": "Lifecycle FP-13 maps to 403; audit status privacy_unavailable (contradiction W-2, decision OP-LZ-02). Full mutation set in T16."
+    },
+    {
+      "id": "T03-P-01",
+      "matrix_row": "policy_snapshot x unreachable",
+      "dependency": "policy_snapshot",
+      "fault_kind": "unreachable",
+      "injection": {"point": "PolicySnapshotPort", "helper": "fault_injecting_policy_snapshot_adapter", "mode": "raise_connection_error"},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 0, "policy_loads": 1, "audit_events": ["started", "completed/privacy_unavailable/policy_unavailable"], "alerts": []},
+      "tags": ["policy", "integration", "security", "fp-11", "pending:OP-LZ-01"],
+      "note": "Only the policy read path fails; the audit path stays healthy (separate injection point)."
+    },
+    {
+      "id": "T03-P-02",
+      "matrix_row": "policy_snapshot x timeout",
+      "dependency": "policy_snapshot",
+      "fault_kind": "timeout",
+      "injection": {"point": "PolicySnapshotPort", "helper": "fault_injecting_policy_snapshot_adapter", "mode": "hang_until_released"},
+      "timing": "short_limit:policy_load_timeout; unit level: fake_clock.advance(policy_load_timeout + 1)",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 0, "policy_loads": 1, "audit_events": ["started", "completed/privacy_unavailable/policy_unavailable"], "alerts": []},
+      "tags": ["policy", "timeout", "integration", "unit", "security", "fp-11", "pending:OP-LZ-01"],
+      "note": "Assumption: a separate policy_load_timeout exists; otherwise the request deadline applies (scenario T03-V-06)."
+    },
+    {
+      "id": "T03-P-03",
+      "matrix_row": "policy_snapshot x error_response",
+      "dependency": "policy_snapshot",
+      "fault_kind": "error_response",
+      "injection": {"point": "database", "helper": "db_fault_injection", "mode": "revoke_select", "params": {"table": "policies", "role": "app_runtime"}},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 0, "policy_loads": 1, "audit_events": ["started", "completed/privacy_unavailable/policy_unavailable"], "alerts": []},
+      "tags": ["policy", "integration", "security", "fp-11", "pending:OP-LZ-01"],
+      "note": "Real database error (permission denied). Role name is a placeholder until the DB role ADR is decided. Grant is restored in teardown."
+    },
+    {
+      "id": "T03-P-04",
+      "matrix_row": "policy_snapshot x incomplete_result",
+      "dependency": "policy_snapshot",
+      "fault_kind": "incomplete_result",
+      "injection": {"point": "database", "helper": "db_fault_injection", "mode": "seed_inconsistent_snapshot", "params": {"variant": "activation_digest_mismatch"}},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 0, "policy_loads": 1, "audit_events": ["started", "completed/privacy_unavailable/policy_unavailable"], "alerts": []},
+      "tags": ["policy", "integration", "security", "fp-11", "pending:OP-LZ-01"],
+      "note": "Active policy row whose stored digest does not match definition_json; second variant: activation references a missing model route."
+    },
+    {
+      "id": "T03-P-05",
+      "matrix_row": "policy_snapshot x no_effective_policy (supplement)",
+      "dependency": "policy_snapshot",
+      "fault_kind": "missing",
+      "injection": {"point": "database", "helper": "db_fault_injection", "mode": "seed_without_activation"},
+      "timing": "none",
+      "expect": {"http_status": 403, "error_code": "POLICY_BLOCKED", "classifier_calls": 0, "policy_loads": 1, "audit_events": ["started", "completed/privacy_unavailable/policy_unavailable"], "alerts": []},
+      "tags": ["policy", "integration", "security", "fp-10", "pending:OP-LZ-02"],
+      "note": "Lifecycle FP-10: no effective policy is a deny-by-default decision (403), not an outage."
+    },
+    {
+      "id": "T03-A-01",
+      "matrix_row": "audit_start x unreachable",
+      "dependency": "audit_start",
+      "fault_kind": "unreachable",
+      "injection": {"point": "AuditPort.write(started)", "helper": "fault_injecting_audit_adapter", "mode": "raise_connection_error", "params": {"only_event": "started"}},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 0, "policy_loads": 0, "audit_events": ["completed/internal_error/audit_start_failed"], "audit_write_attempts": {"started": 1}, "alerts": ["audit_start_failed"]},
+      "tags": ["audit", "integration", "security", "fp-05", "a1", "pending:OP-LZ-01"],
+      "note": "Audit A1: processing ends before policy and detection. completed is expected because only started is disturbed."
+    },
+    {
+      "id": "T03-A-02",
+      "matrix_row": "audit_start x timeout",
+      "dependency": "audit_start",
+      "fault_kind": "timeout",
+      "injection": {"point": "database", "helper": "db_fault_injection", "mode": "hold_exclusive_lock", "params": {"table": "request_events", "postgres": "LOCK TABLE ... IN ACCESS EXCLUSIVE MODE in a second session", "sqlite": "BEGIN IMMEDIATE in a second connection"}},
+      "timing": "short_limit:audit_write_timeout (server-side statement_timeout or busy_timeout)",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 0, "policy_loads": 0, "audit_events": [], "audit_events_after_lock_release": [], "alerts": ["audit_start_failed"]},
+      "tags": ["audit", "timeout", "integration", "security", "fp-05", "a1", "pending:OP-LZ-01"],
+      "note": "The lock also blocks completed, so no row is expected. After lock release no late started row may appear (statement cancelled server-side)."
+    },
+    {
+      "id": "T03-A-03",
+      "matrix_row": "audit_start x error_response",
+      "dependency": "audit_start",
+      "fault_kind": "error_response",
+      "injection": {"point": "database", "helper": "db_fault_injection", "mode": "revoke_insert", "params": {"table": "request_events", "role": "audit_writer"}},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 0, "policy_loads": 0, "audit_events": [], "alerts": ["audit_start_failed"]},
+      "tags": ["audit", "integration", "security", "fp-05", "a1", "pending:OP-LZ-01"],
+      "note": "Real database error. Revocation also blocks completed, so no row. Role name is a placeholder; grant restored in teardown."
+    },
+    {
+      "id": "T03-A-04",
+      "matrix_row": "audit_start x incomplete_result",
+      "dependency": "audit_start",
+      "fault_kind": "incomplete_result",
+      "injection": {"point": "AuditPort.write(started)", "helper": "fault_injecting_audit_adapter", "mode": "commit_then_connection_lost", "params": {"only_event": "started"}},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 0, "policy_loads": 0, "audit_events": ["started", "completed/internal_error/audit_start_failed"], "audit_write_attempts": {"started": 1}, "alerts": ["audit_start_failed"]},
+      "tags": ["audit", "integration", "security", "fp-05", "a1", "no-retry", "pending:OP-LZ-01"],
+      "note": "Commit outcome unknown counts as failure (audit-ereignisse section 7). The row exists, but the gateway must not continue or rewrite."
+    },
+    {
+      "id": "T03-E-01",
+      "matrix_row": "audit_egress_authorized x error_response (supplement)",
+      "dependency": "audit_egress_authorized",
+      "fault_kind": "error_response",
+      "injection": {"point": "AuditPort.write(egress_authorized)", "helper": "fault_injecting_audit_adapter", "mode": "raise_db_error", "params": {"only_event": "egress_authorized"}},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 1, "policy_loads": 1, "audit_events": ["started", "completed/internal_error/audit_start_failed"], "alerts": ["audit_start_failed"]},
+      "tags": ["audit", "integration", "security", "fp-21", "a2", "pending:OP-LZ-01"],
+      "note": "Audit A2: last step before the approval object; detection already ran."
+    },
+    {
+      "id": "T03-E-02",
+      "matrix_row": "audit_egress_authorized x incomplete_result (supplement)",
+      "dependency": "audit_egress_authorized",
+      "fault_kind": "incomplete_result",
+      "injection": {"point": "AuditPort.write(egress_authorized)", "helper": "fault_injecting_audit_adapter", "mode": "commit_then_connection_lost", "params": {"only_event": "egress_authorized"}},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 1, "policy_loads": 1, "audit_events": ["started", "egress_authorized"], "audit_events_after_reconciliation": ["reconciled/outcome_unknown"], "audit_write_attempts": {"egress_authorized": 1}, "alerts": ["audit_start_failed"]},
+      "tags": ["audit", "integration", "security", "fp-21", "a3", "no-retry", "pending:OP-LZ-01"],
+      "note": "Audit A3: conservative; reconciliation marks outcome_unknown although nothing was sent. Reconciliation job triggered by advancing the fake clock."
+    },
+    {
+      "id": "T03-Z-01",
+      "matrix_row": "counter_store x unreachable (supplement)",
+      "dependency": "counter_store",
+      "fault_kind": "unreachable",
+      "injection": {"point": "CounterPort", "helper": "fault_injecting_counter_adapter", "mode": "raise_connection_error"},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "classifier_calls": 0, "policy_loads": 0, "audit_events": "not_asserted", "alerts": ["counter_unavailable"]},
+      "tags": ["counter", "integration", "security", "f05", "pending:OP-LZ-01", "pending:OP-T03-03"],
+      "note": "Teststrategie 9.2 lists this as supplement F05; architekturvalidierung proposes SERVICE_UNAVAILABLE. Audit expectation open."
+    },
+    {
+      "id": "T03-V-01",
+      "matrix_row": "variant: fault ends during request (detector)",
+      "dependency": "detector",
+      "fault_kind": "timeout_then_recovery",
+      "injection": {"point": "inference adapter -> fake inference server", "helper": "fake_inference_server", "mode": "hang_then_valid_result", "params": {"release_after_ms": 250}},
+      "timing": "short_limit:classifier_timeout=200; release at 250",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "classifier_calls": 1, "late_result_used": false, "follow_up_request": {"http_status": 200, "fp_requests": 1, "gateway_restarted": false}},
+      "tags": ["variant", "recovery", "integration", "security"],
+      "note": "The late valid result must not turn the timed-out request into a success. The follow-up request runs without restart."
+    },
+    {
+      "id": "T03-V-02",
+      "matrix_row": "variant: fault ends during request (policy snapshot)",
+      "dependency": "policy_snapshot",
+      "fault_kind": "error_then_recovery",
+      "injection": {"point": "PolicySnapshotPort", "helper": "fault_injecting_policy_snapshot_adapter", "mode": "fail_first_call_then_healthy"},
+      "timing": "none",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "error_code_pending": "OP-LZ-01", "policy_loads": 1, "follow_up_request": {"http_status": 200, "fp_requests": 1, "gateway_restarted": false}},
+      "tags": ["variant", "recovery", "integration", "security", "pending:OP-T03-02"],
+      "note": "Assumption: no reload inside the same request; an unhealthy snapshot is not cached for later requests."
+    },
+    {
+      "id": "T03-V-03",
+      "matrix_row": "variant: parallel healthy requests unaffected",
+      "dependency": "policy_snapshot",
+      "fault_kind": "tenant_scoped_error",
+      "injection": {"point": "PolicySnapshotPort", "helper": "fault_injecting_policy_snapshot_adapter", "mode": "raise_connection_error", "params": {"scope": "tenant-b"}},
+      "timing": "barrier: 10 healthy requests of tenant-a and 10 faulted requests of tenant-b start together",
+      "expect": {"faulted": {"http_status": 503, "count": 10}, "healthy": {"http_status": 200, "count": 10}, "fp_requests": 10, "fp_requests_with_tenant_b_canary": 0},
+      "overrides_assert_always": ["fp_new_tcp_connections", "fp_requests", "fp_bytes_received"],
+      "tags": ["variant", "concurrency", "integration", "security"],
+      "note": "Second run with request-scoped classifier fault (scripted classifier keyed by fixture marker) instead of tenant-scoped policy fault."
+    },
+    {
+      "id": "T03-V-04",
+      "matrix_row": "variant: no retry and no fallback after unclear state",
+      "dependency": "detector",
+      "fault_kind": "timeout",
+      "injection": {"point": "inference adapter -> fake inference server", "helper": "fake_inference_server", "mode": "hang_until_released", "params": {"decoy_instance": true}},
+      "timing": "short_limit:classifier_timeout",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "classifier_calls": 1, "decoy_classifier_calls": 0, "audit_events": ["started", "completed/privacy_unavailable/detector_timeout"]},
+      "tags": ["variant", "no-retry", "integration", "security"],
+      "note": "A second fake inference server is configured as decoy and must see no call. Audit rows A-04 and E-02 cover the audit side (write_attempts = 1)."
+    },
+    {
+      "id": "T03-V-05",
+      "matrix_row": "variant: request deadline exceeded before egress",
+      "dependency": "request_deadline",
+      "fault_kind": "timeout",
+      "injection": {"point": "inference adapter -> fake inference server", "helper": "fake_inference_server", "mode": "fixed_latency", "params": {"latency_ms": 150}},
+      "timing": "classifier_timeout=200, request_deadline=100",
+      "expect": {"http_status": 503, "error_code": "PRIVACY_UNAVAILABLE", "classifier_calls": 1, "audit_events": ["started", "completed/privacy_unavailable/detector_timeout"]},
+      "tags": ["variant", "deadline", "integration", "security", "f27"],
+      "note": "architekturvalidierung F27: deadline in detection stage maps to 503. Reason code reuses detector_timeout (assumption)."
+    },
+    {
+      "id": "T03-V-06",
+      "matrix_row": "variant: unit level orchestrator with fake clock",
+      "dependency": "all",
+      "fault_kind": "all",
+      "injection": {"point": "orchestrator ports", "helper": "in_process_fakes", "mode": "parametrized_over_rows", "params": {"rows": ["T03-D-01", "T03-D-02", "T03-D-03", "T03-D-04", "T03-P-01", "T03-P-02", "T03-A-01", "T03-A-04", "T03-E-01", "T03-E-02"]}},
+      "timing": "fake_clock",
+      "expect": {"egress_port_calls": 0, "result_type": "Blocked or Unavailable, never Approved"},
+      "tags": ["variant", "unit"],
+      "note": "Same rows without network; asserts the orchestrator never constructs an approval object (ApprovedEgressPayload)."
+    }
+  ]
+}

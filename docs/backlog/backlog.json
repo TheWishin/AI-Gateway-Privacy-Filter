@@ -1,0 +1,3420 @@
+{
+  "schema_version": 1,
+  "title": "Gateway AI – maschinenlesbarer Backlog",
+  "status": "Entwurf Feinkonzept (vorbehaltlich Architekturentscheide)",
+  "as_of": "2026-12",
+  "format_doc": "docs/backlog/backlog-format.md",
+  "sources": [
+    "Master-Spezifikation v0.2 §01, §10, §11",
+    "docs/backlog/release-plan.md",
+    "docs/backlog/release-d1-demo.md",
+    "docs/backlog/stories/epic-01-gateway-api.md",
+    "docs/backlog/stories/epic-02-erkennung-regeln.md",
+    "docs/requirements/anforderungskatalog-teil-a.md",
+    "docs/requirements/anforderungskatalog-teil-b.md",
+    "docs/quality/teststrategie.md"
+  ],
+  "conventions": {
+    "priority": [
+      "must",
+      "should",
+      "could"
+    ],
+    "estimate_pd": "Personentage (8 h); Annahme, nicht gemessen",
+    "estimate_basis": {
+      "d1_hours": "Stunden aus release-d1-demo.md geteilt durch 8",
+      "story_size_upper": "Obergrenze der T-Shirt-Grösse des jeweiligen Story-Dokuments",
+      "assumption": "Schätzung TPO, Annahme"
+    },
+    "tests": "T01–T20 aus Master §10; T21–T31 Vorschläge aus docs/quality/teststrategie.md 9.3; sonst '<ebene>: <beschreibung>'",
+    "synthetic_only": true
+  },
+  "releases": [
+    {
+      "id": "D1",
+      "order": 1,
+      "title": "Demo-Produkt",
+      "goal": "Lauffähige Demo mit synthetischen Daten, Ein-Prozess-Start, kein Produktivsystem",
+      "gate": "G-D1",
+      "master_phase": "Querschnitt S1–S4 (Demo-Schnitt)",
+      "target": "2026-12-15 (abends)",
+      "duration_assumption": "ein Arbeitstag nach Gate 1"
+    },
+    {
+      "id": "R0",
+      "order": 2,
+      "title": "Fundament",
+      "goal": "Architekturentscheide, CI-Lieferkettenprüfung, eingefrorener API-Vertrag, D1-Abkürzungen erfasst",
+      "gate": "G-R0",
+      "master_phase": "S0 und S1 ohne OIDC/RLS",
+      "target": null,
+      "duration_assumption": "2 Wochen"
+    },
+    {
+      "id": "R1",
+      "order": 3,
+      "title": "Datenschutz-Kern und Gateway-API",
+      "goal": "Datenschutz-Kern und Data Plane für einen Mandanten, alle Egress-Gates aktiv",
+      "gate": "G-R1",
+      "master_phase": "S2 und S3",
+      "target": null,
+      "duration_assumption": "4 Wochen"
+    },
+    {
+      "id": "R2",
+      "order": 4,
+      "title": "Mandanten, RLS, OIDC, weitere Anbieter",
+      "goal": "Mehrere Mandanten mit serverseitiger Trennung, OIDC, Rollen, weitere Anbieter",
+      "gate": "G-R2",
+      "master_phase": "Rest S1 und S4",
+      "target": null,
+      "duration_assumption": "4 Wochen"
+    },
+    {
+      "id": "PILOT",
+      "order": 5,
+      "title": "Release Candidate und begrenzter Pilot",
+      "goal": "Unabhängige Prüfung, Verträge, begrenzter Low-Risk-Pilot nach Freigabe durch den Owner",
+      "gate": "G-RC, G-PILOT",
+      "master_phase": "S5 und S6–7",
+      "target": null,
+      "duration_assumption": "2 Wochen plus 2–4 Wochen"
+    }
+  ],
+  "epics": [
+    {
+      "id": "DISC",
+      "title": "Discovery",
+      "spec_tickets": [
+        "DISC-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "ARCH",
+      "title": "Architektur, ADRs, Threat Model",
+      "spec_tickets": [
+        "ARCH-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "SEC",
+      "title": "Repo, CI, Lieferkette",
+      "spec_tickets": [
+        "SEC-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "IAM",
+      "title": "Identität und Anmeldung",
+      "spec_tickets": [
+        "IAM-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "DB",
+      "title": "Persistenz und Mandantentrennung",
+      "spec_tickets": [
+        "DB-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "API",
+      "title": "Gateway-API (Data Plane, Vertrag)",
+      "spec_tickets": [
+        "API-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "PRIV",
+      "title": "Privacy Engine: Erkennung, Transformation, Output",
+      "spec_tickets": [
+        "PRIV-01",
+        "PRIV-02",
+        "PRIV-03"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "POL",
+      "title": "Policy Engine",
+      "spec_tickets": [
+        "POL-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "ROUTE",
+      "title": "Anbieter-Adapter und Modellrouten",
+      "spec_tickets": [
+        "ROUTE-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "AUD",
+      "title": "Audit",
+      "spec_tickets": [
+        "AUD-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "COST",
+      "title": "Quoten und Nutzung",
+      "spec_tickets": [
+        "COST-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "UI",
+      "title": "Weboberfläche",
+      "spec_tickets": [
+        "UI-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "OPS",
+      "title": "Betrieb, Staging, Runbooks",
+      "spec_tickets": [
+        "OPS-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "QA",
+      "title": "Qualität, Benchmark, Pentest",
+      "spec_tickets": [
+        "QA-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "LEG",
+      "title": "Verträge und rechtliche Prüfung",
+      "spec_tickets": [
+        "LEG-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    },
+    {
+      "id": "PILOT",
+      "title": "Pilot",
+      "spec_tickets": [
+        "PILOT-01"
+      ],
+      "master_ref": "Master v0.2 §11 Priorisierter Backlog"
+    }
+  ],
+  "tickets": [
+    {
+      "id": "D1-01",
+      "title": "Repo-Skelett, uv-Lockfile, CI-Gate, Start mit einem Befehl",
+      "epic": "SEC",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [],
+      "estimate_pd": 0.38,
+      "requirements": [
+        "CON-037",
+        "CON-039",
+        "OPS-007",
+        "OPS-041",
+        "OPS-032",
+        "SEC-005",
+        "SEC-058"
+      ],
+      "tests": [
+        "ci: absichtlich fehlerhafter Commit wird rot (einmalig im PR dokumentiert)",
+        "e2e: Smoke-Test GET /health/live im Container"
+      ],
+      "acceptance": [
+        "uv sync --frozen und uv run pytest laufen lokal und in CI",
+        "CI-Jobs Ruff, mypy (strict), pytest, Web-Typprüfung und -Build, Hygiene-Skript; jeder Fehler blockiert den Merge",
+        "Ein Befehl startet einen Prozess, der API und gebaute Oberfläche ausliefert; fehlt Pflichtkonfiguration (Admin-Passwort, Pepper), bricht der Start mit klarer Meldung ab",
+        "Container non-root, keine Telemetrie, Abhängigkeiten gepinnt"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 3,
+      "size": "M",
+      "branch": "feat/d1-01-repo-skeleton",
+      "estimate_basis": "d1_hours",
+      "covers": [
+        "ST-API-02"
+      ],
+      "secondary_epics": [
+        "OPS"
+      ],
+      "refs": [
+        "Charter §13 Laufzeit/Qualität",
+        "Master §08 CI/CD",
+        "Master §12"
+      ]
+    },
+    {
+      "id": "D1-02",
+      "title": "Contracts: OpenAPI-3.1-Ausschnitt, Pydantic-Modelle, Port-Signaturen",
+      "epic": "API",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-01"
+      ],
+      "estimate_pd": 0.38,
+      "requirements": [
+        "API-001",
+        "API-002",
+        "API-005",
+        "API-006",
+        "API-057",
+        "FR-031",
+        "FR-033",
+        "FR-034",
+        "PRV-014",
+        "PRV-102",
+        "SEC-022",
+        "CON-040"
+      ],
+      "tests": [
+        "T07",
+        "T25",
+        "unit: Beispiele aus docs/design/api/examples/*.json validieren",
+        "unit: unbekanntes Feld, doppelter Schlüssel, stream:true ergeben Validierungsfehler"
+      ],
+      "acceptance": [
+        "Ausschnitt enthält genau die D1-Pfade und ist Teilmenge von gateway-v1.yaml",
+        "Pydantic v2 strict, extra=forbid; doppelte JSON-Schlüssel abgelehnt",
+        "Fehlerhülle und 10 Codes wie Master §06",
+        "Ports als Protocol mit Vor-/Nachbedingungen, ohne Implementierung",
+        "Generierte TypeScript-Typen eingecheckt"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 3,
+      "size": "M",
+      "branch": "feat/d1-02-contracts",
+      "estimate_basis": "d1_hours",
+      "covers": [
+        "ST-API-01",
+        "ST-API-03",
+        "ST-API-06"
+      ],
+      "refs": [
+        "Master §06",
+        "Master §03 Detector-Port",
+        "Schnittstellen I-1 bis I-6"
+      ]
+    },
+    {
+      "id": "D1-03",
+      "title": "Normalizer mit Offset-Mapping und Regel-Scanner",
+      "epic": "PRIV",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-02"
+      ],
+      "estimate_pd": 0.75,
+      "requirements": [
+        "P03",
+        "FR-017",
+        "FR-018",
+        "FR-019",
+        "FR-020",
+        "FR-023",
+        "PRV-034",
+        "PRV-055",
+        "PRV-056",
+        "PRV-057",
+        "PRV-058",
+        "PRV-059",
+        "PRV-060",
+        "PRV-061",
+        "PRV-062",
+        "PRV-063",
+        "PRV-068",
+        "PRV-069"
+      ],
+      "tests": [
+        "T01",
+        "T02",
+        "unit: positive, negative und Grenzfälle je Erkenner gegen T01-/T02-Fixtures",
+        "unit: Property-Test Offset-Mapping"
+      ],
+      "acceptance": [
+        "NFKC-Analyseansicht mit Offset-Mapping; Zero-Width-Zeichen erkannt; Mappingfehler führt zur Sperre",
+        "Erkenner E-Mail, Telefon CH und international, IBAN (MOD-97), AHV13 (756, EAN-13), Karte (Luhn), Schlüsselformate über Präfixe, IPv4/IPv6, Vertraulichkeitsmarker, eigene Begriffe der Richtlinie",
+        "Ungültige Prüfziffer ergibt heuristischen Treffer, keine Freigabe",
+        "Offsets als Unicode-Codepoints, halboffen",
+        "Kein Treffertext in Ausnahmen oder repr"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 6,
+      "size": "L",
+      "branch": "feat/d1-03-normalizer-rule-scanner",
+      "estimate_basis": "d1_hours",
+      "covers": [
+        "ST-RULE-01",
+        "ST-RULE-02",
+        "ST-RULE-03",
+        "ST-RULE-04",
+        "ST-RULE-05",
+        "ST-RULE-06",
+        "ST-RULE-07",
+        "ST-RULE-08",
+        "ST-RULE-09",
+        "ST-RULE-11",
+        "ST-RULE-14",
+        "ST-RULE-15"
+      ],
+      "refs": [
+        "Master §03 Detektion",
+        "Charter §13 Erkennung"
+      ]
+    },
+    {
+      "id": "D1-04",
+      "title": "Policy Engine: Datenklassen, Rangfolge, versionierte Richtlinie, Fail closed",
+      "epic": "POL",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-02"
+      ],
+      "estimate_pd": 0.38,
+      "requirements": [
+        "P04",
+        "FR-025",
+        "FR-026",
+        "FR-027",
+        "PRV-001",
+        "PRV-002",
+        "PRV-003",
+        "PRV-004",
+        "PRV-005",
+        "PRV-006",
+        "PRV-007",
+        "PRV-008",
+        "PRV-037",
+        "PRV-038",
+        "PRV-072",
+        "PRV-076",
+        "PRV-077",
+        "PRV-083",
+        "PRV-084"
+      ],
+      "tests": [
+        "T03",
+        "T09",
+        "T21",
+        "T26",
+        "unit: Entscheidungstabelle je Datenklasse und Kombinationen",
+        "unit: Versuch, SECRET auf ALLOW zu setzen, wird abgelehnt"
+      ],
+      "acceptance": [
+        "Standardwerte §03: SECRET, HIGH_RISK, CH_ID, CONFIDENTIAL → BLOCK; FINANCIAL → REDACT; CONTACT, PERSON → PSEUDONYMIZE",
+        "Rangfolge BLOCK > REDACT > PSEUDONYMIZE > ALLOW; Überlappung: stärkste Aktion, längster Span, stabiler Tie-Breaker",
+        "Modell- oder Heuristiktreffer heben keinen Regeltreffer auf",
+        "Plattform-Minimum (BLOCK für SECRET, CH_ID) nicht abschwächbar",
+        "Fehlende oder ungültige Richtlinie, unbekannte Klasse, uncertain → BLOCK"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 3,
+      "size": "M",
+      "branch": "feat/d1-04-policy-engine",
+      "estimate_basis": "d1_hours",
+      "covers": [
+        "ST-RULE-14"
+      ],
+      "refs": [
+        "Master §03 Datenklassen, Policy-Format, Fail closed"
+      ]
+    },
+    {
+      "id": "D1-05",
+      "title": "Transformer, Egress-Recheck und Antwortprüfung",
+      "epic": "PRIV",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-02",
+        "D1-03",
+        "D1-04"
+      ],
+      "estimate_pd": 0.5,
+      "requirements": [
+        "P07",
+        "FR-036",
+        "PRV-040",
+        "PRV-041",
+        "PRV-042",
+        "PRV-086",
+        "PRV-087",
+        "PRV-088",
+        "PRV-089",
+        "PRV-090",
+        "PRV-091",
+        "PRV-092",
+        "PRV-093",
+        "PRV-094",
+        "PRV-095",
+        "PRV-096",
+        "PRV-097",
+        "PRV-100",
+        "PRV-101"
+      ],
+      "tests": [
+        "T01",
+        "T03",
+        "T04",
+        "T23",
+        "unit: Beispiel §03 Transformation",
+        "unit: Kollision mit nutzereigenem [PERSON_1]",
+        "unit: Antwort mit neuer synthetischer IBAN wird redigiert"
+      ],
+      "acceptance": [
+        "Platzhalter [PERSON_1], [EMAIL_1] usw. nach erstem Auftreten; gleiche Entität gleicher Platzhalter",
+        "Nutzereigene Platzhalter im Eingabetext neutralisiert",
+        "Recheck scannt den transformierten Text erneut; jeder Treffer ausser eigenen Platzhaltern → BLOCK",
+        "Antwortprüfung: bekannte Platzhalter zulässig, neue sensible Daten redigiert oder gesperrt; keine Rückübersetzung",
+        "Jede Ausnahme in der Fassade ergibt BLOCK bzw. PRIVACY_UNAVAILABLE",
+        "Kein Mapping überlebt den Aufruf"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 4,
+      "size": "M",
+      "branch": "feat/d1-05-transformer-egress-output",
+      "estimate_basis": "d1_hours",
+      "refs": [
+        "Master §02 Schritte 4, 5, 7",
+        "Master §03 Transformation, Output"
+      ]
+    },
+    {
+      "id": "D1-06",
+      "title": "Detector-Port: optionaler Ollama-Klassifizierer und gekennzeichnete Namensheuristik",
+      "epic": "PRIV",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-02"
+      ],
+      "estimate_pd": 0.38,
+      "requirements": [
+        "P03",
+        "FR-014",
+        "FR-015",
+        "PRV-012",
+        "PRV-013",
+        "PRV-014",
+        "PRV-015",
+        "PRV-016",
+        "PRV-020",
+        "PRV-021",
+        "PRV-022",
+        "PRV-023",
+        "PRV-025",
+        "PRV-026",
+        "PRV-027",
+        "PRV-028",
+        "PRV-029",
+        "PRV-030",
+        "PRV-031",
+        "PRV-037",
+        "PRV-044",
+        "PRV-045",
+        "PRV-046",
+        "PRV-047",
+        "PRV-048"
+      ],
+      "tests": [
+        "T16",
+        "T17",
+        "unit: skriptbarer Klassifizierer mit Timeout, ungültigem JSON, Span ausserhalb des Texts, widersprüchlichen Spans",
+        "manual: Ollama real vor der Vorführung, nicht in CI"
+      ],
+      "acceptance": [
+        "Heuristik liefert source=heuristic; die Oberfläche kann das anzeigen",
+        "Ollama-Adapter nur mit konfigurierter interner Adresse, kein Modelldownload, strikte Schemaprüfung, Zitat mit eindeutiger Positionsauflösung, Text als untrusted data",
+        "Timeout, Schemafehler, ungültige oder erfundene Spans, status != complete → BLOCK bzw. 503",
+        "Keine Modellantwort in Logs"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 3,
+      "size": "M",
+      "branch": "feat/d1-06-detector-adapters",
+      "estimate_basis": "d1_hours",
+      "refs": [
+        "Master §03 Lokaler KI-Classifier, Detector-Port",
+        "Charter H4"
+      ]
+    },
+    {
+      "id": "D1-07",
+      "title": "Provider-Port: Demo-Anbieter ohne Netzwerk, Adapter OpenAI, Anthropic, Google Gemini",
+      "epic": "ROUTE",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-02"
+      ],
+      "estimate_pd": 0.62,
+      "requirements": [
+        "P05",
+        "FR-028",
+        "FR-030",
+        "SEC-006",
+        "SEC-016",
+        "SEC-017",
+        "SEC-023",
+        "SEC-037",
+        "SEC-082",
+        "QA-008"
+      ],
+      "tests": [
+        "T04",
+        "T07",
+        "T10",
+        "api: Fake Provider mit Timeout, 429, ungültigem JSON, Toolcall-Antwort",
+        "api: Adapter-Mapping je Anbieter mit aufgezeichneten synthetischen Antworten"
+      ],
+      "acceptance": [
+        "Demo-Anbieter antwortet deterministisch im Prozess und gibt empfangene Platzhalter sichtbar zurück; keine Netzwerkverbindung",
+        "Payload neu aus Allowlist aufgebaut; fester Endpunkt je Adapter, keine Redirects, kein Client-URL-Feld",
+        "Antwort vollständig gepuffert und schemageprüft; Toolcall oder ungültiges Schema → Fehler",
+        "Anbieterfehler als PROVIDER_ERROR/PROVIDER_TIMEOUT ohne Anbietertext; kein automatischer Retry, kein Fallback",
+        "Echte Anbieter in der Standardkonfiguration deaktiviert"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 5,
+      "size": "L",
+      "branch": "feat/d1-07-provider-adapters",
+      "estimate_basis": "d1_hours",
+      "covers": [
+        "ST-API-02",
+        "ST-API-12"
+      ],
+      "refs": [
+        "Master §02 Schritte 6, 7",
+        "Master §04 SSRF",
+        "Charter §9, §13, H7"
+      ]
+    },
+    {
+      "id": "D1-08",
+      "title": "Data Plane: Chat-Completions, Modelle, Privacy-Vorschau",
+      "epic": "API",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-02",
+        "D1-05",
+        "D1-07",
+        "D1-09"
+      ],
+      "estimate_pd": 0.62,
+      "requirements": [
+        "P06",
+        "P10",
+        "API-009",
+        "API-011",
+        "API-012",
+        "API-013",
+        "API-014",
+        "API-015",
+        "API-016",
+        "API-017",
+        "API-018",
+        "API-019",
+        "API-020",
+        "API-021",
+        "API-025",
+        "API-026",
+        "API-027",
+        "API-028",
+        "API-031",
+        "API-032",
+        "API-033",
+        "API-034",
+        "API-037",
+        "API-061",
+        "API-063",
+        "API-064",
+        "FR-031",
+        "FR-044",
+        "PRV-082",
+        "PRV-085",
+        "SEC-021",
+        "SEC-086",
+        "SEC-090"
+      ],
+      "tests": [
+        "T01",
+        "T03",
+        "T06",
+        "T07",
+        "T11",
+        "T14",
+        "T25",
+        "T30",
+        "api: Fehlerkatalog aus epic-01-gateway-api.md Abschnitt 5"
+      ],
+      "acceptance": [
+        "Grenzen: Body ≤ 64 KiB (413), ≤ 30 Nachrichten, max_tokens ≤ 2048, nur user/assistant, stream:false; tools, Bilder, Dateien, response_format ausser Text → 400",
+        "Reihenfolge gemäss §02: Limits, Richtlinien-Momentaufnahme, Prüfung, Recheck, Audit-Start, Anbieter, Antwortprüfung, Audit-Ende, Antwort",
+        "Header X-Request-Id, X-Privacy-Decision, X-Policy-Version, Cache-Control: no-store",
+        "BLOCK → 403 POLICY_BLOCKED ohne Anbieteraufruf",
+        "Vorschau ohne Anbieteraufruf und ohne Persistenz; nur decision, category_counts, transformed_text (nicht bei BLOCK); Limit mit 429 und Retry-After",
+        "/v1/models zeigt nur freigegebene Aliase ohne Endpunkt"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 5,
+      "size": "L",
+      "branch": "feat/d1-08-data-plane",
+      "estimate_basis": "d1_hours",
+      "covers": [
+        "ST-API-04",
+        "ST-API-05",
+        "ST-API-06",
+        "ST-API-07",
+        "ST-API-08",
+        "ST-API-09",
+        "ST-API-10",
+        "ST-API-11",
+        "ST-API-13",
+        "ST-API-16",
+        "ST-API-17",
+        "ST-API-18"
+      ],
+      "refs": [
+        "Master §02 Request Lifecycle",
+        "Master §06 Data Plane, Fehlervertrag"
+      ]
+    },
+    {
+      "id": "D1-09",
+      "title": "Persistenz SQLite: Richtlinien, Protokoll (Metadaten), API-Schlüssel, Anbieter, Nutzung",
+      "epic": "DB",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-01",
+        "D1-02"
+      ],
+      "estimate_pd": 0.5,
+      "requirements": [
+        "P01",
+        "P08",
+        "FR-007",
+        "FR-010",
+        "FR-037",
+        "FR-041",
+        "SEC-069",
+        "SEC-070",
+        "SEC-071",
+        "SEC-072",
+        "SEC-073",
+        "SEC-083",
+        "SEC-084",
+        "DAT-004",
+        "DAT-005",
+        "DAT-016",
+        "DAT-018"
+      ],
+      "tests": [
+        "T09",
+        "T27",
+        "integration: Schema-Test ohne Textspalte",
+        "integration: widerrufener Schlüssel abgelehnt; Digest ohne Pepper nicht reproduzierbar"
+      ],
+      "acceptance": [
+        "Tabellen policies (unveränderlich, version, digest), policy_activations, request_events (nur §04-Allowlist), api_keys (Präfix, HMAC-SHA256 mit Pepper, revoked_at), provider_configs (nur secret_ref), usage_daily, admin_events",
+        "Schlüssel mit mindestens 256 Bit Zufall, Geheimnis einmal zurückgegeben, konstantzeitlicher Vergleich, Widerruf sofort wirksam",
+        "Keine Spalte für Text, Treffer oder Prompt-Hash",
+        "Migration per Alembic; Start legt Standardrichtlinie Version 1 an; tenant_id mit festem Wert"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 4,
+      "size": "M",
+      "branch": "feat/d1-09-sqlite-store",
+      "estimate_basis": "d1_hours",
+      "secondary_epics": [
+        "AUD",
+        "COST"
+      ],
+      "refs": [
+        "Master §05",
+        "Master §04 Auth und Schlüssel, Audit und Fehler",
+        "Charter §13 Speicher"
+      ]
+    },
+    {
+      "id": "D1-10",
+      "title": "Demo-Administrator-Anmeldung (Session, CSRF) und Control-Plane-Endpunkte",
+      "epic": "IAM",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-09"
+      ],
+      "estimate_pd": 0.38,
+      "requirements": [
+        "P01",
+        "P08",
+        "FR-010",
+        "FR-038",
+        "API-039",
+        "API-040",
+        "API-041",
+        "API-042",
+        "API-043",
+        "API-044",
+        "API-045",
+        "API-046",
+        "API-047",
+        "API-048",
+        "API-049",
+        "API-050",
+        "API-054",
+        "SEC-013",
+        "SEC-032",
+        "SEC-045",
+        "SEC-046",
+        "UX-059",
+        "UX-060"
+      ],
+      "tests": [
+        "T06",
+        "T28",
+        "api: ohne Session 401, ohne CSRF 403, API-Schlüssel auf Verwaltungsendpunkt 403",
+        "api: Schlüssel erstellen, einmal anzeigen, widerrufen, danach 401 auf der Data Plane"
+      ],
+      "acceptance": [
+        "Passwort nur aus Konfiguration, konstantzeitlicher Vergleich, Anmeldeversuche begrenzt",
+        "Cookie HttpOnly, SameSite=Strict, Secure (nur für localhost abschaltbar); X-CSRF-Token bei jeder Mutation und rohtexttragenden Session-Anfrage",
+        "Verwaltungsendpunkte akzeptieren keinen API-Schlüssel",
+        "Jede Mutation erzeugt einen admin_events-Eintrag ohne Inhalte",
+        "Health ohne Konfigurationsdetails"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 3,
+      "size": "M",
+      "branch": "feat/d1-10-admin-control-plane",
+      "estimate_basis": "d1_hours",
+      "secondary_epics": [
+        "API"
+      ],
+      "refs": [
+        "Charter §13 Anmeldung, Control Plane",
+        "Master §06 Control Plane"
+      ]
+    },
+    {
+      "id": "D1-11",
+      "title": "Weboberfläche Ausprobieren: Eingabe, Vorschau, Entscheidung, Antwort",
+      "epic": "UI",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-02",
+        "D1-08"
+      ],
+      "estimate_pd": 0.62,
+      "requirements": [
+        "P06",
+        "FR-032",
+        "UX-011",
+        "UX-012",
+        "UX-013",
+        "UX-014",
+        "UX-015",
+        "UX-016",
+        "UX-017",
+        "UX-018",
+        "UX-019",
+        "UX-020",
+        "UX-021",
+        "UX-022",
+        "UX-023",
+        "UX-024",
+        "UX-025",
+        "UX-026",
+        "PRV-099",
+        "UX-048",
+        "UX-049",
+        "UX-050",
+        "UX-051",
+        "UX-052",
+        "UX-053",
+        "UX-054",
+        "UX-055",
+        "UX-056",
+        "UX-057"
+      ],
+      "tests": [
+        "T13",
+        "T29",
+        "component: Komponententests gegen Mock (I-6)",
+        "e2e: Pfade in D1-13",
+        "security: kein Browser-Speicher (CL-07)"
+      ],
+      "acceptance": [
+        "Zustände prüft / verarbeitet / Antwort / gesperrt / Fehler, ohne Umgehungsschaltfläche",
+        "Kategorien und Hinweis ohne Rohwerte; Platzhalter erklärt, keine Rückübersetzung",
+        "Verlauf nur im Arbeitsspeicher, kein localStorage/IndexedDB; Neuladen löscht",
+        "Antwort als escapeter Text, kein HTML, keine Link-Vorschau",
+        "Hinweise «Demo» und «Erkennung nicht lückenlos» sichtbar",
+        "Tastaturbedienung, Fokusring 3px, 1280/768/390 px, hell und dunkel"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 5,
+      "size": "L",
+      "branch": "feat/d1-11-web-playground",
+      "estimate_basis": "d1_hours",
+      "refs": [
+        "Charter §12, §13 Oberfläche",
+        "Master §07 User Journey, UX Acceptance"
+      ]
+    },
+    {
+      "id": "D1-12",
+      "title": "Weboberfläche Verwaltung: Übersicht, Richtlinie, Anbieter, API-Schlüssel, Protokoll, Anmeldung",
+      "epic": "UI",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-02",
+        "D1-10"
+      ],
+      "estimate_pd": 0.75,
+      "requirements": [
+        "P08",
+        "UX-027",
+        "UX-029",
+        "UX-030",
+        "UX-033",
+        "UX-036",
+        "UX-039",
+        "UX-040",
+        "UX-043",
+        "UX-045",
+        "UX-046",
+        "UX-047",
+        "UX-053"
+      ],
+      "tests": [
+        "component: Komponententests gegen Mock",
+        "e2e: Verwaltungspfade in D1-13"
+      ],
+      "acceptance": [
+        "Übersicht nur aggregiert (Anfragen, Sperrquote, Kategorien, Anbieterstatus)",
+        "Richtlinie: Aktion je Datenklasse und eigene Begriffe bearbeiten, neue Version anlegen und aktivieren; Plattform-Minimum nicht editierbar",
+        "Anbieter: Demo-Anbieter aktiv; Schlüssel echter Anbieter write-only, nie wieder angezeigt",
+        "API-Schlüssel erstellen mit einmaliger Anzeige und Kopieren auf Klick, widerrufen",
+        "Protokoll: Zeit, Entscheidung, Route, Richtlinienversion, Request-ID, keine Inhalte",
+        "Leere, ladende und Fehlerzustände mit nächstem Schritt"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 6,
+      "size": "L",
+      "branch": "feat/d1-12-web-admin",
+      "estimate_basis": "d1_hours",
+      "refs": [
+        "Charter §13 Oberfläche",
+        "Master §07 Admin Screens"
+      ]
+    },
+    {
+      "id": "D1-13",
+      "title": "End-to-End- und Kanarientests, Demo-Drehbuch, Startanleitung",
+      "epic": "QA",
+      "release": "D1",
+      "priority": "must",
+      "depends_on": [
+        "D1-06",
+        "D1-08",
+        "D1-11",
+        "D1-12"
+      ],
+      "estimate_pd": 0.62,
+      "requirements": [
+        "FR-024",
+        "SEC-034",
+        "NFR-015",
+        "QA-001",
+        "QA-002",
+        "QA-003",
+        "QA-008"
+      ],
+      "tests": [
+        "T01",
+        "T08",
+        "T29",
+        "e2e: Anmelden, Ausprobieren, Vorschau, Senden an Demo-Anbieter, Sperre bei AHV, Schlüssel per API nutzen, Richtlinienänderung wirkt",
+        "security: Kanarien canary_leak_d1 (CL-01, -02, -03, -04, -06, -07, -10, -13, -16, PK-1, PK-2) im PR-Gate"
+      ],
+      "acceptance": [
+        "E2E-Durchstich gemäss Drehbuch grün, mit Demo-Anbieter ohne Netzwerk",
+        "Kanarien-Pflichtfälle im PR-Gate, Laufzeit ≤ 3 min (Annahme)",
+        "Drehbuch mit synthetischen Beispieltexten, erwarteten Ergebnissen und angesagten Grenzen",
+        "Startanleitung für frischen Rechner, einmal von einer Person ausserhalb des Teams durchgespielt"
+      ],
+      "type": "demo",
+      "source": "docs/backlog/release-d1-demo.md",
+      "estimate_h": 5,
+      "size": "L",
+      "branch": "feat/d1-13-e2e-canary-runbook",
+      "estimate_basis": "d1_hours",
+      "refs": [
+        "Charter §13 Qualität",
+        "Master §04 PII-Leak",
+        "docs/quality/suiten/kanarien-lecktests.md"
+      ]
+    },
+    {
+      "id": "DISC-01",
+      "title": "Kundeninterviews und Wettbewerbsvergleich (Ergebnisse nur im internen Bereich)",
+      "epic": "DISC",
+      "release": "R0",
+      "priority": "must",
+      "depends_on": [],
+      "estimate_pd": 10,
+      "requirements": [
+        "CON-016",
+        "CON-017",
+        "CON-018",
+        "CON-019",
+        "CON-020",
+        "CON-021",
+        "CON-022"
+      ],
+      "tests": [
+        "review: Discovery-Summary gegen CON-016 bis CON-021 geprüft"
+      ],
+      "acceptance": [
+        "Interviews aus mindestens drei Branchen ohne vertrauliche Beispiele durchgeführt",
+        "Im Repo nur neutrale Pilotkriterien; Ergebnisse, Preise und Wettbewerb im internen Bereich",
+        "Soll-Ist-Vergleich der qualifizierten Pilotinteressen ausgewiesen"
+      ],
+      "type": "spec",
+      "spec_done": "Bedarf/ICP und Pilotkriterien",
+      "refs": [
+        "Master §01 Discovery",
+        "Charter §4"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "PRIV-04",
+      "title": "Local-AI-Spike auswerten als Grundlage für ADR-003 und Holdout-Struktur",
+      "epic": "PRIV",
+      "release": "R0",
+      "priority": "must",
+      "depends_on": [],
+      "estimate_pd": 2,
+      "requirements": [
+        "PRV-024",
+        "PRV-050",
+        "CON-042",
+        "CON-046",
+        "QA-005",
+        "QA-006"
+      ],
+      "tests": [
+        "T20",
+        "review: Spike-Bericht mit Messwerten und Grenzen"
+      ],
+      "acceptance": [
+        "Messergebnisse des Spikes mit Hardware, Modell, Version und Grenzen dokumentiert",
+        "Struktur des Holdout-Korpus (Kalibrierung und Holdout getrennt) festgelegt",
+        "Keine Modellwahl ohne Benchmark (PRV-024)"
+      ],
+      "type": "task",
+      "spec_ticket": "PRIV-01",
+      "refs": [
+        "Master §03 Modellvergleich",
+        "Master §12 Erster Sprint",
+        "Release-Plan §5.2"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "ARCH-01",
+      "title": "ADRs 001–008, Datenfluss und Threat Model auf Stand nach D1",
+      "epic": "ARCH",
+      "release": "R0",
+      "priority": "must",
+      "depends_on": [
+        "DISC-01",
+        "PRIV-04",
+        "D1-13"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "CON-007",
+        "CON-044",
+        "CON-045",
+        "SEC-027",
+        "SEC-031"
+      ],
+      "tests": [
+        "review: alle acht ADRs mit Alternativen, Tradeoffs, Entscheidung, Owner, Validierung"
+      ],
+      "acceptance": [
+        "ADR-001 bis ADR-008 im Status «entschieden» mit Owner und Validierung",
+        "ADR-002 (IdP) und ADR-005 (RLS) als Voraussetzung für R2 entschieden",
+        "Threat Model und Datenflüsse auf Stand nach D1"
+      ],
+      "type": "spec",
+      "spec_done": "Review",
+      "spec_depends_on": [
+        "DISC-01"
+      ],
+      "change_note": "Zusätzlich PRIV-04 (Input ADR-003) und D1-13 (Stand nach D1).",
+      "refs": [
+        "Master §02 ADRs",
+        "Master §04"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "ARCH-02",
+      "title": "Register der D1-Abkürzungen mit Ablöseticket je Abkürzung",
+      "epic": "ARCH",
+      "release": "R0",
+      "priority": "should",
+      "depends_on": [
+        "D1-13"
+      ],
+      "estimate_pd": 1,
+      "requirements": [
+        "SEC-076",
+        "DAT-001",
+        "CON-006"
+      ],
+      "tests": [
+        "review: jede D1-Abkürzung hat Eintrag mit Ziel-Release und Ablöseticket"
+      ],
+      "acceptance": [
+        "Demo-Passwortanmeldung (→ IAM-01), SQLite (→ DB-01), Namensheuristik (→ PRIV-01), Prozesslokales Vorschau-Limit (→ COST-01) erfasst",
+        "Jeder Eintrag nennt Ziel-Release und Ticket-ID aus diesem Backlog"
+      ],
+      "type": "task",
+      "refs": [
+        "Charter §13",
+        "Release-Plan ÄV-05, §10 Punkt 4"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "SEC-01",
+      "title": "CI-Lieferkettenprüfungen: Secret-Scan, SCA, SBOM, Lizenzscan, SAST als Merge-Gate",
+      "epic": "SEC",
+      "release": "R0",
+      "priority": "must",
+      "depends_on": [
+        "ARCH-01",
+        "D1-01"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "SEC-042",
+        "SEC-055",
+        "SEC-056",
+        "SEC-057",
+        "SEC-058",
+        "SEC-059",
+        "SEC-060",
+        "OPS-043",
+        "CON-012"
+      ],
+      "tests": [
+        "ci: bewusst eingebautes Test-Finding (offensichtlich unechtes Fake-Secret, Lizenzverstoss) blockiert den Merge"
+      ],
+      "acceptance": [
+        "Secret-Scan, SCA, SBOM, Lizenzscan und SAST laufen bei jedem PR",
+        "Jedes Finding der Stufe hoch oder kritisch blockiert den Merge",
+        "SBOM als CI-Artefakt je Build"
+      ],
+      "type": "spec",
+      "spec_done": "Pipeline blockiert Findings",
+      "spec_depends_on": [
+        "ARCH-01"
+      ],
+      "change_note": "Baut auf dem Repo-Skelett aus D1-01 auf.",
+      "refs": [
+        "Master §04 Supply Chain",
+        "Master §08 CI/CD"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "DB-02",
+      "title": "Migrationen mit tenant_id und Standardmandant (Vorbereitung RLS)",
+      "epic": "DB",
+      "release": "R0",
+      "priority": "must",
+      "depends_on": [
+        "D1-09",
+        "SEC-01"
+      ],
+      "estimate_pd": 2,
+      "requirements": [
+        "DAT-002",
+        "DAT-003",
+        "DAT-004",
+        "DAT-006",
+        "DAT-022",
+        "DAT-023",
+        "OPS-048"
+      ],
+      "tests": [
+        "integration: jede mandantenbezogene Tabelle hat tenant_id NOT NULL",
+        "integration: Migration up/down (expand/contract)"
+      ],
+      "acceptance": [
+        "Alle mandantenbezogenen Tabellen tragen tenant_id; ein Standardmandant",
+        "Mandantenkontext nur serverseitig gesetzt, nie aus Client-Headern",
+        "Zusammengesetzte Schlüssel (tenant_id, id) vorbereitet"
+      ],
+      "type": "task",
+      "change_note": "Neu gemäss Release-Plan ÄV-01; DB-01 (RLS) bleibt in R2.",
+      "refs": [
+        "Master §05",
+        "Release-Plan ÄV-01"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "OPS-02",
+      "title": "Lokale Umgebung mit Docker Compose, Fake Provider und synthetischen Fixtures",
+      "epic": "OPS",
+      "release": "R0",
+      "priority": "should",
+      "depends_on": [
+        "D1-01",
+        "ST-API-02"
+      ],
+      "estimate_pd": 2,
+      "requirements": [
+        "OPS-007",
+        "OPS-008",
+        "OPS-011",
+        "QA-001"
+      ],
+      "tests": [
+        "ci: Compose-Start in ephemerer CI-Umgebung mit Smoke-Test"
+      ],
+      "acceptance": [
+        "docker compose up startet Gateway und Fake Provider mit synthetischen Fixtures",
+        "CI-Umgebung ephemer; keine Produktionsdaten"
+      ],
+      "type": "task",
+      "refs": [
+        "Master §08 Environments"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "ST-API-01",
+      "title": "OpenAPI-3.1-Vertrag im Repo",
+      "epic": "API",
+      "release": "R0",
+      "priority": "must",
+      "depends_on": [
+        "ARCH-01",
+        "SEC-01",
+        "D1-02"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "API-001",
+        "API-002",
+        "API-003",
+        "API-004",
+        "CON-040"
+      ],
+      "tests": [
+        "contract: Vertragstest (Done-Kriterium API-01)"
+      ],
+      "acceptance": [
+        "OpenAPI-3.1-Vertrag reviewt und eingefroren; D1-Ausschnitt ist Teilmenge",
+        "Alle Kriterien AK-01.x der Story ST-API-01 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "M",
+      "stage": "S1",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-02",
+      "title": "Fake Provider für Vertragstests",
+      "epic": "API",
+      "release": "R0",
+      "priority": "must",
+      "depends_on": [
+        "SEC-01",
+        "D1-07"
+      ],
+      "estimate_pd": 2,
+      "requirements": [
+        "QA-008"
+      ],
+      "tests": [
+        "T01",
+        "T03",
+        "T07",
+        "T08",
+        "T10"
+      ],
+      "acceptance": [
+        "Fake Provider zeichnet prüfbar auf, ob und mit welchem Inhalt er aufgerufen wurde",
+        "Alle Kriterien AK-02.x der Story ST-API-02 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "S",
+      "stage": "S1",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-03",
+      "title": "Einheitlicher Fehlervertrag",
+      "epic": "API",
+      "release": "R0",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-01"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "API-057",
+        "API-058",
+        "API-059",
+        "API-060",
+        "API-061",
+        "API-062",
+        "API-063",
+        "API-064",
+        "API-065",
+        "API-066",
+        "API-067",
+        "API-068",
+        "PRV-092",
+        "SEC-023"
+      ],
+      "tests": [
+        "T07",
+        "T08",
+        "T10"
+      ],
+      "acceptance": [
+        "Fehlerhülle und Codes gemäss §06; keine Rohpayloads, keine Provider-Fehlertexte",
+        "Alle Kriterien AK-03.x der Story ST-API-03 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "M",
+      "stage": "S1",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper",
+      "change_note": "Statuscodes ausserhalb §06 bleiben Änderungsvorschlag bis zur Vertragsfreigabe."
+    },
+    {
+      "id": "API-01",
+      "title": "Abschluss API-Vertrag: Schema, Limits, Fake Provider, Vertragsreview",
+      "epic": "API",
+      "release": "R0",
+      "priority": "must",
+      "depends_on": [
+        "SEC-01",
+        "ST-API-01",
+        "ST-API-02",
+        "ST-API-03"
+      ],
+      "estimate_pd": 1,
+      "requirements": [
+        "API-003",
+        "PRV-102",
+        "FR-031"
+      ],
+      "tests": [
+        "contract: Vertragstests gegen Fake Provider grün",
+        "review: Vertragsreview protokolliert"
+      ],
+      "acceptance": [
+        "OpenAPI-Vertrag reviewt und eingefroren",
+        "Vertrags- und Negativtests gegen den Fake Provider grün",
+        "Alle D1-Tests bleiben grün (Regression)"
+      ],
+      "type": "spec",
+      "spec_done": "Vertrag + negative Tests",
+      "spec_depends_on": [
+        "DB-01"
+      ],
+      "change_note": "DB-01 wandert nach R2 (Release-Plan ÄV-01); API-01 ist hier Abschlussticket der Stories ST-API-01 bis -03.",
+      "refs": [
+        "Master §06",
+        "Master §11"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "PRIV-01",
+      "title": "Klassifikator über Detector-Port: gepinnte Versionen, DE/EN/FR, Sprach-Gate",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "API-01",
+        "D1-06",
+        "PRIV-04"
+      ],
+      "estimate_pd": 8,
+      "requirements": [
+        "P03",
+        "FR-014",
+        "FR-015",
+        "FR-016",
+        "FR-021",
+        "FR-022",
+        "PRV-012",
+        "PRV-013",
+        "PRV-014",
+        "PRV-015",
+        "PRV-016",
+        "PRV-017",
+        "PRV-018",
+        "PRV-019",
+        "PRV-020",
+        "PRV-021",
+        "PRV-022",
+        "PRV-023",
+        "PRV-024",
+        "PRV-025",
+        "PRV-026",
+        "PRV-027",
+        "PRV-028",
+        "PRV-029",
+        "PRV-030",
+        "PRV-031",
+        "PRV-032",
+        "PRV-033",
+        "PRV-044",
+        "PRV-045",
+        "PRV-046",
+        "PRV-047",
+        "PRV-048",
+        "PRV-049",
+        "PRV-067"
+      ],
+      "tests": [
+        "T01",
+        "T16",
+        "T17",
+        "T18",
+        "T19",
+        "T24"
+      ],
+      "acceptance": [
+        "Modell-, Runtime-, Schema- und Prompt-Version sowie Digest gepinnt; kein Laufzeit-Download, kein externer Fallback",
+        "DE/EN/FR unterstützt; unbekannte Sprache auf externer Route gesperrt",
+        "Timeout, OOM, Schemafehler, Überlänge oder Trunkierung → Sperre",
+        "Namensheuristik aus D1 abgelöst oder als Fallback nur sperrend"
+      ],
+      "type": "spec",
+      "spec_done": "T01/T02, T16–T20",
+      "change_note": "Regelteil von PRIV-01 liegt in ST-RULE-01 bis -16 (Release-Plan §10 Punkt 3).",
+      "refs": [
+        "Master §03 Lokaler KI-Classifier, Detektion"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "PRIV-05",
+      "title": "Modellbenchmark 4B/8B gegen Regel-Baseline mit synthetischem Holdout",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "PRIV-01",
+        "ST-RULE-16"
+      ],
+      "estimate_pd": 8,
+      "requirements": [
+        "PRV-050",
+        "PRV-051",
+        "PRV-052",
+        "PRV-053",
+        "PRV-054",
+        "NFR-002",
+        "NFR-003",
+        "NFR-004",
+        "NFR-007",
+        "NFR-008",
+        "NFR-009",
+        "NFR-010",
+        "NFR-011",
+        "NFR-012",
+        "NFR-013",
+        "NFR-016",
+        "QA-009",
+        "QA-010",
+        "QA-011",
+        "QA-012",
+        "QA-013",
+        "QA-014"
+      ],
+      "tests": [
+        "T20",
+        "review: Benchmarkbericht mit Konfidenzintervallen, Fehlerbeispielen und Grenzen"
+      ],
+      "acceptance": [
+        "Precision, Recall, F1 je Kategorie und Sprache, FN/FP getrennt, Leak-Rate am Fake Provider",
+        "p50/p95, Peak-VRAM/RAM, Durchsatz bei 10 parallelen Anfragen auf dokumentierter Hardware",
+        "Kleinstes Modell, das die Kriterien erfüllt; bei Verfehlung Kategorie/Route einschränken, keine tieferen Schwellen"
+      ],
+      "type": "task",
+      "spec_ticket": "PRIV-01",
+      "refs": [
+        "Master §03 Modellvergleich",
+        "Master §10 Erkennungsbenchmark"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "POL-01",
+      "title": "Policy-Compiler, unveränderliche Versionen, Plattform-Minimum, Rollback",
+      "epic": "POL",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "PRIV-01",
+        "D1-04"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "P04",
+        "FR-025",
+        "FR-026",
+        "FR-027",
+        "FR-041",
+        "PRV-074",
+        "PRV-075",
+        "PRV-076",
+        "PRV-077",
+        "PRV-078",
+        "PRV-079",
+        "PRV-081",
+        "PRV-083",
+        "PRV-084",
+        "DAT-036"
+      ],
+      "tests": [
+        "T09",
+        "T21",
+        "T26"
+      ],
+      "acceptance": [
+        "Policy-Definition strikt validiert und kompiliert; Version unveränderlich mit Digest",
+        "Plattform-Minimum durch Tenant-Regeln nicht abschwächbar",
+        "Rollback als neue Aktivierung; konsistente Version bei parallelen Requests"
+      ],
+      "type": "spec",
+      "spec_done": "T09",
+      "change_note": "Vier-Augen-Freigabe als POL-02 in R2.",
+      "refs": [
+        "Master §03 Policy-Format",
+        "docs/backlog/stories/epic-04-policy-transformation.md"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "PRIV-02",
+      "title": "Transformation und unabhängiger Egress-Recheck",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "POL-01",
+        "D1-05"
+      ],
+      "estimate_pd": 4,
+      "requirements": [
+        "PRV-040",
+        "PRV-041",
+        "PRV-042",
+        "PRV-086",
+        "PRV-087",
+        "PRV-088",
+        "PRV-089",
+        "PRV-090",
+        "PRV-091",
+        "PRV-092"
+      ],
+      "tests": [
+        "T01",
+        "T03",
+        "T08",
+        "T23"
+      ],
+      "acceptance": [
+        "Transformation nur über validierte Spans; Kollision mit nutzereigenen Platzhaltern neutralisiert",
+        "Recheck auf der neu aufgebauten Payload; Treffer → BLOCK ohne Providerverbindung",
+        "Kein Mapping-Speicher, keine Hashes, kein Original im Fehler"
+      ],
+      "type": "spec",
+      "spec_done": "T01/T03/T08",
+      "refs": [
+        "Master §03 Transformation"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "ROUTE-01",
+      "title": "Modell-Allowlist, OpenAI-kompatibler externer und lokaler Adapter, Secret Store",
+      "epic": "ROUTE",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "PRIV-02",
+        "D1-07"
+      ],
+      "estimate_pd": 6,
+      "requirements": [
+        "P05",
+        "FR-005",
+        "FR-028",
+        "FR-029",
+        "FR-030",
+        "SEC-006",
+        "SEC-016",
+        "SEC-017",
+        "SEC-018",
+        "SEC-019",
+        "SEC-020",
+        "SEC-037",
+        "SEC-038",
+        "SEC-039",
+        "SEC-082"
+      ],
+      "tests": [
+        "T07",
+        "T10"
+      ],
+      "acceptance": [
+        "Nur freigegebene Modellrouten nutzbar; Providervertrag und Route vor Versand geprüft",
+        "Feste Endpunkte, keine Redirects, kein automatischer Regionswechsel",
+        "Provider-Schlüssel nur im Secret Store, nie in DB, Log oder Antwort",
+        "Lokale Route als getrennte private Route"
+      ],
+      "type": "spec",
+      "spec_done": "T07/T10",
+      "refs": [
+        "Master §02 Lifecycle 6",
+        "Master §04 SSRF"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "PRIV-03",
+      "title": "Output-Filter ohne Reidentifikation",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ROUTE-01"
+      ],
+      "estimate_pd": 4,
+      "requirements": [
+        "P07",
+        "FR-035",
+        "FR-036",
+        "PRV-093",
+        "PRV-094",
+        "PRV-095",
+        "PRV-096",
+        "PRV-097",
+        "PRV-098",
+        "PRV-099",
+        "PRV-100",
+        "PRV-101"
+      ],
+      "tests": [
+        "T04",
+        "T13"
+      ],
+      "acceptance": [
+        "Vollständige Antwort gepuffert und geprüft; bekannte Platzhalter zulässig",
+        "Neue sensible Daten blockiert oder redigiert; Toolcalls und ungültige Schemas blockiert",
+        "Fehler im Output-Filter → keine Antwort, Ereignis dokumentiert"
+      ],
+      "type": "spec",
+      "spec_done": "T04/T13",
+      "refs": [
+        "Master §03 Output"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "AUD-01",
+      "title": "Audit-Start und -Abschluss, Schreibrolle ohne UPDATE/DELETE, Retention-Startwert",
+      "epic": "AUD",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "DB-02",
+        "D1-09"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "FR-037",
+        "SEC-083",
+        "SEC-084",
+        "SEC-085",
+        "SEC-086",
+        "SEC-087",
+        "SEC-088",
+        "SEC-089",
+        "SEC-090",
+        "DAT-018",
+        "DAT-032",
+        "DAT-040",
+        "DAT-048"
+      ],
+      "tests": [
+        "T03",
+        "T08",
+        "T14"
+      ],
+      "acceptance": [
+        "Ohne Audit-Start kein Egress; ohne Audit-Abschluss keine Antwort, Alarm, Start-Ereignis bleibt",
+        "Nur Allowlist-Felder; keine Treffertexte, Prompt-Hashes, Header",
+        "Audit-Zugriffe selbst protokolliert; Retention 90 Tage konfigurierbar"
+      ],
+      "type": "spec",
+      "spec_done": "T08/T14",
+      "spec_depends_on": [
+        "DB-01"
+      ],
+      "change_note": "DB-01 wandert nach R2 (ÄV-01); AUD-01 baut auf DB-02 und D1-09 auf. Muss vor erstem echten Provideraufruf abgeschlossen sein (Master §11).",
+      "refs": [
+        "Master §04 Audit und Fehler",
+        "Master §05 Retention"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "COST-01",
+      "title": "Quoten, Rate-Limits und Nutzungsübersicht (ein Mandant)",
+      "epic": "COST",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ROUTE-01"
+      ],
+      "estimate_pd": 4,
+      "requirements": [
+        "FR-038",
+        "FR-039",
+        "FR-040",
+        "SEC-051",
+        "SEC-052",
+        "SEC-053",
+        "SEC-054"
+      ],
+      "tests": [
+        "T11"
+      ],
+      "acceptance": [
+        "Rate- und Budgetlimits atomar durchgesetzt; 429 mit Retry-After",
+        "Zeit-, Concurrency-Limits und Circuit Breaker für Provideraufrufe",
+        "Nutzungsübersicht nur aggregiert"
+      ],
+      "type": "spec",
+      "spec_done": "T11",
+      "refs": [
+        "Master §04 DoS/Kosten"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "ST-API-04",
+      "title": "Ingress: Bodylimit und Medientyp",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-03"
+      ],
+      "estimate_pd": 2,
+      "requirements": [
+        "API-021",
+        "API-022",
+        "API-063",
+        "SEC-021"
+      ],
+      "tests": [
+        "T08",
+        "T11"
+      ],
+      "acceptance": [
+        "Body über 64 KiB → 413 vor dem Parsen; keine Requestbody-Logs",
+        "Alle Kriterien AK-04.x der Story ST-API-04 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "S",
+      "stage": "S1",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-05",
+      "title": "Authentisierung und Mandant am API-Rand (ein Mandant, ohne OIDC)",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-03",
+        "D1-09"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "API-007",
+        "API-008",
+        "API-051",
+        "API-059",
+        "API-060",
+        "FR-011",
+        "FR-013",
+        "SEC-010",
+        "SEC-073"
+      ],
+      "tests": [
+        "T05",
+        "T06"
+      ],
+      "acceptance": [
+        "Bearer-Gateway-Token geprüft; Mandant serverseitig bestimmt, nie aus Client-Headern",
+        "Alle Kriterien AK-05.x der Story ST-API-05 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "M",
+      "stage": "S1",
+      "d1_scope": "ja, ein Mandant",
+      "estimate_basis": "story_size_upper",
+      "spec_depends_on": [
+        "IAM-01",
+        "DB-01",
+        "ST-API-03"
+      ],
+      "change_note": "OIDC-Anteil wandert zu IAM-01 (R2); hier nur Gateway-API-Schlüssel und Standardmandant."
+    },
+    {
+      "id": "ST-API-06",
+      "title": "Strikter JSON-Parser",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-03",
+        "ST-API-04"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "API-005",
+        "API-006",
+        "API-058"
+      ],
+      "tests": [
+        "T07"
+      ],
+      "acceptance": [
+        "Unbekannte Felder und doppelte Schlüssel → 400 INVALID_REQUEST",
+        "Alle Kriterien AK-06.x der Story ST-API-06 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "M",
+      "stage": "S1",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-07",
+      "title": "Ablehnung nicht unterstützter Funktionen",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-06"
+      ],
+      "estimate_pd": 2,
+      "requirements": [
+        "API-011",
+        "API-012",
+        "API-013",
+        "API-014",
+        "API-015",
+        "API-016",
+        "API-017",
+        "API-018",
+        "FR-033",
+        "FR-034",
+        "SEC-022"
+      ],
+      "tests": [
+        "T07",
+        "T13"
+      ],
+      "acceptance": [
+        "stream:true, tools, Bilder, Dateien, system/developer-Rollen, response_format ausser Text → 400",
+        "Alle Kriterien AK-07.x der Story ST-API-07 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "S",
+      "stage": "S1",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-08",
+      "title": "Startlimits für Nachrichten und Tokens",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-06"
+      ],
+      "estimate_pd": 2,
+      "requirements": [
+        "API-019",
+        "API-020",
+        "API-022",
+        "API-023"
+      ],
+      "tests": [
+        "T07",
+        "T11"
+      ],
+      "acceptance": [
+        "max_tokens ≤ 2048, ≤ 30 Nachrichten, konfigurierbar",
+        "Alle Kriterien AK-08.x der Story ST-API-08 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "S",
+      "stage": "S1",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-09",
+      "title": "Chat-Completion: Erfolgspfad",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-02",
+        "ST-API-05",
+        "ST-API-06",
+        "ST-API-07",
+        "ST-API-08",
+        "PRIV-02",
+        "ROUTE-01"
+      ],
+      "estimate_pd": 10,
+      "requirements": [
+        "API-009",
+        "API-010",
+        "API-024",
+        "API-029",
+        "FR-031",
+        "PRV-085",
+        "PRV-093"
+      ],
+      "tests": [
+        "T01",
+        "T04",
+        "T07",
+        "T08"
+      ],
+      "acceptance": [
+        "Antwort im Format chat.completion; Provider sieht nur transformierten Text",
+        "Alle Kriterien AK-09.x der Story ST-API-09 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "L",
+      "stage": "S1, S3",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-10",
+      "title": "Response-Header",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-03",
+        "ST-API-09",
+        "POL-01"
+      ],
+      "estimate_pd": 2,
+      "requirements": [
+        "API-025",
+        "API-026",
+        "API-027",
+        "API-028",
+        "UX-058"
+      ],
+      "tests": [
+        "T08",
+        "T09"
+      ],
+      "acceptance": [
+        "X-Request-Id, X-Privacy-Decision, X-Policy-Version, Cache-Control: no-store",
+        "Alle Kriterien AK-10.x der Story ST-API-10 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "S",
+      "stage": "S1, S3",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-11",
+      "title": "Policy-Sperre und Ausfall der lokalen Prüfung",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-09",
+        "PRIV-01",
+        "POL-01",
+        "AUD-01"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "API-061",
+        "API-066",
+        "SEC-003",
+        "PRV-042",
+        "PRV-048",
+        "PRV-084"
+      ],
+      "tests": [
+        "T01",
+        "T03",
+        "T04"
+      ],
+      "acceptance": [
+        "403 POLICY_BLOCKED bzw. 503 PRIVACY_UNAVAILABLE ohne Providerverbindung",
+        "Alle Kriterien AK-11.x der Story ST-API-11 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "M",
+      "stage": "S2, S3",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-12",
+      "title": "Providerfehler sicher abbilden",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-09",
+        "ROUTE-01",
+        "PRIV-03"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "API-065",
+        "API-067",
+        "SEC-006",
+        "SEC-023"
+      ],
+      "tests": [
+        "T04",
+        "T10"
+      ],
+      "acceptance": [
+        "502/504 ohne Provider-Fehlertext; keine ungeprüfte Fallback-Route",
+        "Alle Kriterien AK-12.x der Story ST-API-12 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "M",
+      "stage": "S3",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-13",
+      "title": "Auditabschluss vor Antwortfreigabe",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "AUD-01",
+        "ST-API-09"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "SEC-086",
+        "SEC-087",
+        "SEC-088",
+        "SEC-089",
+        "SEC-090"
+      ],
+      "tests": [
+        "T03",
+        "T14"
+      ],
+      "acceptance": [
+        "Antwort erst nach geschriebenem Auditabschluss",
+        "Alle Kriterien AK-13.x der Story ST-API-13 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "M",
+      "stage": "S3",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-14",
+      "title": "Rate-Limit-Antwort mit Retry-After",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "COST-01",
+        "ST-API-03"
+      ],
+      "estimate_pd": 2,
+      "requirements": [
+        "API-064",
+        "FR-039"
+      ],
+      "tests": [
+        "T11"
+      ],
+      "acceptance": [
+        "429 RATE_LIMITED mit Retry-After, ohne Provideraufruf",
+        "Alle Kriterien AK-14.x der Story ST-API-14 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "S",
+      "stage": "S3",
+      "d1_scope": "offen",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-15",
+      "title": "Retry-Verhalten und Doppelabrechnung",
+      "epic": "API",
+      "release": "R1",
+      "priority": "should",
+      "depends_on": [
+        "ST-API-12"
+      ],
+      "estimate_pd": 2,
+      "requirements": [
+        "API-069",
+        "API-070",
+        "API-071",
+        "API-072"
+      ],
+      "tests": [
+        "T10"
+      ],
+      "acceptance": [
+        "Kein automatischer Retry nach unklarem Providerzustand; Doppelabrechnung dokumentiert",
+        "Alle Kriterien AK-15.x der Story ST-API-15 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "S",
+      "stage": "S3",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-16",
+      "title": "Modell-Aliasliste",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-05",
+        "ROUTE-01"
+      ],
+      "estimate_pd": 2,
+      "requirements": [
+        "API-037",
+        "API-038",
+        "FR-005",
+        "SEC-066"
+      ],
+      "tests": [
+        "T05",
+        "T06",
+        "T07"
+      ],
+      "acceptance": [
+        "Nur freigegebene Aliase, kein Secret, kein echter Endpunkt",
+        "Alle Kriterien AK-16.x der Story ST-API-16 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "S",
+      "stage": "S1, S3",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-17",
+      "title": "Privacy-Vorschau ohne Provideraufruf",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-05",
+        "ST-API-06",
+        "PRIV-01",
+        "POL-01",
+        "PRIV-02"
+      ],
+      "estimate_pd": 10,
+      "requirements": [
+        "API-031",
+        "API-032",
+        "API-033",
+        "API-034",
+        "FR-044",
+        "PRV-082"
+      ],
+      "tests": [
+        "T01",
+        "T03",
+        "T08",
+        "T30"
+      ],
+      "acceptance": [
+        "Kein Provideraufruf, keine Persistenz, keine Treffer-Rohwerte",
+        "Alle Kriterien AK-17.x der Story ST-API-17 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "L",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-API-18",
+      "title": "Vorschau gegen Missbrauch absichern",
+      "epic": "API",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-API-17",
+        "COST-01",
+        "AUD-01"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "API-035",
+        "API-036"
+      ],
+      "tests": [
+        "T06",
+        "T11"
+      ],
+      "acceptance": [
+        "Separater Scope und Rate-Limit; kein Detektions-Orakel für Unberechtigte",
+        "Alle Kriterien AK-18.x der Story ST-API-18 in docs/backlog/stories/epic-01-gateway-api.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-01-gateway-api.md",
+      "size": "M",
+      "stage": "S2, S3",
+      "d1_scope": "teilweise",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-01",
+      "title": "NFKC-Analyseansicht mit Offset-Mapping",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "API-01",
+        "D1-03"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "P03",
+        "PRV-055"
+      ],
+      "tests": [
+        "T02"
+      ],
+      "acceptance": [
+        "Treffer der Analyseansicht exakt auf Originaloffsets zurückgeführt",
+        "Alle nummerierten Kriterien der Story ST-RULE-01 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "M",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper",
+      "spec_depends_on": [
+        "API-01"
+      ],
+      "change_note": "Baut auf dem D1-Normalizer (D1-03) auf."
+    },
+    {
+      "id": "ST-RULE-02",
+      "title": "Zero-Width- und Trennzeichen",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "P03",
+        "PRV-056",
+        "PRV-057"
+      ],
+      "tests": [
+        "T02"
+      ],
+      "acceptance": [
+        "Zerstückelte Kennzeichen werden erkannt oder heuristisch gemeldet",
+        "Alle nummerierten Kriterien der Story ST-RULE-02 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "S",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-03",
+      "title": "Mappingfehler führt zur Sperre",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "PRV-058"
+      ],
+      "tests": [
+        "T02"
+      ],
+      "acceptance": [
+        "Nicht eindeutig abbildbarer Span → BLOCK ohne Anbieteraufruf",
+        "Alle nummerierten Kriterien der Story ST-RULE-03 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "S",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-04",
+      "title": "AHV-Nummer (AHV13)",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01",
+        "ST-RULE-11"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "P03",
+        "PRV-059",
+        "FR-017"
+      ],
+      "tests": [
+        "T01"
+      ],
+      "acceptance": [
+        "AHV13 mit Präfix 756 und EAN-13-Prüfziffer erkannt",
+        "Alle nummerierten Kriterien der Story ST-RULE-04 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "S",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-05",
+      "title": "IBAN mit MOD-97",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01",
+        "ST-RULE-11"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "P03",
+        "PRV-060",
+        "FR-018"
+      ],
+      "tests": [
+        "T01"
+      ],
+      "acceptance": [
+        "IBAN mit MOD-97 in allen Schreibweisen erkannt",
+        "Alle nummerierten Kriterien der Story ST-RULE-05 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "M",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-06",
+      "title": "Kartennummer mit Luhn",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01",
+        "ST-RULE-11"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "PRV-061"
+      ],
+      "tests": [
+        "T02",
+        "unit: Luhn-Positiv- und Negativfälle"
+      ],
+      "acceptance": [
+        "Kartennummern mit Luhn erkannt; nur öffentliche Testnummern in Fixtures",
+        "Alle nummerierten Kriterien der Story ST-RULE-06 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "S",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-07",
+      "title": "E-Mail-Adresse",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01",
+        "ST-RULE-02"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "P03",
+        "FR-019"
+      ],
+      "tests": [
+        "T01",
+        "T02"
+      ],
+      "acceptance": [
+        "E-Mail-Adressen inkl. verschleierter Schreibweisen erkannt",
+        "Alle nummerierten Kriterien der Story ST-RULE-07 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "S",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-08",
+      "title": "Telefonnummer mit Länderkontext",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "P03",
+        "PRV-063",
+        "FR-020"
+      ],
+      "tests": [
+        "T01",
+        "T02",
+        "T22"
+      ],
+      "acceptance": [
+        "Schweizer und internationale Formate erkannt, ohne Fehlsperre bei Beinahe-Treffern",
+        "Alle nummerierten Kriterien der Story ST-RULE-08 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "M",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-09",
+      "title": "Secret mit bekanntem Präfix",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "P03",
+        "PRV-068",
+        "PRV-069",
+        "FR-023"
+      ],
+      "tests": [
+        "T01"
+      ],
+      "acceptance": [
+        "Bekannte Schlüsselpräfixe erkannt; Testwerte nur als text_parts; keine Validierung gegen externe Dienste",
+        "Alle nummerierten Kriterien der Story ST-RULE-09 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "M",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-10",
+      "title": "Secret über Entropieheuristik",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-09"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "PRV-068"
+      ],
+      "tests": [
+        "T01"
+      ],
+      "acceptance": [
+        "Hochentropische Zeichenketten als Secret-Kandidat gemeldet",
+        "Alle nummerierten Kriterien der Story ST-RULE-10 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "M",
+      "stage": "S2",
+      "d1_scope": "teilweise",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-11",
+      "title": "Heuristischer Treffer bei ungültiger Prüfziffer",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "PRV-062"
+      ],
+      "tests": [
+        "T02"
+      ],
+      "acceptance": [
+        "Ähnlich aussehende ungültige Werte werden nicht automatisch freigegeben",
+        "Alle nummerierten Kriterien der Story ST-RULE-11 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "S",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-12",
+      "title": "Begrenzte Base64-Prüfung",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-04",
+        "ST-RULE-05",
+        "ST-RULE-06",
+        "ST-RULE-07",
+        "ST-RULE-08",
+        "ST-RULE-09",
+        "ST-RULE-10"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "PRV-070"
+      ],
+      "tests": [
+        "T02",
+        "T24"
+      ],
+      "acceptance": [
+        "Base64-Kandidaten begrenzt dekodiert und geprüft",
+        "Alle nummerierten Kriterien der Story ST-RULE-12 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "M",
+      "stage": "S2",
+      "d1_scope": "teilweise",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-13",
+      "title": "Nicht analysierbare kodierte Inhalte sperren",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-12"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "PRV-070",
+        "PRV-071"
+      ],
+      "tests": [
+        "T02",
+        "T24"
+      ],
+      "acceptance": [
+        "Nicht sicher analysierbare Kodierung → BLOCK; keine rekursive Dekompression",
+        "Alle nummerierten Kriterien der Story ST-RULE-13 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "S",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-14",
+      "title": "Deterministische Überlappungsauflösung",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-04",
+        "ST-RULE-05",
+        "ST-RULE-06",
+        "ST-RULE-07",
+        "ST-RULE-08",
+        "ST-RULE-09",
+        "ST-RULE-10"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "PRV-072"
+      ],
+      "tests": [
+        "T02",
+        "T17"
+      ],
+      "acceptance": [
+        "Stärkste Aktion, dann längster Span, dann stabiler Tie-Breaker",
+        "Alle nummerierten Kriterien der Story ST-RULE-14 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "M",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-15",
+      "title": "Scanner läuft immer, lokal und fail-closed",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "PRV-034",
+        "PRV-069"
+      ],
+      "tests": [
+        "T03",
+        "T16"
+      ],
+      "acceptance": [
+        "Ausfall oder Ausnahme des Scanners → Sperre; keine externe Prüfung",
+        "Alle nummerierten Kriterien der Story ST-RULE-15 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "S",
+      "stage": "S2",
+      "d1_scope": "ja",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper"
+    },
+    {
+      "id": "ST-RULE-16",
+      "title": "Testvektoren und Recall-Nachweis Regelteil",
+      "epic": "PRIV",
+      "release": "R1",
+      "priority": "must",
+      "depends_on": [
+        "ST-RULE-01",
+        "ST-RULE-02",
+        "ST-RULE-03",
+        "ST-RULE-04",
+        "ST-RULE-05",
+        "ST-RULE-06",
+        "ST-RULE-07",
+        "ST-RULE-08",
+        "ST-RULE-09",
+        "ST-RULE-10",
+        "ST-RULE-11",
+        "ST-RULE-12",
+        "ST-RULE-13",
+        "ST-RULE-14",
+        "ST-RULE-15",
+        "PRIV-02"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "FR-024",
+        "QA-004"
+      ],
+      "tests": [
+        "T01",
+        "T02"
+      ],
+      "acceptance": [
+        "Testvektoren JSONL mit nachgerechneten Prüfziffern; Recall-Nachweis am Fake Provider",
+        "Alle nummerierten Kriterien der Story ST-RULE-16 in docs/backlog/stories/epic-02-erkennung-regeln.md erfüllt"
+      ],
+      "type": "story",
+      "source": "docs/backlog/stories/epic-02-erkennung-regeln.md",
+      "size": "M",
+      "stage": "S2",
+      "d1_scope": "teilweise (Vektoren ja, Holdout-Messung nein)",
+      "spec_ticket": "PRIV-01",
+      "estimate_basis": "story_size_upper",
+      "change_note": "Story nennt «alle» als Abhängigkeit; hier aufgelöst zu ST-RULE-01 bis -15."
+    },
+    {
+      "id": "IAM-01",
+      "title": "OIDC Code + PKCE, MFA über IdP, Servicekonten mit Scopes, Rotation, Widerruf",
+      "epic": "IAM",
+      "release": "R2",
+      "priority": "must",
+      "depends_on": [
+        "SEC-01",
+        "ARCH-01",
+        "D1-10"
+      ],
+      "estimate_pd": 8,
+      "requirements": [
+        "P01",
+        "P02",
+        "FR-006",
+        "FR-007",
+        "FR-008",
+        "FR-009",
+        "FR-010",
+        "FR-011",
+        "FR-012",
+        "FR-013",
+        "SEC-043",
+        "SEC-044",
+        "SEC-047",
+        "SEC-074",
+        "SEC-075",
+        "SEC-076",
+        "API-052",
+        "UX-007",
+        "UX-008"
+      ],
+      "tests": [
+        "T06",
+        "T28"
+      ],
+      "acceptance": [
+        "OIDC Code + PKCE serverseitig, Session-Cookie, keine Tokens im localStorage",
+        "Issuer, Audience, Signatur, Ablauf validiert; MFA für Admins über den IdP",
+        "Servicekonten mit Scopes, Rotation, sofortigem Widerruf",
+        "Demo-Passwortanmeldung entfernt"
+      ],
+      "type": "spec",
+      "spec_done": "T06",
+      "spec_depends_on": [
+        "SEC-01"
+      ],
+      "change_note": "Zusätzlich ARCH-01 (ADR-002 IdP) und D1-10; Release R2 gemäss ÄV-01.",
+      "refs": [
+        "Master §04 Auth und Schlüssel"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "DB-01",
+      "title": "PostgreSQL mit RLS (ENABLE, FORCE), getrennte DB-Rollen, Kontext je Transaktion",
+      "epic": "DB",
+      "release": "R2",
+      "priority": "must",
+      "depends_on": [
+        "IAM-01",
+        "DB-02"
+      ],
+      "estimate_pd": 8,
+      "requirements": [
+        "DAT-001",
+        "DAT-022",
+        "DAT-023",
+        "DAT-024",
+        "DAT-025",
+        "DAT-026",
+        "DAT-027",
+        "DAT-028",
+        "DAT-029",
+        "DAT-030",
+        "DAT-031",
+        "DAT-035",
+        "SEC-033"
+      ],
+      "tests": [
+        "T05"
+      ],
+      "acceptance": [
+        "RLS ENABLE und FORCE auf allen mandantenbezogenen Tabellen; App-Rolle weder Owner noch BYPASSRLS",
+        "Mandantenkontext per SET LOCAL aus verifizierter Identität; fehlender Kontext → kein Zugriff",
+        "Negative Cross-Tenant-Tests für jede Route inkl. Poolwechsel und Jobs"
+      ],
+      "type": "spec",
+      "spec_done": "T05",
+      "refs": [
+        "Master §05 Tenant Enforcement",
+        "ADR-005"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "POL-02",
+      "title": "Rollenmodell und Vier-Augen-Freigabe für Policy-Lockerungen",
+      "epic": "POL",
+      "release": "R2",
+      "priority": "must",
+      "depends_on": [
+        "POL-01",
+        "IAM-01"
+      ],
+      "estimate_pd": 4,
+      "requirements": [
+        "PRV-080",
+        "SEC-061",
+        "SEC-062",
+        "SEC-063",
+        "SEC-064",
+        "SEC-065",
+        "SEC-066",
+        "SEC-068",
+        "API-042"
+      ],
+      "tests": [
+        "T09",
+        "T26"
+      ],
+      "acceptance": [
+        "Aktivierung einer Lockerung ohne zweiten berechtigten Freigeber wird abgewiesen",
+        "Rollen gemäss Master §04; keine Wildcard-Rolle im Kundenpfad"
+      ],
+      "type": "task",
+      "spec_ticket": "POL-01",
+      "refs": [
+        "Master §03 Policy-Format",
+        "Master §04 Rollen und Rechte"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "ROUTE-02",
+      "title": "Weitere Anbieter (Azure OpenAI, AWS Bedrock, Vertex AI, Mistral, CH/EU-Hoster), Region je Route",
+      "epic": "ROUTE",
+      "release": "R2",
+      "priority": "should",
+      "depends_on": [
+        "ROUTE-01"
+      ],
+      "estimate_pd": 10,
+      "requirements": [
+        "FR-051",
+        "SEC-020",
+        "OPS-002",
+        "OPS-006"
+      ],
+      "tests": [
+        "T07",
+        "T10"
+      ],
+      "acceptance": [
+        "Schmaler Adapter je Anbieter auf kanonischem Modell; kein stiller Wechsel von Anbieter oder Rechtsraum",
+        "Jede neue Route bis zur Providerprüfung (LEG-01) deaktiviert",
+        "Region je Route dokumentiert"
+      ],
+      "type": "task",
+      "change_note": "Neu gemäss Release-Plan ÄV-02 (P11 «Later», Mehranbieter-Ziel Charter §9).",
+      "refs": [
+        "Charter §9",
+        "Master §05 provider_configs"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "UI-01",
+      "title": "Webchat gemäss User Journey und Verwaltung mit Rollen, Policy-Vergleich, Audit-Filter, CSV-Export",
+      "epic": "UI",
+      "release": "R2",
+      "priority": "must",
+      "depends_on": [
+        "API-01",
+        "POL-01",
+        "AUD-01",
+        "IAM-01",
+        "POL-02",
+        "D1-11",
+        "D1-12"
+      ],
+      "estimate_pd": 10,
+      "requirements": [
+        "P06",
+        "P10",
+        "FR-032",
+        "FR-045",
+        "FR-046",
+        "UX-001",
+        "UX-002",
+        "UX-003",
+        "UX-009",
+        "UX-010",
+        "UX-027",
+        "UX-028",
+        "UX-029",
+        "UX-030",
+        "UX-031",
+        "UX-032",
+        "UX-033",
+        "UX-034",
+        "UX-035",
+        "UX-036",
+        "UX-037",
+        "UX-038",
+        "UX-039",
+        "UX-040",
+        "UX-041",
+        "UX-042",
+        "UX-043",
+        "UX-044",
+        "UX-045",
+        "UX-046",
+        "UX-047",
+        "UX-048",
+        "UX-049",
+        "UX-050",
+        "UX-051",
+        "UX-052",
+        "UX-053",
+        "UX-054",
+        "UX-055",
+        "UX-056",
+        "UX-057",
+        "UX-058",
+        "UX-059",
+        "UX-060",
+        "UX-061",
+        "UX-062"
+      ],
+      "tests": [
+        "T13",
+        "T29",
+        "e2e: Use Cases aus Master §07"
+      ],
+      "acceptance": [
+        "Navigation rollenabhängig; Backend erzwingt Rechte unabhängig von der UI",
+        "Policy-Vergleich, Audit-Filter und autorisierter CSV-Export mit Schutz vor Formel-Injection",
+        "WCAG 2.2 AA als Ziel, CSP, no-store, CSRF, sichere Cookies"
+      ],
+      "type": "spec",
+      "spec_done": "E2E + UX",
+      "spec_depends_on": [
+        "API-01",
+        "POL-01",
+        "AUD-01"
+      ],
+      "change_note": "Baut auf D1-11/D1-12 auf; zusätzlich IAM-01 und POL-02 für Rollen.",
+      "refs": [
+        "Master §07"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "UI-02",
+      "title": "Englische Oberfläche",
+      "epic": "UI",
+      "release": "R2",
+      "priority": "should",
+      "depends_on": [
+        "UI-01"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "UX-004",
+        "UX-006"
+      ],
+      "tests": [
+        "e2e: Hauptpfade in Englisch",
+        "review: Texte ohne verbotene Aussagen"
+      ],
+      "acceptance": [
+        "Alle Texte über i18n-Schlüssel in DE und EN",
+        "Erkennungsunterstützung unabhängig von der UI-Sprache"
+      ],
+      "type": "task",
+      "spec_ticket": "UI-01",
+      "refs": [
+        "Master §07 Navigation"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "DB-03",
+      "title": "Löschauftrag für Mandanten-Offboarding",
+      "epic": "DB",
+      "release": "R2",
+      "priority": "must",
+      "depends_on": [
+        "DB-01"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "DAT-033",
+        "DAT-038",
+        "DAT-045",
+        "DAT-047"
+      ],
+      "tests": [
+        "T12"
+      ],
+      "acceptance": [
+        "Deletion Job löscht mandantenbezogene Metadaten über eng begrenzte Maintenance-Rolle",
+        "Kein tenantübergreifender Datenverlust; Bestätigung dokumentiert"
+      ],
+      "type": "task",
+      "spec_ticket": "DB-01",
+      "refs": [
+        "Master §05 Retention"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "COST-02",
+      "title": "Zähler für Quoten über mehrere Mandanten",
+      "epic": "COST",
+      "release": "R2",
+      "priority": "must",
+      "depends_on": [
+        "COST-01",
+        "DB-01"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "SEC-053",
+        "DAT-049"
+      ],
+      "tests": [
+        "T11"
+      ],
+      "acceptance": [
+        "Quoten tenantbezogen und atomar auch bei parallelen Anfragen",
+        "Zählerdienst speichert keine Promptdaten"
+      ],
+      "type": "task",
+      "spec_ticket": "COST-01",
+      "refs": [
+        "Master §02 Stack",
+        "Charter H6"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "OPS-01",
+      "title": "Staging, IaC, Backup/Restore, Rollback, Runbooks",
+      "epic": "OPS",
+      "release": "PILOT",
+      "priority": "must",
+      "depends_on": [
+        "SEC-01",
+        "DB-01",
+        "OPS-02"
+      ],
+      "estimate_pd": 10,
+      "requirements": [
+        "P09",
+        "FR-042",
+        "OPS-009",
+        "OPS-010",
+        "OPS-039",
+        "OPS-045",
+        "OPS-046",
+        "OPS-047",
+        "OPS-048",
+        "OPS-049",
+        "OPS-061",
+        "OPS-062",
+        "OPS-063",
+        "OPS-064",
+        "OPS-065",
+        "OPS-066",
+        "OPS-067",
+        "OPS-068",
+        "OPS-069",
+        "OPS-070",
+        "OPS-073",
+        "NFR-005",
+        "NFR-006",
+        "DAT-043",
+        "DAT-044",
+        "SEC-078"
+      ],
+      "tests": [
+        "T12"
+      ],
+      "acceptance": [
+        "Staging mit getrennten Accounts, DB und Secrets; IaC reviewt",
+        "Restore-Protokoll (RPO ≤ 24 h, RTO ≤ 4 h als Ziel), Rollback nachgewiesen",
+        "Runbooks: Provider deaktivieren, Tenant sperren, Schlüssel rotieren, RLS-Incident, Restore, Upgrade, Datenschutzvorfall"
+      ],
+      "type": "spec",
+      "spec_done": "T12",
+      "spec_depends_on": [
+        "SEC-01"
+      ],
+      "refs": [
+        "Master §08 Baseline, CI/CD, Release Gate"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "OPS-03",
+      "title": "Beobachtbarkeit nur mit Metadaten, Alarme",
+      "epic": "OPS",
+      "release": "PILOT",
+      "priority": "must",
+      "depends_on": [
+        "OPS-01"
+      ],
+      "estimate_pd": 4,
+      "requirements": [
+        "SEC-015",
+        "OPS-051",
+        "OPS-052",
+        "OPS-053",
+        "OPS-054",
+        "OPS-055",
+        "OPS-056",
+        "OPS-057"
+      ],
+      "tests": [
+        "T08",
+        "T19"
+      ],
+      "acceptance": [
+        "Metriken RPS, Blockrate, Detector-Timeouts, Providerstatus, p95, DB-Pool, Budget, Auditfehler; Labels ohne Inhalte",
+        "Alarme bei Ausfall Privacy Engine, Audit, unerwartetem Egress, ungewöhnlichen Kosten"
+      ],
+      "type": "task",
+      "spec_ticket": "OPS-01",
+      "refs": [
+        "Master §08 Beobachtbarkeit"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "OPS-04",
+      "title": "Incident-Verantwortliche und Kontaktkanal benennen",
+      "epic": "OPS",
+      "release": "PILOT",
+      "priority": "must",
+      "depends_on": [
+        "OPS-01"
+      ],
+      "estimate_pd": 1,
+      "requirements": [
+        "SEC-091",
+        "SEC-092",
+        "SEC-093",
+        "SEC-094",
+        "SEC-095",
+        "OPS-068"
+      ],
+      "tests": [
+        "review: Incident-Übung mit synthetischem Szenario"
+      ],
+      "acceptance": [
+        "Rollen und Kontaktkanal benannt (nur Rollen, keine Personennamen im Repo)",
+        "Incident-Ablauf gemäss Master §04 dokumentiert und einmal geübt"
+      ],
+      "type": "task",
+      "spec_ticket": "OPS-01",
+      "refs": [
+        "Master §04 Incident Response"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "OPS-05",
+      "title": "On-Prem-Variante: Offline-Installation, Upgrade-Test, SBOM für Kunden",
+      "epic": "OPS",
+      "release": "PILOT",
+      "priority": "could",
+      "depends_on": [
+        "OPS-01",
+        "PRIV-05"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "FR-043",
+        "OPS-003",
+        "OPS-004",
+        "OPS-005",
+        "OPS-021",
+        "OPS-071",
+        "OPS-072",
+        "QA-018"
+      ],
+      "tests": [
+        "T15"
+      ],
+      "acceptance": [
+        "Installation und Upgrade ohne Internet; keine externe Verbindung",
+        "Lokale Route funktionsfähig; SBOM für Kunden geliefert"
+      ],
+      "type": "task",
+      "spec_ticket": "OPS-01",
+      "refs": [
+        "Master §08 Varianten, Release Gate"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "LEG-01",
+      "title": "Verträge, Providerprüfung, DSFA-Screening, rechtliche Prüfung",
+      "epic": "LEG",
+      "release": "PILOT",
+      "priority": "must",
+      "depends_on": [
+        "DISC-01"
+      ],
+      "estimate_pd": 3,
+      "requirements": [
+        "CON-008",
+        "CON-010",
+        "CON-034",
+        "OPS-063",
+        "QA-022"
+      ],
+      "tests": [
+        "review: Datenschutz- und Providerfreigabe dokumentiert"
+      ],
+      "acceptance": [
+        "Auftragsbearbeitung, TOM, Unterauftragsbearbeiter, Region je Route dokumentiert",
+        "Externe rechtliche Prüfung abgeschlossen (nicht durch das Team ersetzbar)",
+        "Inhalte vertraulich nur im internen Bereich"
+      ],
+      "type": "spec",
+      "spec_done": "Privacy-Freigabe",
+      "starts_in": "R0",
+      "refs": [
+        "Master §09",
+        "Charter §4, §9"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "QA-01",
+      "title": "Holdout-Abnahme, DAST, unabhängiger Pentest mit Fixliste",
+      "epic": "QA",
+      "release": "PILOT",
+      "priority": "must",
+      "depends_on": [
+        "PRIV-05",
+        "OPS-01",
+        "IAM-01",
+        "DB-01",
+        "UI-01",
+        "PRIV-03",
+        "AUD-01",
+        "COST-02",
+        "ROUTE-02",
+        "ST-RULE-16"
+      ],
+      "estimate_pd": 5,
+      "requirements": [
+        "SEC-033",
+        "SEC-034",
+        "SEC-097",
+        "QA-007",
+        "QA-016",
+        "QA-017",
+        "QA-018",
+        "QA-019",
+        "QA-020",
+        "QA-021",
+        "OPS-066"
+      ],
+      "tests": [
+        "T01",
+        "T05",
+        "T08",
+        "T11",
+        "T13",
+        "T20"
+      ],
+      "acceptance": [
+        "DAST auf Staging ohne offene kritische/hohe Findings",
+        "Unabhängiger Pentest durchgeführt, Fixliste abgearbeitet",
+        "T01–T14 und T16–T20 bestanden (T15 nur On-Prem)"
+      ],
+      "type": "spec",
+      "spec_done": "Gates",
+      "starts_in": "R0",
+      "spec_depends_on": [
+        "alle Must"
+      ],
+      "change_note": "«alle Must» aufgelöst zu den abschliessenden Tickets je Bereich; Beauftragung des Pentests startet in R0.",
+      "refs": [
+        "Master §10 Release Gates"
+      ],
+      "estimate_basis": "assumption"
+    },
+    {
+      "id": "PILOT-01",
+      "title": "Begrenzter Low-Risk-Pilot, Feedback, Abnahmebericht",
+      "epic": "PILOT",
+      "release": "PILOT",
+      "priority": "must",
+      "depends_on": [
+        "QA-01",
+        "LEG-01",
+        "OPS-04"
+      ],
+      "estimate_pd": 10,
+      "requirements": [
+        "QA-015",
+        "QA-023",
+        "QA-024",
+        "QA-025"
+      ],
+      "tests": [
+        "review: Abnahmebericht durch Product, Engineering, Security, Privacy Owner"
+      ],
+      "acceptance": [
+        "Nur freigegebene Low-Risk-Workflows, keine Hochrisikodaten",
+        "Pilotteilnehmende bestätigen den Scope; Freigabe durch Owner",
+        "Testberichte und Nachweise im Repo ohne Rohdaten"
+      ],
+      "type": "spec",
+      "spec_done": "dokumentierte Abnahme",
+      "spec_depends_on": [
+        "QA-01",
+        "LEG-01"
+      ],
+      "change_note": "Zusätzlich OPS-04 (Incident-Kontakte vor Pilot).",
+      "refs": [
+        "Master §11 S6–7",
+        "Master §12 Arbeitsweise 6"
+      ],
+      "estimate_basis": "assumption"
+    }
+  ]
+}

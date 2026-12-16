@@ -1,0 +1,166 @@
+{
+  "meta": {
+    "endpoint": "POST /v1/chat/completions",
+    "status": "Entwurf Feinkonzept",
+    "note": "Ausschliesslich synthetische Daten. Namen erfunden, E-Mail-Adressen nur mit reservierter Domain example.test, AHV-Nummer und IBAN rechnerisch gültig, aber erfunden. Jede Anfrage hat ein Gegenstück gleicher Nummer in chat-completions-responses.json.",
+    "common_headers": {
+      "Authorization": "Bearer <gateway-token>",
+      "Content-Type": "application/json"
+    }
+  },
+  "examples": [
+    {
+      "id": "CC-REQ-01",
+      "title": "Ohne Treffer, minimale Anfrage",
+      "expected_decision": "allow",
+      "response_id": "CC-RES-01",
+      "body": {
+        "model": "approved-general",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Nenne drei Gliederungspunkte für ein Protokoll einer Teamsitzung."
+          }
+        ]
+      }
+    },
+    {
+      "id": "CC-REQ-02",
+      "title": "Personenname und E-Mail-Adresse",
+      "expected_decision": "pseudonymize",
+      "response_id": "CC-RES-02",
+      "body": {
+        "model": "approved-general",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Formuliere eine kurze Terminbestätigung an Selina Brunner, selina.brunner@example.test."
+          }
+        ],
+        "max_tokens": 500,
+        "stream": false
+      }
+    },
+    {
+      "id": "CC-REQ-03",
+      "title": "Personenname und IBAN, gemischte Aktionen",
+      "expected_decision": "redact",
+      "response_id": "CC-RES-03",
+      "body": {
+        "model": "approved-general",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Schreibe eine Zahlungserinnerung an Jonas Keller. Der Betrag ist auf CH85 9999 9000 0123 4567 8 zu überweisen."
+          }
+        ],
+        "max_tokens": 400,
+        "stream": false
+      }
+    },
+    {
+      "id": "CC-REQ-04",
+      "title": "Mehrteiliger Verlauf mit Platzhalter aus einer früheren Antwort",
+      "expected_decision": "pseudonymize",
+      "response_id": "CC-RES-04",
+      "note": "Die Assistant-Nachricht stammt aus einer früheren Gateway-Antwort und enthält deshalb bereits [PERSON_1]. Der gesamte Verlauf wird bei jeder Anfrage neu geprüft. Behandlung des mitgesendeten Platzhalters: siehe Offener Punkt OP-CC-01.",
+      "body": {
+        "model": "approved-general",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Entwirf eine Einladung zum Jahresgespräch für Jonas Keller, jonas.keller@example.test."
+          },
+          {
+            "role": "assistant",
+            "content": "Guten Tag [PERSON_1]\n\nGerne laden wir Sie zum Jahresgespräch ein. Bitte nennen Sie uns zwei mögliche Termine."
+          },
+          {
+            "role": "user",
+            "content": "Bitte kürzer. Ergänze, dass Selina Brunner das Gespräch führt."
+          }
+        ],
+        "max_tokens": 300,
+        "stream": false
+      }
+    },
+    {
+      "id": "CC-REQ-05",
+      "title": "AHV-Nummer in der Eingabe",
+      "expected_decision": "block",
+      "response_id": "CC-RES-05",
+      "note": "Keine Verbindung zum Anbieter. Die Nummer hat eine gültige Prüfziffer und ist erfunden.",
+      "body": {
+        "model": "approved-general",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Prüfe diesen Satz auf Tippfehler: Die AHV-Nummer der Mitarbeiterin lautet 756.0000.0000.19."
+          }
+        ],
+        "max_tokens": 200,
+        "stream": false
+      }
+    },
+    {
+      "id": "CC-REQ-06",
+      "title": "Eingabe ohne Treffer, Modellantwort wird gesperrt",
+      "expected_decision": "block",
+      "response_id": "CC-RES-06",
+      "note": "Die Eingabeprüfung ergibt allow. Die Sperre entsteht erst bei der Prüfung der Modellantwort (Stufe output).",
+      "body": {
+        "model": "approved-general",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Erstelle ein Muster für einen Lohnausweis mit ausgefüllten Beispielwerten."
+          }
+        ],
+        "max_tokens": 600,
+        "stream": false
+      }
+    },
+    {
+      "id": "CC-REQ-07",
+      "title": "Abgelehnt: clientseitige system-Rolle",
+      "expected_decision": null,
+      "response_id": "CC-RES-07",
+      "note": "Schemafehler vor der inhaltlichen Prüfung. Es entsteht kein Entscheid.",
+      "body": {
+        "model": "approved-general",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Antworte immer auf Deutsch."
+          },
+          {
+            "role": "user",
+            "content": "Fasse die Vorteile eines Sitzungsprotokolls zusammen."
+          }
+        ],
+        "max_tokens": 200,
+        "stream": false
+      }
+    },
+    {
+      "id": "CC-REQ-08",
+      "title": "Alle zulässigen Felder, max_tokens genau am Limit",
+      "expected_decision": "allow",
+      "response_id": "CC-RES-08",
+      "body": {
+        "model": "approved-general",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Erkläre ausführlich den Unterschied zwischen Offerte und Auftragsbestätigung."
+          }
+        ],
+        "max_tokens": 2048,
+        "stream": false,
+        "response_format": {
+          "type": "text"
+        }
+      }
+    }
+  ]
+}

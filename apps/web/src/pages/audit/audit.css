@@ -1,0 +1,4 @@
+/* Audit page. Only tokens from tokens.css. */
+.audit td .field__hint {
+  display: block;
+}

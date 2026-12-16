@@ -1,0 +1,169 @@
+{
+  "description": "Fehlerbeispiele zum Fehlerkatalog (docs/design/api/fehlerkatalog.md). Nur synthetische Daten. Die Kennungen sind Beispielwerte.",
+  "errors": [
+    {
+      "code": "INVALID_REQUEST",
+      "http_status": 400,
+      "headers": {"X-Request-Id": "req_example01", "Cache-Control": "no-store"},
+      "body": {
+        "error": {
+          "code": "INVALID_REQUEST",
+          "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+          "request_id": "req_example01"
+        }
+      }
+    },
+    {
+      "code": "UNAUTHENTICATED",
+      "http_status": 401,
+      "headers": {"X-Request-Id": "req_example02", "Cache-Control": "no-store", "WWW-Authenticate": "Bearer"},
+      "body": {
+        "error": {
+          "code": "UNAUTHENTICATED",
+          "message": "Die Anmeldung fehlt oder ist nicht mehr gültig. Die Anfrage wurde nicht verarbeitet. Melden Sie sich neu an oder verwenden Sie ein gültiges Gateway-Token.",
+          "request_id": "req_example02"
+        }
+      }
+    },
+    {
+      "code": "FORBIDDEN",
+      "http_status": 403,
+      "headers": {"X-Request-Id": "req_example03", "Cache-Control": "no-store"},
+      "body": {
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "Für diese Aktion fehlt die Berechtigung. Die Anfrage wurde nicht ausgeführt. Wenden Sie sich an die Administration Ihrer Organisation.",
+          "request_id": "req_example03"
+        }
+      }
+    },
+    {
+      "code": "POLICY_BLOCKED",
+      "http_status": 403,
+      "headers": {"X-Request-Id": "req_example04", "Cache-Control": "no-store", "X-Privacy-Decision": "block", "X-Policy-Version": "12"},
+      "body": {
+        "error": {
+          "code": "POLICY_BLOCKED",
+          "message": "Die Anfrage wurde gemäss Organisationsrichtlinie gesperrt. Es wurde nichts an einen KI-Anbieter gesendet. Entfernen Sie vertrauliche Angaben und senden Sie die Anfrage erneut.",
+          "request_id": "req_example04"
+        }
+      }
+    },
+    {
+      "code": "NOT_FOUND",
+      "http_status": 404,
+      "headers": {"X-Request-Id": "req_example05", "Cache-Control": "no-store"},
+      "body": {
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "Die Ressource wurde nicht gefunden. Es wurde nichts geändert. Prüfen Sie die Kennung und den gewählten Mandanten.",
+          "request_id": "req_example05"
+        }
+      }
+    },
+    {
+      "code": "PAYLOAD_TOO_LARGE",
+      "http_status": 413,
+      "headers": {"X-Request-Id": "req_example06", "Cache-Control": "no-store"},
+      "body": {
+        "error": {
+          "code": "PAYLOAD_TOO_LARGE",
+          "message": "Die Anfrage ist zu gross und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Kürzen Sie den Text oder den Verlauf und senden Sie die Anfrage erneut.",
+          "request_id": "req_example06"
+        }
+      }
+    },
+    {
+      "code": "RATE_LIMITED",
+      "http_status": 429,
+      "headers": {"X-Request-Id": "req_example07", "Cache-Control": "no-store", "Retry-After": "30"},
+      "body": {
+        "error": {
+          "code": "RATE_LIMITED",
+          "message": "Das Limit für Anfragen ist erreicht. Die Anfrage wurde nicht verarbeitet. Warten Sie die im Header Retry-After genannte Zeit ab und senden Sie die Anfrage dann erneut.",
+          "request_id": "req_example07"
+        }
+      }
+    },
+    {
+      "code": "PROVIDER_ERROR",
+      "http_status": 502,
+      "headers": {"X-Request-Id": "req_example08", "Cache-Control": "no-store", "X-Privacy-Decision": "pseudonymize", "X-Policy-Version": "12"},
+      "body": {
+        "error": {
+          "code": "PROVIDER_ERROR",
+          "message": "Der KI-Anbieter hat keine verwertbare Antwort geliefert. Die Anfrage kann bereits übermittelt worden sein. Wiederholen Sie nur bei Bedarf: Eine Wiederholung kann doppelt abgerechnet werden.",
+          "request_id": "req_example08"
+        }
+      }
+    },
+    {
+      "code": "PRIVACY_UNAVAILABLE",
+      "http_status": 503,
+      "headers": {"X-Request-Id": "req_example09", "Cache-Control": "no-store"},
+      "body": {
+        "error": {
+          "code": "PRIVACY_UNAVAILABLE",
+          "message": "Die Datenschutzprüfung ist vorübergehend nicht verfügbar. Ohne abgeschlossene Prüfung gibt das Gateway keine Inhalte weiter. Versuchen Sie es in einigen Minuten erneut.",
+          "request_id": "req_example09"
+        }
+      }
+    },
+    {
+      "code": "PROVIDER_TIMEOUT",
+      "http_status": 504,
+      "headers": {"X-Request-Id": "req_example10", "Cache-Control": "no-store", "X-Privacy-Decision": "pseudonymize", "X-Policy-Version": "12"},
+      "body": {
+        "error": {
+          "code": "PROVIDER_TIMEOUT",
+          "message": "Der KI-Anbieter hat nicht rechtzeitig geantwortet. Die Anfrage kann bereits übermittelt worden sein. Wiederholen Sie nur bei Bedarf: Eine Wiederholung kann doppelt abgerechnet werden.",
+          "request_id": "req_example10"
+        }
+      }
+    }
+  ],
+  "proposed_variants": [
+    {
+      "note": "Vorschlag ÄV-FK-02: eigener Katalogtext für die Sperre der Antwort (Schritt 7). Das Feld details ist ein Vorschlag aus dem bestehenden Entwurf (API-ABW-02).",
+      "code": "POLICY_BLOCKED",
+      "http_status": 403,
+      "headers": {"X-Request-Id": "req_example11", "Cache-Control": "no-store", "X-Privacy-Decision": "block", "X-Policy-Version": "12", "X-Should-Retry": "false"},
+      "body": {
+        "error": {
+          "code": "POLICY_BLOCKED",
+          "message": "Die Antwort wurde gemäss Organisationsrichtlinie gesperrt. Die Anfrage wurde an den KI-Anbieter übermittelt, die Antwort wird nicht ausgeliefert. Formulieren Sie die Anfrage anders.",
+          "request_id": "req_example11",
+          "details": {"reason": "POLICY_RULE", "stage": "output", "provider_dispatched": true}
+        }
+      }
+    },
+    {
+      "note": "Vorschlag ÄV-FK-03: eigener Katalogtext, wenn eindeutig nichts übermittelt wurde (Schritt 6, Verbindungsaufbau gescheitert).",
+      "code": "PROVIDER_ERROR",
+      "http_status": 502,
+      "headers": {"X-Request-Id": "req_example12", "Cache-Control": "no-store", "X-Privacy-Decision": "pseudonymize", "X-Policy-Version": "12"},
+      "body": {
+        "error": {
+          "code": "PROVIDER_ERROR",
+          "message": "Der KI-Anbieter ist nicht erreichbar. Es wurde nichts übermittelt und nichts abgerechnet. Senden Sie die Anfrage später erneut.",
+          "request_id": "req_example12",
+          "details": {"provider_dispatched": false}
+        }
+      }
+    },
+    {
+      "note": "Vorschlag aus dem bestehenden Entwurf (API-ABW-19): Budget aufgebraucht als Grund innerhalb von RATE_LIMITED.",
+      "code": "RATE_LIMITED",
+      "http_status": 429,
+      "headers": {"X-Request-Id": "req_example13", "Cache-Control": "no-store", "Retry-After": "3600"},
+      "body": {
+        "error": {
+          "code": "RATE_LIMITED",
+          "message": "Das Limit für Anfragen ist erreicht. Die Anfrage wurde nicht verarbeitet. Warten Sie die im Header Retry-After genannte Zeit ab und senden Sie die Anfrage dann erneut.",
+          "request_id": "req_example13",
+          "details": {"reason": "BUDGET_EXHAUSTED", "provider_dispatched": false}
+        }
+      }
+    }
+  ]
+}

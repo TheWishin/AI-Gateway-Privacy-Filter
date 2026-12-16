@@ -1,0 +1,2580 @@
+openapi: 3.1.0
+# Gateway AI - API contract (draft, concept phase). Source of truth: Master specification v0.2, chapter 06.
+# Companion document (design decisions, deviations, open points): docs/architecture/api-vertrag.md
+# Conventions:
+#   x-spec-status: proposed   -> element is NOT literally contained in Master v0.2 chapter 06; needs owner approval.
+#   x-deviation: API-ABW-nn   -> id of the deviation/refinement entry in the companion document.
+#   Only separate elements (operations, headers, responses, schemas) carry these markers. Refinements inside
+#   existing elements (field limits, enums, descriptions) are not marked individually; the complete list of
+#   deviations is section 7 of the companion document. An unmarked element is therefore not proof of spec origin.
+#   x-required-scopes         -> scopes the server enforces for the operation (independent of any LLM).
+#   x-audit-events            -> audit event types written by the operation (metadata only, never content).
+#   x-sensitive-body: true    -> operation carries raw user text or a secret; bodies must never be logged.
+# All examples are synthetic (Demo Person, demo@example.test). No real keys, hosts or persons.
+info:
+  title: Gateway AI API
+  summary: Privacy-enforcing gateway for text-only LLM requests (MVP contract, draft).
+  version: 0.1.0
+  description: |
+    Versioned REST/JSON API of Gateway AI. This document is the binding contract candidate that must be
+    reviewed before implementation (Master v0.2 chapter 06).
+
+    General rules (apply to every operation):
+
+    * Request bodies must be `application/json` without charset parameter or with `charset=utf-8`; other
+      media types are rejected with 415. Request bodies larger than 65536 bytes are rejected
+      with 413. Compressed request bodies (`Content-Encoding`) are rejected with 415.
+    * Unknown fields, unknown query parameters and duplicate JSON object keys (at any nesting level) are
+      rejected with 400 `INVALID_REQUEST`. JSON Schema cannot express the duplicate-key rule; it is enforced by
+      the server-side parser and covered by negative contract tests.
+    * The tenant is always derived server-side from the validated identity (session membership or service
+      account). No header, query parameter or body field selects or overrides the tenant.
+    * The server generates the request id. Client-supplied request ids are ignored.
+    * Every response carries `X-Request-Id` and `Cache-Control: no-store`.
+    * Error messages are static catalogue texts. They never echo request content, field values, unknown field
+      names or provider error texts. Clients must branch on `error.code`, never on `error.message`.
+    * Response schemas are closed (`additionalProperties: false`) as a server-side guarantee that no undeclared
+      data is emitted. Clients should still be tolerant readers: additive response changes are released as
+      minor versions of this contract.
+    * This API is a limited OpenAI-compatible text interface. Full OpenAI compatibility is not claimed.
+servers:
+  - url: https://gateway.example.test
+    description: Synthetic example host. Real hosts are deployment specific.
+tags:
+  - name: data-plane
+    description: Text requests that are checked, transformed and routed to an approved model.
+  - name: privacy
+    description: Local privacy preview without provider call.
+  - name: identity
+    description: Own memberships, permissions and tenant selection.
+  - name: policies
+    description: Immutable policy versions and their activation.
+  - name: audit
+    description: Metadata-only audit events.
+  - name: usage
+    description: Aggregated usage figures.
+  - name: service-accounts
+    description: Service accounts and their API keys.
+  - name: provider-configs
+    description: Provider configurations. Secrets are write-only.
+  - name: health
+    description: Internal liveness and readiness probes.
+security:
+  - gatewayToken: []
+  - sessionCookie: []
+
+paths:
+  /v1/chat/completions:
+    post:
+      tags: [data-plane]
+      operationId: createChatCompletion
+      summary: Create a privacy-checked chat completion (text only, no streaming).
+      description: |
+        Limited OpenAI-compatible text interface. All client texts including the history are checked locally
+        before any provider connection is opened. Only `user` and `assistant` messages are accepted; an
+        optional system template is selected server-side. The complete provider answer is buffered and checked
+        before it is returned.
+
+        Semantic rules beyond the schema (violations return 400 `INVALID_REQUEST`):
+
+        * the last message must have role `user` (proposed, API-ABW-15);
+        * tenant or route specific limits may be lower than the schema maxima, never higher.
+
+        Retries: the gateway keeps no response idempotency cache. A client retry after an error with
+        `error.details.provider_dispatched = true` (or after a client-side timeout) can lead to a second
+        provider call and double billing.
+      x-plane: data
+      x-sensitive-body: true
+      x-required-scopes: [chat:invoke]
+      x-audit-events: [request.started, request.completed, request.blocked, request.failed]
+      x-limits:
+        max_body_bytes: 65536
+        max_messages: 30
+        max_tokens: 2048
+      security:
+        - gatewayToken: [chat:invoke]
+        - sessionCookie: [chat:invoke]
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatCompletionRequest'
+            examples:
+              minimal:
+                summary: Synthetic request
+                value:
+                  model: approved-general
+                  messages:
+                    - role: user
+                      content: Formuliere eine Nachricht an Demo Person, demo@example.test.
+                  max_tokens: 500
+                  stream: false
+      responses:
+        '200':
+          description: Checked and filtered completion.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+            X-Privacy-Decision: {$ref: '#/components/headers/XPrivacyDecision'}
+            X-Policy-Version: {$ref: '#/components/headers/XPolicyVersion'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatCompletionResponse'
+              examples:
+                pseudonymized:
+                  summary: Synthetic response with placeholders
+                  value:
+                    id: req_example
+                    object: chat.completion
+                    created: 1797249600
+                    model: approved-general
+                    choices:
+                      - index: 0
+                        message:
+                          role: assistant
+                          content: Guten Tag [PERSON_1] ...
+                        finish_reason: stop
+                    usage:
+                      prompt_tokens: 28
+                      completion_tokens: 12
+                      total_tokens: 40
+                    privacy:
+                      decision: pseudonymize
+                      input:
+                        decision: pseudonymize
+                        category_counts: {PERSON: 1, CONTACT: 1}
+                      output:
+                        decision: allow
+                        category_counts: {}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403':
+          description: |
+            Either `FORBIDDEN` (missing scope, model alias not approved for the actor, tenant selection or CSRF
+            check failed) or `POLICY_BLOCKED` (request or model answer blocked by policy). For `POLICY_BLOCKED`
+            the headers `X-Privacy-Decision: block` and `X-Policy-Version` are present and
+            `error.details` carries stage, reason and category counts without raw values.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+            X-Privacy-Decision: {$ref: '#/components/headers/XPrivacyDecisionOptional'}
+            X-Policy-Version: {$ref: '#/components/headers/XPolicyVersionOptional'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                policyBlocked:
+                  summary: Input blocked by policy
+                  value:
+                    error:
+                      code: POLICY_BLOCKED
+                      message: Anfrage gemäss Organisationsrichtlinie gesperrt.
+                      request_id: req_example
+                      details:
+                        stage: input
+                        reason: POLICY_RULE
+                        category_counts: {CH_ID: 1}
+                        provider_dispatched: false
+                outputBlocked:
+                  summary: Model answer blocked after provider call
+                  value:
+                    error:
+                      code: POLICY_BLOCKED
+                      message: Antwort gemäss Organisationsrichtlinie gesperrt.
+                      request_id: req_example
+                      details:
+                        stage: output
+                        reason: POLICY_RULE
+                        category_counts: {FINANCIAL: 1}
+                        provider_dispatched: true
+                modelNotApproved:
+                  summary: Unknown or not approved model alias (indistinguishable)
+                  value:
+                    error:
+                      code: FORBIDDEN
+                      message: Zugriff nicht erlaubt.
+                      request_id: req_example
+                      details:
+                        reason: MODEL_NOT_APPROVED
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalErrorDataPlane'}
+        '502': {$ref: '#/components/responses/ProviderError'}
+        '503': {$ref: '#/components/responses/UnavailableDataPlane'}
+        '504': {$ref: '#/components/responses/ProviderTimeout'}
+
+  /v1/models:
+    get:
+      tags: [data-plane]
+      operationId: listModels
+      summary: List the model aliases approved for the calling actor.
+      description: Returns aliases only. No provider secret, real endpoint or upstream model id is exposed.
+      x-plane: data
+      x-required-scopes: [models:read]
+      x-audit-events: []
+      security:
+        - gatewayToken: [models:read]
+        - sessionCookie: [models:read]
+      responses:
+        '200':
+          description: Approved aliases.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelList'
+              examples:
+                list:
+                  value:
+                    object: list
+                    data:
+                      - id: approved-general
+                        object: model
+                        created: 1797249600
+                        owned_by: gateway
+                        route_kind: external
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/privacy/preview:
+    post:
+      tags: [privacy]
+      operationId: previewPrivacy
+      summary: Local privacy preview without provider call and without persistence.
+      description: |
+        Runs the same local detection, policy evaluation and transformation as the data plane, but never opens
+        a provider connection and persists no text. Returns only `decision`, `category_counts` and, if the
+        result is not blocked, `transformed_text`. No match values, offsets, confidences or thresholds are
+        returned. A blocked result is a successful preview (HTTP 200 with `decision: block`); this also applies
+        to blocks caused by an unsupported language, non-analysable content or a missing active policy. The
+        block reason is deliberately not returned. Only technical unavailability of the check returns 503.
+
+        Intended for synthetic test texts or an explicitly permitted local low-risk text preview. The endpoint
+        has its own scope and its own (stricter) rate limit; every call is audited with metadata.
+      x-plane: data
+      x-sensitive-body: true
+      x-required-scopes: [privacy:preview]
+      x-audit-events: [preview.completed, preview.failed]
+      security:
+        - gatewayToken: [privacy:preview]
+        - sessionCookie: [privacy:preview]
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrivacyPreviewRequest'
+            examples:
+              synthetic:
+                value:
+                  model: approved-general
+                  text: Bitte schreibe an Demo Person (demo@example.test).
+      responses:
+        '200':
+          description: Preview result.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+            X-Privacy-Decision: {$ref: '#/components/headers/XPrivacyDecision'}
+            X-Policy-Version: {$ref: '#/components/headers/XPolicyVersion'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacyPreviewResponse'
+              examples:
+                pseudonymized:
+                  value:
+                    decision: pseudonymize
+                    category_counts: {PERSON: 1, CONTACT: 1}
+                    transformed_text: Bitte schreibe an [PERSON_1] ([EMAIL_1]).
+                blocked:
+                  value:
+                    decision: block
+                    category_counts: {SECRET: 1}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/UnavailableDataPlane'}
+
+  /api/v1/me:
+    get:
+      tags: [identity]
+      operationId: getMe
+      summary: Own memberships and permissions.
+      description: |
+        Works for any authenticated identity, also before a tenant has been selected. `permissions` lists the
+        scopes effective in the active tenant and is empty while no tenant is selected. For
+        `actor_type: service_account`, `memberships` is empty (service accounts have no roles),
+        `active_tenant_id` is the tenant of the service account and `permissions` lists its scopes.
+      x-plane: control
+      x-required-scopes: []
+      x-audit-events: []
+      security:
+        - gatewayToken: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Identity context.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+              examples:
+                member:
+                  value:
+                    actor_type: user
+                    memberships:
+                      - tenant_id: 00000000-0000-4000-8000-000000000001
+                        tenant_slug: demo-org
+                        roles: [member]
+                        status: active
+                    active_tenant_id: 00000000-0000-4000-8000-000000000001
+                    permissions: ['chat:invoke', 'models:read', 'privacy:preview']
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/me/tenant:
+    put:
+      tags: [identity]
+      operationId: selectTenant
+      summary: Explicitly select the active tenant of the current session.
+      description: |
+        Required when the identity has more than one active membership. The server verifies the membership,
+        binds the tenant to the session and rotates the session identifier. Not available for API keys: a
+        service account belongs to exactly one tenant. A tenant the identity is not an active member of is
+        answered with 404.
+      x-spec-status: proposed
+      x-deviation: API-ABW-11
+      x-plane: control
+      x-required-scopes: []
+      x-audit-events: [session.tenant_selected]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantSelection'
+            examples:
+              select:
+                value:
+                  tenant_id: 00000000-0000-4000-8000-000000000001
+      responses:
+        '200':
+          description: Tenant selected; updated identity context.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/policies:
+    get:
+      tags: [policies]
+      operationId: listPolicies
+      summary: List policy versions of the tenant (cursor pagination).
+      x-plane: control
+      x-required-scopes: [policy:read]
+      x-audit-events: []
+      security:
+        - sessionCookie: [policy:read]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PolicyStatus'
+      responses:
+        '200':
+          description: Page of policy versions, newest first.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyList'
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+    post:
+      tags: [policies]
+      operationId: createPolicy
+      summary: Create an immutable policy draft (new version).
+      description: |
+        Creates a new immutable policy version in status `draft`. A draft never takes effect before it has
+        been activated. A definition that would weaken the platform minimum is rejected with 400
+        (`details.reason: PLATFORM_MINIMUM_VIOLATION`). Not idempotent: a retried request creates a further
+        draft version.
+      x-plane: control
+      x-required-scopes: [policy:write]
+      x-audit-events: [policy.created]
+      security:
+        - sessionCookie: [policy:write]
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyCreateRequest'
+            examples:
+              draft:
+                value:
+                  definition:
+                    schema_version: 1
+                    mode: enforce
+                    route: external-approved
+                    supported_languages: [de, en, fr]
+                    unknown_language: block
+                    rules:
+                      - {entity: SECRET, action: block, threshold: 0.35}
+                      - {entity: CH_AHV, action: block, threshold: 0.35}
+                      - {entity: HIGH_RISK, action: block, threshold: 0.35}
+                      - {entity: PERSON, action: pseudonymize, threshold: 0.5}
+                      - {entity: EMAIL, action: pseudonymize, threshold: 0.4}
+                      - {entity: IBAN, action: redact, threshold: 0.4}
+                    uncertain: block
+                    unknown_content: block_unless_approved_low_risk_use_case
+                    output_mode: enforce
+      responses:
+        '201':
+          description: Draft created.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+            ETag: {$ref: '#/components/headers/ETag'}
+            Location: {$ref: '#/components/headers/Location'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Policy'
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/policies/{policy_id}:
+    get:
+      tags: [policies]
+      operationId: getPolicy
+      summary: Read one policy version including its definition and ETag.
+      description: |
+        The `ETag` covers the lifecycle state of the policy and the identity of the policy that is currently
+        active for the same activation scope. It is the precondition for `activatePolicy`.
+      x-spec-status: proposed
+      x-deviation: API-ABW-10
+      x-plane: control
+      x-required-scopes: [policy:read]
+      x-audit-events: []
+      security:
+        - sessionCookie: [policy:read]
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+      responses:
+        '200':
+          description: Policy version.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Policy'
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/policies/{policy_id}/activate:
+    post:
+      tags: [policies]
+      operationId: activatePolicy
+      summary: Activate a policy version (approval; separate approver for relaxations).
+      description: |
+        Activates the policy for its activation scope and supersedes the previously active version. The server
+        decides deterministically whether the activation relaxes the currently active policy. A relaxation
+        must be activated by an approver who is not the author of the policy version (four-eyes principle);
+        otherwise 403 with `details.reason: FOUR_EYES_REQUIRED`. A rollback is a new activation of an older
+        version and follows the same rules.
+
+        The request has no body. `If-Match` with the current ETag of the policy is mandatory: 428 if missing,
+        412 if the policy state or the active baseline changed since it was read. After a successful
+        activation the ETag changes, so a blind retry cannot activate twice.
+      x-plane: control
+      x-required-scopes: [policy:approve]
+      x-audit-events: [policy.activated, policy.activation_denied]
+      security:
+        - sessionCookie: [policy:approve]
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: Policy activated.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyActivation'
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '412': {$ref: '#/components/responses/PreconditionFailed'}
+        '428': {$ref: '#/components/responses/PreconditionRequired'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/audit/events:
+    get:
+      tags: [audit]
+      operationId: listAuditEvents
+      summary: List metadata-only audit events (time, decision, route filters; cursor pagination).
+      description: |
+        Returns allowlisted metadata only. No texts, match values, prompt hashes, headers or query strings.
+        Reading audit events is itself audited. `from` defaults to 24 hours before `to`, `to` defaults to now;
+        the window must not exceed 31 days.
+      x-plane: control
+      x-required-scopes: [audit:read]
+      x-audit-events: [audit.read]
+      security:
+        - gatewayToken: [audit:read]
+        - sessionCookie: [audit:read]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: stream
+          in: query
+          required: false
+          description: Event stream. `request` for data plane events, `admin` for control plane mutations.
+          schema:
+            $ref: '#/components/schemas/AuditStream'
+        - name: from
+          in: query
+          required: false
+          description: Inclusive lower bound (RFC 3339, UTC).
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: Exclusive upper bound (RFC 3339, UTC).
+          schema:
+            type: string
+            format: date-time
+        - name: decision
+          in: query
+          required: false
+          description: Privacy decision filter (the "action" filter of the specification).
+          schema:
+            $ref: '#/components/schemas/PrivacyDecision'
+        - name: route
+          in: query
+          required: false
+          description: Model route alias.
+          schema:
+            $ref: '#/components/schemas/ModelAlias'
+        - name: event_type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/AuditEventType'
+        - name: request_id
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RequestId'
+      responses:
+        '200':
+          description: Page of audit events, newest first.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventList'
+              examples:
+                page:
+                  value:
+                    data:
+                      - id: 00000000-0000-4000-8000-0000000000a1
+                        stream: request
+                        event_type: request.completed
+                        occurred_at: '2026-12-14T09:00:00Z'
+                        request_id: req_example
+                        actor_ref: act_demo0001
+                        policy_version: '12'
+                        decision: pseudonymize
+                        category_counts: {PERSON: 1, CONTACT: 1}
+                        route: approved-general
+                        status: succeeded
+                        provider_dispatched: true
+                        latency_ms: 1840
+                        tokens_in: 28
+                        tokens_out: 12
+                    next_cursor: null
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/usage:
+    get:
+      tags: [usage]
+      operationId: getUsage
+      summary: Aggregated usage per day and route.
+      description: |
+        Aggregated values only. There is deliberately no grouping or filter by actor, team or key. The date
+        range must not exceed 366 days.
+      x-plane: control
+      x-required-scopes: [usage:read]
+      x-audit-events: []
+      security:
+        - gatewayToken: [usage:read]
+        - sessionCookie: [usage:read]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: First day (inclusive, UTC).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: Last day (inclusive, UTC).
+          schema:
+            type: string
+            format: date
+        - name: route
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ModelAlias'
+      responses:
+        '200':
+          description: Usage aggregates.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageReport'
+              examples:
+                report:
+                  value:
+                    from: '2026-12-01'
+                    to: '2026-12-02'
+                    data:
+                      - day: '2026-12-01'
+                        route: approved-general
+                        requests: 40
+                        tokens_in: 11200
+                        tokens_out: 5300
+                        estimated_cost_minor: 123
+                        currency: CHF
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/service-accounts:
+    get:
+      tags: [service-accounts]
+      operationId: listServiceAccounts
+      summary: List service accounts of the tenant (cursor pagination).
+      x-spec-status: proposed
+      x-deviation: API-ABW-12
+      x-plane: control
+      x-required-scopes: [service:manage]
+      x-audit-events: []
+      security:
+        - sessionCookie: [service:manage]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of service accounts.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccountList'
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+    post:
+      tags: [service-accounts]
+      operationId: createServiceAccount
+      summary: Create a service account with scopes and model allowlist.
+      description: |
+        The name is unique per tenant; a duplicate name returns 409 `CONFLICT`, which also makes a retried
+        creation detectable.
+      x-plane: control
+      x-required-scopes: [service:manage]
+      x-audit-events: [service_account.created]
+      security:
+        - sessionCookie: [service:manage]
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceAccountCreateRequest'
+            examples:
+              create:
+                value:
+                  name: demo-integration
+                  scopes: ['chat:invoke', 'models:read']
+                  model_aliases: [approved-general]
+      responses:
+        '201':
+          description: Service account created.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+            Location: {$ref: '#/components/headers/Location'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/service-accounts/{service_account_id}/keys:
+    get:
+      tags: [service-accounts]
+      operationId: listApiKeys
+      summary: List key metadata of a service account (never the secret).
+      x-spec-status: proposed
+      x-deviation: API-ABW-12
+      x-plane: control
+      x-required-scopes: [keys:manage]
+      x-audit-events: []
+      security:
+        - sessionCookie: [keys:manage]
+      parameters:
+        - $ref: '#/components/parameters/ServiceAccountId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of key metadata.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyList'
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+    post:
+      tags: [service-accounts]
+      operationId: createApiKey
+      summary: Create an API key; the secret is returned exactly once.
+      description: |
+        The secret is shown once in this response and is never retrievable again. Only prefix and keyed digest
+        are stored. Rotation is "create new key, switch clients, revoke old key". Not idempotent: if the
+        response is lost, the created key is visible in the key list and must be revoked.
+      x-plane: control
+      x-required-scopes: [keys:manage]
+      x-audit-events: [api_key.created]
+      security:
+        - sessionCookie: [keys:manage]
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/ServiceAccountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApiKeyCreateRequest'
+            examples:
+              create:
+                value:
+                  expires_in_days: 90
+      responses:
+        '201':
+          description: Key created. The body contains the secret once.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyCreated'
+              examples:
+                created:
+                  summary: Obviously fake secret
+                  value:
+                    id: 00000000-0000-4000-8000-0000000000b1
+                    service_account_id: 00000000-0000-4000-8000-0000000000c1
+                    prefix: gwk_demo0000
+                    secret: gwk_demo0000_EXAMPLE_ONLY_NOT_A_REAL_KEY_000000000000000
+                    created_at: '2026-12-14T09:00:00Z'
+                    expires_at: '2027-03-14T09:00:00Z'
+                    revoked_at: null
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/keys/{key_id}:
+    delete:
+      tags: [service-accounts]
+      operationId: revokeApiKey
+      summary: Revoke an API key immediately.
+      description: |
+        Idempotent: revoking an already revoked key of the own tenant returns 204 again. Deliberately no
+        `If-Match`: an emergency revocation must never fail because of a stale precondition.
+      x-plane: control
+      x-required-scopes: [keys:manage]
+      x-audit-events: [api_key.revoked]
+      security:
+        - sessionCookie: [keys:manage]
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/KeyId'
+      responses:
+        '204':
+          description: Key revoked.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /api/v1/provider-configs:
+    get:
+      tags: [provider-configs]
+      operationId: listProviderConfigs
+      summary: List provider configurations (never secrets or real endpoints).
+      x-plane: control
+      x-required-scopes: [provider:manage]
+      x-audit-events: []
+      security:
+        - sessionCookie: [provider:manage]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of provider configurations.
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderConfigList'
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+    post:
+      tags: [provider-configs]
+      operationId: createProviderConfig
+      summary: Create a provider configuration; the secret is write-only.
+      description: |
+        The provider secret is accepted once, written to the secret store and never returned. The endpoint is
+        referenced by `endpoint_ref` (entry of an operator-approved endpoint catalogue); the API accepts no
+        free URL. A new configuration starts in status `pending_review` and cannot be used by a model route
+        before it has been approved. The name is unique per tenant (409 `CONFLICT` on duplicates).
+      x-plane: control
+      x-sensitive-body: true
+      x-required-scopes: [provider:manage]
+      x-audit-events: [provider_config.created]
+      security:
+        - sessionCookie: [provider:manage]
+          csrfToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderConfigCreateRequest'
+            examples:
+              create:
+                summary: Obviously fake secret
+                value:
+                  name: demo-external
+                  adapter_type: openai_compatible_external
+                  endpoint_ref: demo-endpoint
+                  region_claim: CH
+                  secret: EXAMPLE-ONLY-NOT-A-REAL-PROVIDER-KEY
+      responses:
+        '201':
+          description: Provider configuration created (without secret).
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderConfig'
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '415': {$ref: '#/components/responses/UnsupportedMediaType'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+
+  /health/live:
+    get:
+      tags: [health]
+      operationId: getLiveness
+      summary: Liveness probe (internal network only).
+      description: Not routed through the public ingress. Exposes no configuration or dependency details.
+      x-plane: ops
+      x-exposure: internal
+      x-required-scopes: []
+      x-audit-events: []
+      security: []
+      responses:
+        '200':
+          description: Process is alive.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              examples:
+                ok:
+                  value: {status: ok}
+
+  /health/ready:
+    get:
+      tags: [health]
+      operationId: getReadiness
+      summary: Readiness probe (internal network only).
+      description: Not routed through the public ingress. Exposes no configuration or dependency details.
+      x-plane: ops
+      x-exposure: internal
+      x-required-scopes: []
+      x-audit-events: []
+      security: []
+      responses:
+        '200':
+          description: Instance can accept traffic.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              examples:
+                ok:
+                  value: {status: ok}
+        '503':
+          description: Instance cannot accept traffic.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              examples:
+                unavailable:
+                  value: {status: unavailable}
+
+components:
+  securitySchemes:
+    gatewayToken:
+      type: http
+      scheme: bearer
+      bearerFormat: gateway-api-key
+      description: |
+        `Authorization: Bearer <gateway-token>`. The token is a gateway API key of a service account, never a
+        provider key. The key determines service account, tenant, scopes and model allowlist server-side.
+        The role names listed in an operation's security requirement are the scopes the key must hold.
+        Management operations (policies, service accounts, keys, provider configs) do not accept API keys.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-gw_session
+      description: |
+        Server-side session of the web UI after OIDC login (authorization code + PKCE). HttpOnly, Secure,
+        SameSite cookie; no tokens in browser storage. The role names listed in an operation's security
+        requirement are the scopes the session identity must hold in the active tenant.
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: |
+        Anti-CSRF token required in addition to the session cookie for every state-changing or raw-text
+        operation. The issuing mechanism is defined by the frontend/BFF architecture decision.
+
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: |
+        Opaque cursor from `next_cursor` of the previous page. Bound server-side to tenant, endpoint and
+        filter values; a manipulated, foreign or expired cursor returns 400 (`details.reason: INVALID_CURSOR`).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 512
+        pattern: '^[A-Za-z0-9_-]+$'
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Strong ETag previously returned for the resource. Wildcard `*` is not accepted.
+      schema:
+        type: string
+        pattern: '^"[A-Za-z0-9_-]{1,64}"$'
+    PolicyId:
+      name: policy_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ServiceAccountId:
+      name: service_account_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    KeyId:
+      name: key_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  headers:
+    XRequestId:
+      description: Server-generated request id. Identical to `error.request_id` and to the audit request id.
+      required: true
+      schema:
+        $ref: '#/components/schemas/RequestId'
+    CacheControl:
+      description: Always `no-store`.
+      required: true
+      schema:
+        type: string
+        const: no-store
+    XPrivacyDecision:
+      description: |
+        Strongest privacy action applied to the request across input and output check
+        (block > redact > pseudonymize > allow). `allow` means that no rule required a transformation; it is
+        not a statement that the text is free of personal data.
+      required: true
+      schema:
+        $ref: '#/components/schemas/PrivacyDecision'
+    XPrivacyDecisionOptional:
+      description: Present only if a privacy decision was reached (see XPrivacyDecision).
+      required: false
+      schema:
+        $ref: '#/components/schemas/PrivacyDecision'
+    XPolicyVersion:
+      description: Opaque identifier of the effective policy version; identical to `policy_version` in audit.
+      required: true
+      schema:
+        $ref: '#/components/schemas/PolicyVersionRef'
+    XPolicyVersionOptional:
+      description: Present only if the effective policy snapshot was loaded (see XPolicyVersion).
+      required: false
+      schema:
+        $ref: '#/components/schemas/PolicyVersionRef'
+    RetryAfter:
+      description: Delay in whole seconds before a retry is meaningful (delta-seconds form only).
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    RetryAfterOptional:
+      description: Optional delay in whole seconds before a retry is meaningful.
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+    XShouldRetry:
+      description: |
+        `false` whenever the request was or may have been transmitted to the provider (avoids double
+        transmission and double billing), and on 429 responses whose `Retry-After` exceeds 60 seconds (for
+        example an exhausted budget). Signals official OpenAI SDKs not to retry automatically; it is a
+        convention of these SDKs, not an HTTP standard.
+      required: false
+      x-spec-status: proposed
+      x-deviation: API-ABW-09
+      schema:
+        type: string
+        enum: ['false']
+    ETag:
+      description: Strong entity tag of the resource state.
+      required: true
+      schema:
+        type: string
+        pattern: '^"[A-Za-z0-9_-]{1,64}"$'
+    Location:
+      description: Relative URL of the created resource.
+      required: true
+      schema:
+        type: string
+        format: uri-reference
+    WWWAuthenticate:
+      description: Authentication challenge without error details.
+      required: true
+      schema:
+        type: string
+        const: Bearer
+
+  responses:
+    InvalidRequest:
+      description: |
+        `INVALID_REQUEST`: malformed JSON, duplicate key, unknown field or query parameter, unsupported
+        feature, invalid value, limit exceeded or invalid cursor.
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            unknownField:
+              summary: Unknown field (the field name is never echoed)
+              value:
+                error:
+                  code: INVALID_REQUEST
+                  message: Ungültige Anfrage.
+                  request_id: req_example
+                  details:
+                    reason: UNKNOWN_FIELD
+                    param: /messages/0
+            unsupportedFeature:
+              summary: Streaming requested
+              value:
+                error:
+                  code: INVALID_REQUEST
+                  message: Ungültige Anfrage.
+                  request_id: req_example
+                  details:
+                    reason: UNSUPPORTED_FEATURE
+                    param: /stream
+    Unauthenticated:
+      description: |
+        `UNAUTHENTICATED`: credentials missing, invalid, expired or revoked. The cases are deliberately not
+        distinguished.
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+        WWW-Authenticate: {$ref: '#/components/headers/WWWAuthenticate'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            unauthenticated:
+              value:
+                error:
+                  code: UNAUTHENTICATED
+                  message: Authentisierung erforderlich.
+                  request_id: req_example
+    Forbidden:
+      description: |
+        `FORBIDDEN`: authenticated, but not permitted (missing scope, four-eyes rule, tenant selection
+        required, CSRF check failed, model alias not approved).
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            insufficientScope:
+              value:
+                error:
+                  code: FORBIDDEN
+                  message: Zugriff nicht erlaubt.
+                  request_id: req_example
+                  details:
+                    reason: INSUFFICIENT_SCOPE
+    NotFound:
+      description: |
+        `NOT_FOUND`: resource does not exist or belongs to another tenant. Both cases are indistinguishable.
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            notFound:
+              value:
+                error:
+                  code: NOT_FOUND
+                  message: Ressource nicht gefunden.
+                  request_id: req_example
+    Conflict:
+      description: '`CONFLICT`: the request conflicts with the current state (for example a duplicate name).'
+      x-spec-status: proposed
+      x-deviation: API-ABW-01
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            conflict:
+              value:
+                error:
+                  code: CONFLICT
+                  message: Konflikt mit dem aktuellen Zustand.
+                  request_id: req_example
+    PreconditionFailed:
+      description: '`PRECONDITION_FAILED`: the `If-Match` value does not match the current resource state.'
+      x-spec-status: proposed
+      x-deviation: API-ABW-01
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            preconditionFailed:
+              value:
+                error:
+                  code: PRECONDITION_FAILED
+                  message: Die Ressource wurde zwischenzeitlich geändert.
+                  request_id: req_example
+    PreconditionRequired:
+      description: '`PRECONDITION_REQUIRED`: the mandatory `If-Match` header is missing.'
+      x-spec-status: proposed
+      x-deviation: API-ABW-01
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            preconditionRequired:
+              value:
+                error:
+                  code: PRECONDITION_REQUIRED
+                  message: Vorbedingung erforderlich.
+                  request_id: req_example
+    PayloadTooLarge:
+      description: '`PAYLOAD_TOO_LARGE`: the request body exceeds 65536 bytes.'
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            tooLarge:
+              value:
+                error:
+                  code: PAYLOAD_TOO_LARGE
+                  message: Anfrage zu gross.
+                  request_id: req_example
+    UnsupportedMediaType:
+      description: |
+        `UNSUPPORTED_MEDIA_TYPE`: the body is not `application/json` in UTF-8 or uses a content encoding.
+      x-spec-status: proposed
+      x-deviation: API-ABW-01
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            unsupportedMediaType:
+              value:
+                error:
+                  code: UNSUPPORTED_MEDIA_TYPE
+                  message: Medientyp nicht unterstützt.
+                  request_id: req_example
+    RateLimited:
+      description: |
+        `RATE_LIMITED`: rate, concurrency or budget limit reached. `Retry-After` is always present.
+        With `details.reason: BUDGET_EXHAUSTED` (and whenever `Retry-After` exceeds 60 seconds)
+        `X-Should-Retry: false` is sent, because some SDKs ignore long `Retry-After` values and retry after a
+        short backoff (API-ABW-09).
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+        Retry-After: {$ref: '#/components/headers/RetryAfter'}
+        X-Should-Retry: {$ref: '#/components/headers/XShouldRetry'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            rateLimited:
+              value:
+                error:
+                  code: RATE_LIMITED
+                  message: Limit erreicht. Bitte später erneut versuchen.
+                  request_id: req_example
+                  details:
+                    reason: RATE_LIMIT
+    InternalError:
+      description: '`INTERNAL_ERROR`: unexpected server error. No stack trace, no internal details.'
+      x-spec-status: proposed
+      x-deviation: API-ABW-01
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            internal:
+              value:
+                error:
+                  code: INTERNAL_ERROR
+                  message: Interner Fehler.
+                  request_id: req_example
+    InternalErrorDataPlane:
+      description: |
+        `INTERNAL_ERROR` on the data plane. Also used when the audit completion fails after an approved
+        provider call: the answer is withheld and `details.provider_dispatched` is `true`.
+      x-spec-status: proposed
+      x-deviation: API-ABW-01
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+        X-Privacy-Decision: {$ref: '#/components/headers/XPrivacyDecisionOptional'}
+        X-Policy-Version: {$ref: '#/components/headers/XPolicyVersionOptional'}
+        X-Should-Retry: {$ref: '#/components/headers/XShouldRetry'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            withheld:
+              summary: Answer withheld after provider call
+              value:
+                error:
+                  code: INTERNAL_ERROR
+                  message: Interner Fehler.
+                  request_id: req_example
+                  details:
+                    provider_dispatched: true
+    ServiceUnavailable:
+      description: |
+        `SERVICE_UNAVAILABLE`: a required internal dependency is unavailable. No dependency details.
+      x-spec-status: proposed
+      x-deviation: API-ABW-01
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+        Retry-After: {$ref: '#/components/headers/RetryAfterOptional'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            unavailable:
+              value:
+                error:
+                  code: SERVICE_UNAVAILABLE
+                  message: Dienst vorübergehend nicht verfügbar.
+                  request_id: req_example
+    UnavailableDataPlane:
+      description: |
+        `PRIVACY_UNAVAILABLE`: the local privacy check could not be completed for technical reasons (detector
+        unavailable, timeout, overload). Fail closed. On the input side no provider connection was opened
+        (`details.provider_dispatched: false`). If the output check fails after the provider call, the answer
+        is withheld, `details.provider_dispatched` is `true` and `X-Should-Retry: false` is sent.
+        `SERVICE_UNAVAILABLE`: another required dependency (for example the policy snapshot or the audit
+        start) is unavailable; also fail closed, no provider connection.
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+        X-Privacy-Decision: {$ref: '#/components/headers/XPrivacyDecisionOptional'}
+        X-Policy-Version: {$ref: '#/components/headers/XPolicyVersionOptional'}
+        Retry-After: {$ref: '#/components/headers/RetryAfterOptional'}
+        X-Should-Retry: {$ref: '#/components/headers/XShouldRetry'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            privacyUnavailable:
+              value:
+                error:
+                  code: PRIVACY_UNAVAILABLE
+                  message: Datenschutzprüfung vorübergehend nicht verfügbar.
+                  request_id: req_example
+                  details:
+                    provider_dispatched: false
+    ProviderError:
+      description: |
+        `PROVIDER_ERROR`: the provider could not be reached, rejected the request or returned an invalid or
+        unsupported answer (for example a tool call). Raw provider errors are never passed on.
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+        X-Privacy-Decision: {$ref: '#/components/headers/XPrivacyDecisionOptional'}
+        X-Policy-Version: {$ref: '#/components/headers/XPolicyVersionOptional'}
+        Retry-After: {$ref: '#/components/headers/RetryAfterOptional'}
+        X-Should-Retry: {$ref: '#/components/headers/XShouldRetry'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            providerError:
+              value:
+                error:
+                  code: PROVIDER_ERROR
+                  message: Fehler beim Modellanbieter.
+                  request_id: req_example
+                  details:
+                    provider_dispatched: true
+    ProviderTimeout:
+      description: |
+        `PROVIDER_TIMEOUT`: no complete provider answer within the time limit. The provider state can be
+        unclear; the gateway does not retry.
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/XRequestId'}
+        Cache-Control: {$ref: '#/components/headers/CacheControl'}
+        X-Privacy-Decision: {$ref: '#/components/headers/XPrivacyDecisionOptional'}
+        X-Policy-Version: {$ref: '#/components/headers/XPolicyVersionOptional'}
+        X-Should-Retry: {$ref: '#/components/headers/XShouldRetry'}
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            providerTimeout:
+              value:
+                error:
+                  code: PROVIDER_TIMEOUT
+                  message: Zeitüberschreitung beim Modellanbieter.
+                  request_id: req_example
+                  details:
+                    provider_dispatched: true
+
+  schemas:
+    # ---------- shared primitives ----------
+    RequestId:
+      type: string
+      pattern: '^req_[A-Za-z0-9]{1,40}$'
+      examples: [req_example]
+    ActorRef:
+      description: Tenant-scoped pseudonymous actor reference. Never a name, e-mail address or OIDC subject.
+      type: string
+      pattern: '^act_[A-Za-z0-9]{8,40}$'
+      examples: [act_demo0001]
+    ModelAlias:
+      description: Tenant-specific alias of an approved model route. Never the upstream model id.
+      type: string
+      pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+      examples: [approved-general]
+    PolicyVersionRef:
+      description: Opaque identifier of an effective policy version.
+      type: string
+      pattern: '^[A-Za-z0-9._:+-]{1,64}$'
+      examples: ['12']
+    PrivacyDecision:
+      description: Privacy action in ascending strength - allow, pseudonymize, redact, block.
+      type: string
+      enum: [allow, pseudonymize, redact, block]
+    CategoryCounts:
+      description: |
+        Number of detected entities per data class (classes of the privacy chapter of the specification).
+        Absent classes mean zero. Counts only; never match values, offsets or confidences.
+      type: object
+      additionalProperties: false
+      properties:
+        SECRET: {type: integer, minimum: 0}
+        HIGH_RISK: {type: integer, minimum: 0}
+        CH_ID: {type: integer, minimum: 0}
+        FINANCIAL: {type: integer, minimum: 0}
+        CONTACT: {type: integer, minimum: 0}
+        PERSON: {type: integer, minimum: 0}
+        CONFIDENTIAL: {type: integer, minimum: 0}
+        UNKNOWN: {type: integer, minimum: 0}
+    Scope:
+      type: string
+      enum:
+        - chat:invoke
+        - models:read
+        - privacy:preview
+        - policy:read
+        - policy:write
+        - policy:approve
+        - audit:read
+        - usage:read
+        - service:manage
+        - keys:manage
+        - provider:manage
+    ServiceAccountScope:
+      description: Scopes that may be granted to a service account (API key). Management scopes are excluded.
+      x-spec-status: proposed
+      x-deviation: API-ABW-05
+      type: string
+      enum:
+        - chat:invoke
+        - models:read
+        - privacy:preview
+        - audit:read
+        - usage:read
+
+    # ---------- error contract ----------
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/Error'
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id]
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          description: Static catalogue text (German by default). Never contains request content.
+          type: string
+          maxLength: 200
+        request_id:
+          $ref: '#/components/schemas/RequestId'
+        details:
+          $ref: '#/components/schemas/ErrorDetails'
+    ErrorCode:
+      description: |
+        Codes of the specification: INVALID_REQUEST (400), UNAUTHENTICATED (401), FORBIDDEN (403),
+        POLICY_BLOCKED (403), NOT_FOUND (404), PAYLOAD_TOO_LARGE (413), RATE_LIMITED (429),
+        PROVIDER_ERROR (502), PRIVACY_UNAVAILABLE (503), PROVIDER_TIMEOUT (504).
+        Proposed additions (API-ABW-01): METHOD_NOT_ALLOWED (405), CONFLICT (409), PRECONDITION_FAILED (412),
+        UNSUPPORTED_MEDIA_TYPE (415), PRECONDITION_REQUIRED (428), INTERNAL_ERROR (500),
+        SERVICE_UNAVAILABLE (503).
+      type: string
+      enum:
+        - INVALID_REQUEST
+        - UNAUTHENTICATED
+        - FORBIDDEN
+        - POLICY_BLOCKED
+        - NOT_FOUND
+        - PAYLOAD_TOO_LARGE
+        - RATE_LIMITED
+        - PROVIDER_ERROR
+        - PRIVACY_UNAVAILABLE
+        - PROVIDER_TIMEOUT
+        - METHOD_NOT_ALLOWED
+        - CONFLICT
+        - PRECONDITION_FAILED
+        - UNSUPPORTED_MEDIA_TYPE
+        - PRECONDITION_REQUIRED
+        - INTERNAL_ERROR
+        - SERVICE_UNAVAILABLE
+    ErrorDetails:
+      description: Optional machine-readable details. Metadata only; never raw values or unknown field names.
+      x-spec-status: proposed
+      x-deviation: API-ABW-02
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          $ref: '#/components/schemas/ErrorReason'
+        param:
+          description: |
+            JSON Pointer to the offending location, built only from field names known to this contract and
+            array indices. For an unknown field the pointer addresses the enclosing object.
+          type: string
+          maxLength: 128
+          pattern: '^(/[a-z0-9_]+)*$'
+        stage:
+          description: Stage at which a policy block occurred.
+          type: string
+          enum: [input, output]
+        category_counts:
+          $ref: '#/components/schemas/CategoryCounts'
+        provider_dispatched:
+          description: |
+            `false`: no provider connection was opened for this request; a retry cannot cause double billing.
+            `true`: the transformed request was or may have been transmitted to the provider; a retry can
+            cause a second transmission and double billing.
+          type: boolean
+    ErrorReason:
+      description: |
+        Sub-classification of an error code.
+        INVALID_REQUEST - MALFORMED_JSON, DUPLICATE_KEY, UNKNOWN_FIELD, INVALID_VALUE, UNSUPPORTED_FEATURE,
+        LIMIT_EXCEEDED, INVALID_CURSOR, PLATFORM_MINIMUM_VIOLATION.
+        FORBIDDEN - INSUFFICIENT_SCOPE, MODEL_NOT_APPROVED, FOUR_EYES_REQUIRED, TENANT_SELECTION_REQUIRED,
+        CSRF_CHECK_FAILED.
+        POLICY_BLOCKED - POLICY_RULE, UNSUPPORTED_LANGUAGE, NOT_ANALYZABLE, NO_ACTIVE_POLICY.
+        RATE_LIMITED - RATE_LIMIT, CONCURRENCY_LIMIT, BUDGET_EXHAUSTED.
+        PROVIDER_ERROR - PROVIDER_RATE_LIMITED.
+      type: string
+      enum:
+        - MALFORMED_JSON
+        - DUPLICATE_KEY
+        - UNKNOWN_FIELD
+        - INVALID_VALUE
+        - UNSUPPORTED_FEATURE
+        - LIMIT_EXCEEDED
+        - INVALID_CURSOR
+        - PLATFORM_MINIMUM_VIOLATION
+        - INSUFFICIENT_SCOPE
+        - MODEL_NOT_APPROVED
+        - FOUR_EYES_REQUIRED
+        - TENANT_SELECTION_REQUIRED
+        - CSRF_CHECK_FAILED
+        - POLICY_RULE
+        - UNSUPPORTED_LANGUAGE
+        - NOT_ANALYZABLE
+        - NO_ACTIVE_POLICY
+        - RATE_LIMIT
+        - CONCURRENCY_LIMIT
+        - BUDGET_EXHAUSTED
+        - PROVIDER_RATE_LIMITED
+
+    # ---------- data plane ----------
+    ChatCompletionRequest:
+      description: |
+        Closed request schema. Every field not listed here is rejected, including `tools`, `tool_choice`,
+        `functions`, `function_call`, `stream_options`, `n`, `stop`, `user`, `temperature`, `top_p`,
+        `max_completion_tokens`, `metadata`, `store`, `logprobs`, `seed` and any URL, image or file reference.
+      type: object
+      additionalProperties: false
+      required: [model, messages]
+      properties:
+        model:
+          $ref: '#/components/schemas/ModelAlias'
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+        max_tokens:
+          description: Upper bound of generated tokens. If omitted, the server applies the route default.
+          type: integer
+          minimum: 1
+          maximum: 2048
+        stream:
+          description: Streaming is not supported. Only `false` is accepted.
+          type: boolean
+          const: false
+        response_format:
+          $ref: '#/components/schemas/ResponseFormatText'
+    ChatMessage:
+      type: object
+      additionalProperties: false
+      required: [role, content]
+      properties:
+        role:
+          description: Client-side `system` and `developer` roles are not accepted.
+          type: string
+          enum: [user, assistant]
+        content:
+          description: |
+            Plain text. Content part arrays, images, audio and files are not accepted. The text may contain
+            URLs; they are never fetched.
+          type: string
+          minLength: 1
+          maxLength: 65536
+    ResponseFormatText:
+      description: Only the plain text response format is accepted.
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          type: string
+          const: text
+    ChatCompletionResponse:
+      type: object
+      additionalProperties: false
+      required: [id, object, created, model, choices]
+      properties:
+        id:
+          $ref: '#/components/schemas/RequestId'
+        object:
+          type: string
+          const: chat.completion
+        created:
+          description: Unix time in seconds.
+          type: integer
+          minimum: 0
+        model:
+          $ref: '#/components/schemas/ModelAlias'
+        choices:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ChatChoice'
+        usage:
+          $ref: '#/components/schemas/Usage'
+        privacy:
+          $ref: '#/components/schemas/PrivacySummary'
+    ChatChoice:
+      type: object
+      additionalProperties: false
+      required: [index, message, finish_reason]
+      properties:
+        index:
+          type: integer
+          const: 0
+        message:
+          $ref: '#/components/schemas/AssistantMessage'
+        finish_reason:
+          type: string
+          enum: [stop, length, content_filter]
+    AssistantMessage:
+      type: object
+      additionalProperties: false
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          const: assistant
+        content:
+          description: Checked and filtered text. May contain placeholders such as `[PERSON_1]` or `[REDACTED]`.
+          type: string
+    Usage:
+      description: Present only if the provider reports usage; otherwise the property is omitted.
+      type: object
+      additionalProperties: false
+      required: [prompt_tokens, completion_tokens, total_tokens]
+      properties:
+        prompt_tokens: {type: integer, minimum: 0}
+        completion_tokens: {type: integer, minimum: 0}
+        total_tokens: {type: integer, minimum: 0}
+    PrivacySummary:
+      description: Gateway extension with the privacy result per stage. Counts only, no raw values.
+      x-spec-status: proposed
+      x-deviation: API-ABW-08
+      type: object
+      additionalProperties: false
+      required: [decision, input, output]
+      properties:
+        decision:
+          $ref: '#/components/schemas/PrivacyDecision'
+        input:
+          $ref: '#/components/schemas/PrivacyStageResult'
+        output:
+          $ref: '#/components/schemas/PrivacyStageResult'
+    PrivacyStageResult:
+      type: object
+      additionalProperties: false
+      required: [decision, category_counts]
+      properties:
+        decision:
+          $ref: '#/components/schemas/PrivacyDecision'
+        category_counts:
+          $ref: '#/components/schemas/CategoryCounts'
+    ModelList:
+      type: object
+      additionalProperties: false
+      required: [object, data]
+      properties:
+        object:
+          type: string
+          const: list
+        data:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/Model'
+    Model:
+      type: object
+      additionalProperties: false
+      required: [id, object, created, owned_by]
+      properties:
+        id:
+          $ref: '#/components/schemas/ModelAlias'
+        object:
+          type: string
+          const: model
+        created:
+          description: Unix time in seconds of the route approval.
+          type: integer
+          minimum: 0
+        owned_by:
+          description: Constant. Never reveals the provider.
+          type: string
+          const: gateway
+        route_kind:
+          description: Whether the alias routes to an external provider or to a local inference server.
+          x-spec-status: proposed
+          x-deviation: API-ABW-27
+          type: string
+          enum: [external, local]
+    PrivacyPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [model, text]
+      properties:
+        model:
+          $ref: '#/components/schemas/ModelAlias'
+        text:
+          type: string
+          minLength: 1
+          maxLength: 65536
+    PrivacyPreviewResponse:
+      type: object
+      additionalProperties: false
+      required: [decision, category_counts]
+      properties:
+        decision:
+          $ref: '#/components/schemas/PrivacyDecision'
+        category_counts:
+          $ref: '#/components/schemas/CategoryCounts'
+        transformed_text:
+          description: |
+            Present if and only if `decision` is not `block`. Never present on a blocked result. Enforced by
+            contract tests (API-05); no JSON Schema conditional is used, for code generator compatibility.
+          type: string
+
+    # ---------- identity ----------
+    Role:
+      type: string
+      enum: [tenant_owner, policy_admin, policy_approver, auditor, member]
+    Membership:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, tenant_slug, roles, status]
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+        tenant_slug:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{1,62}$'
+        roles:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Role'
+        status:
+          type: string
+          enum: [active, suspended]
+    Me:
+      type: object
+      additionalProperties: false
+      required: [actor_type, memberships, active_tenant_id, permissions]
+      properties:
+        actor_type:
+          type: string
+          enum: [user, service_account]
+        memberships:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Membership'
+        active_tenant_id:
+          type: [string, 'null']
+          format: uuid
+        permissions:
+          description: Scopes effective in the active tenant. Empty while no tenant is selected.
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Scope'
+    TenantSelection:
+      type: object
+      additionalProperties: false
+      required: [tenant_id]
+      properties:
+        tenant_id:
+          type: string
+          format: uuid
+
+    # ---------- policies ----------
+    PolicyStatus:
+      type: string
+      enum: [draft, active, superseded]
+    PolicyEntity:
+      description: Provisional entity catalogue; owned by the privacy engine design.
+      x-spec-status: proposed
+      x-deviation: API-ABW-18
+      type: string
+      enum:
+        - SECRET
+        - HIGH_RISK
+        - CH_AHV
+        - IBAN
+        - PAYMENT_CARD
+        - EMAIL
+        - PHONE
+        - ADDRESS
+        - PERSON
+        - CONFIDENTIAL
+    PolicyRule:
+      type: object
+      additionalProperties: false
+      required: [entity, action, threshold]
+      properties:
+        entity:
+          $ref: '#/components/schemas/PolicyEntity'
+        action:
+          $ref: '#/components/schemas/PrivacyDecision'
+        threshold:
+          type: number
+          minimum: 0
+          maximum: 1
+    PolicyDefinition:
+      description: |
+        Provisional, closed JSON form of the illustrative policy format of the specification. The final field
+        catalogue is owned by the privacy engine design. `schema_version` is the format version of the
+        definition, not the version number of the policy.
+      type: object
+      additionalProperties: false
+      required:
+        - schema_version
+        - mode
+        - route
+        - supported_languages
+        - unknown_language
+        - rules
+        - uncertain
+        - unknown_content
+        - output_mode
+      properties:
+        schema_version:
+          type: integer
+          const: 1
+        mode:
+          type: string
+          enum: [enforce]
+        route:
+          description: Route class or route alias the policy applies to; defines the activation scope.
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        supported_languages:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum: [de, en, fr]
+        unknown_language:
+          type: string
+          const: block
+        rules:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/PolicyRule'
+        uncertain:
+          type: string
+          const: block
+        unknown_content:
+          type: string
+          enum: [block, block_unless_approved_low_risk_use_case]
+        output_mode:
+          type: string
+          enum: [enforce]
+    PolicyCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [definition]
+      properties:
+        definition:
+          $ref: '#/components/schemas/PolicyDefinition'
+    PolicySummary:
+      type: object
+      additionalProperties: false
+      required: [id, version, status, route, digest, created_at, created_by]
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          description: Tenant-wide, monotonically increasing version number.
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/PolicyStatus'
+        route:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        digest:
+          description: SHA-256 of the canonical policy definition (integrity of the policy, not of any text).
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          $ref: '#/components/schemas/ActorRef'
+        activated_at:
+          type: [string, 'null']
+          format: date-time
+        approved_by:
+          oneOf:
+            - $ref: '#/components/schemas/ActorRef'
+            - type: 'null'
+    Policy:
+      type: object
+      additionalProperties: false
+      required: [id, version, status, route, digest, created_at, created_by, definition, relaxes_active_policy]
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/PolicyStatus'
+        route:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        digest:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          $ref: '#/components/schemas/ActorRef'
+        activated_at:
+          type: [string, 'null']
+          format: date-time
+        approved_by:
+          oneOf:
+            - $ref: '#/components/schemas/ActorRef'
+            - type: 'null'
+        definition:
+          $ref: '#/components/schemas/PolicyDefinition'
+        relaxes_active_policy:
+          description: |
+            Server-computed: `true` if activating this version would relax the currently active policy of the
+            same activation scope (four-eyes rule applies), `false` if not, `null` if this version is active.
+          type: [boolean, 'null']
+    PolicyList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PolicySummary'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+    PolicyActivation:
+      type: object
+      additionalProperties: false
+      required: [policy_id, version, route, active_from, approved_by, relaxation, replaced_policy_id]
+      properties:
+        policy_id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        route:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        active_from:
+          type: string
+          format: date-time
+        approved_by:
+          $ref: '#/components/schemas/ActorRef'
+        relaxation:
+          description: Whether this activation relaxed the previously active policy.
+          type: boolean
+        replaced_policy_id:
+          type: [string, 'null']
+          format: uuid
+    NextCursor:
+      description: Cursor of the next page or `null` if there is no further page.
+      type: [string, 'null']
+      maxLength: 512
+      pattern: '^[A-Za-z0-9_-]+$'
+
+    # ---------- audit and usage ----------
+    AuditStream:
+      type: string
+      enum: [request, admin]
+      default: request
+    AuditEventType:
+      description: |
+        Dotted event name, for example `request.started`, `request.completed`, `request.blocked`,
+        `request.failed`, `preview.completed`, `policy.created`, `policy.activated`, `api_key.revoked`,
+        `audit.read`. Open catalogue: clients must tolerate unknown values.
+      type: string
+      pattern: '^[a-z_]{1,40}(\.[a-z_]{1,40}){1,3}$'
+    AuditEvent:
+      description: Allowlisted metadata of one audit event. Request-specific fields are absent on admin events.
+      type: object
+      additionalProperties: false
+      required: [id, stream, event_type, occurred_at, request_id, actor_ref]
+      properties:
+        id:
+          type: string
+          format: uuid
+        stream:
+          $ref: '#/components/schemas/AuditStream'
+        event_type:
+          $ref: '#/components/schemas/AuditEventType'
+        occurred_at:
+          type: string
+          format: date-time
+        request_id:
+          $ref: '#/components/schemas/RequestId'
+        actor_ref:
+          $ref: '#/components/schemas/ActorRef'
+        policy_version:
+          $ref: '#/components/schemas/PolicyVersionRef'
+        decision:
+          $ref: '#/components/schemas/PrivacyDecision'
+        category_counts:
+          $ref: '#/components/schemas/CategoryCounts'
+        route:
+          $ref: '#/components/schemas/ModelAlias'
+        status:
+          type: string
+          enum: [started, succeeded, blocked, failed]
+        error_code:
+          $ref: '#/components/schemas/ErrorCode'
+        provider_dispatched:
+          type: boolean
+        latency_ms:
+          type: integer
+          minimum: 0
+        tokens_in:
+          type: integer
+          minimum: 0
+        tokens_out:
+          type: integer
+          minimum: 0
+        estimated_cost_minor:
+          type: integer
+          minimum: 0
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        resource_type:
+          description: Admin events only.
+          type: string
+          enum: [policy, policy_activation, service_account, api_key, provider_config, session, audit]
+        resource_id:
+          description: Admin events only.
+          type: string
+          format: uuid
+    AuditEventList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+    UsageRow:
+      type: object
+      additionalProperties: false
+      required: [day, route, requests]
+      properties:
+        day:
+          type: string
+          format: date
+        route:
+          $ref: '#/components/schemas/ModelAlias'
+        requests:
+          type: integer
+          minimum: 0
+        tokens_in:
+          type: integer
+          minimum: 0
+        tokens_out:
+          type: integer
+          minimum: 0
+        estimated_cost_minor:
+          description: Estimated cost in minor currency units; present only if a cost model is configured.
+          type: integer
+          minimum: 0
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        decision_counts:
+          description: Number of requests per privacy decision.
+          x-spec-status: proposed
+          x-deviation: API-ABW-22
+          type: object
+          additionalProperties: false
+          properties:
+            allow: {type: integer, minimum: 0}
+            pseudonymize: {type: integer, minimum: 0}
+            redact: {type: integer, minimum: 0}
+            block: {type: integer, minimum: 0}
+        category_counts:
+          $ref: '#/components/schemas/CategoryCounts'
+    UsageReport:
+      type: object
+      additionalProperties: false
+      required: [from, to, data]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        data:
+          type: array
+          maxItems: 20000
+          items:
+            $ref: '#/components/schemas/UsageRow'
+
+    # ---------- service accounts and keys ----------
+    ServiceAccountCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, scopes, model_aliases]
+      properties:
+        name:
+          description: Technical name, unique per tenant. Restricted character set; no personal names.
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{1,62}$'
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ServiceAccountScope'
+        model_aliases:
+          description: Model allowlist. May be empty for accounts without `chat:invoke`.
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ModelAlias'
+    ServiceAccount:
+      type: object
+      additionalProperties: false
+      required: [id, name, scopes, model_aliases, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{1,62}$'
+        scopes:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ServiceAccountScope'
+        model_aliases:
+          type: array
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ModelAlias'
+        status:
+          type: string
+          enum: [active, disabled]
+        created_at:
+          type: string
+          format: date-time
+    ServiceAccountList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ServiceAccount'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+    ApiKeyCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [expires_in_days]
+      properties:
+        expires_in_days:
+          description: Lifetime of the key. Keys without expiry are not offered.
+          type: integer
+          minimum: 1
+          maximum: 365
+    ApiKey:
+      description: Key metadata. The secret and the digest are never part of this representation.
+      type: object
+      additionalProperties: false
+      required: [id, service_account_id, prefix, created_at, expires_at, revoked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        service_account_id:
+          type: string
+          format: uuid
+        prefix:
+          description: Non-secret key prefix for identification.
+          type: string
+          pattern: '^gwk_[a-z0-9]{8}$'
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+    ApiKeyCreated:
+      description: Key metadata plus the secret, returned exactly once at creation.
+      type: object
+      additionalProperties: false
+      required: [id, service_account_id, prefix, secret, created_at, expires_at, revoked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        service_account_id:
+          type: string
+          format: uuid
+        prefix:
+          type: string
+          pattern: '^gwk_[a-z0-9]{8}$'
+        secret:
+          description: Complete gateway token with at least 256 bit of random entropy. Shown once.
+          type: string
+          pattern: '^gwk_[a-z0-9]{8}_[A-Za-z0-9_-]{43}$'
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: 'null'
+    ApiKeyList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ApiKey'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+
+    # ---------- provider configs ----------
+    AdapterType:
+      description: |
+        Provider adapter. The two OpenAI-compatible adapters come from the specification (P05). `anthropic`,
+        `google_gemini` and `demo_offline` (local simulation without network, default of the demo) are
+        proposed additions for the multi-provider goal of the owner (API-ABW-30). Each value maps to one narrow
+        adapter; no automatic fallback between adapters.
+      x-spec-status: proposed
+      x-deviation: API-ABW-30
+      type: string
+      enum: [openai_compatible_external, openai_compatible_local, anthropic, google_gemini, demo_offline]
+    ProviderConfigCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name, adapter_type, endpoint_ref, region_claim]
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{1,62}$'
+        adapter_type:
+          $ref: '#/components/schemas/AdapterType'
+        endpoint_ref:
+          description: Reference to an operator-approved endpoint catalogue entry. Not a URL.
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{1,62}$'
+        region_claim:
+          description: Documented processing region as a claim (ISO 3166-1 alpha-2 code or `EU`).
+          type: string
+          pattern: '^[A-Z]{2}$'
+        secret:
+          description: Provider credential. Write-only; stored in the secret store, never returned or logged.
+          type: string
+          writeOnly: true
+          minLength: 8
+          maxLength: 4096
+    ProviderConfig:
+      type: object
+      additionalProperties: false
+      required: [id, name, adapter_type, endpoint_ref, region_claim, status, approved_at, secret_set, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{1,62}$'
+        adapter_type:
+          $ref: '#/components/schemas/AdapterType'
+        endpoint_ref:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{1,62}$'
+        region_claim:
+          type: string
+          pattern: '^[A-Z]{2}$'
+        status:
+          type: string
+          enum: [pending_review, approved, disabled]
+        approved_at:
+          type: [string, 'null']
+          format: date-time
+        secret_set:
+          description: Whether a secret is stored. The secret itself is never returned.
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    ProviderConfigList:
+      type: object
+      additionalProperties: false
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ProviderConfig'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+
+    # ---------- health ----------
+    HealthStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]

@@ -1,0 +1,313 @@
+# Gateway AI - Compose reference topology (DRAFT, concept phase).
+# Not product code. Not started, not validated by a Compose parser.
+# Explained in docs/design/platform/ops/compose-aufbau.md.
+# No productive operation without explicit approval.
+#
+# Usage (illustrative only):
+#   dev / CI : COMPOSE_PROFILES=dev   GATEWAY_ENV=dev   docker compose up
+#   pilot    : COMPOSE_PROFILES=pilot GATEWAY_ENV=pilot docker compose up
+# Every service carries a profile: a plain "docker compose up" without a
+# profile starts nothing. The profiles dev and pilot are mutually exclusive.
+#
+# Rules encoded here:
+# - Only "ingress" publishes a port. All other networks are internal.
+# - Images are pinned by digest only (no tags). A missing digest variable
+#   aborts Compose interpolation (${VAR:?}), it never falls back to a tag.
+# - No secrets in this file. Secrets are files under GATEWAY_SECRETS_DIR
+#   (host tmpfs). Dev uses obviously fake values generated locally.
+# - No Docker socket mounts, no privileged mode, no host namespaces.
+# - There is deliberately no fail-open switch and no fallback route.
+
+name: gateway-ai
+
+x-hardened: &hardened
+  read_only: true
+  user: "10001:10001"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+  ulimits: { core: 0 }
+  pids_limit: 256
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 30s
+  logging:
+    driver: local                # metadata-only logs; no request bodies
+    options: { max-size: "10m", max-file: "3" }
+
+# All images: registry.example.test/gateway-ai/<name>@sha256:<digest>,
+# rebuilt by the project with a fixed unprivileged user (uid 10001).
+
+x-classifier: &classifier_base
+  <<: *hardened
+  image: registry.example.test/gateway-ai/classifier@sha256:${DIGEST_CLASSIFIER:?digest required}
+  environment:
+    CLASSIFIER_LISTEN: "0.0.0.0:8090"
+    CLASSIFIER_MAX_PARALLEL: "2"       # bounded concurrency (§08 Local AI)
+    CLASSIFIER_MAX_QUEUE: "8"          # full queue -> reject, never reroute
+    CLASSIFIER_REQUEST_TIMEOUT_S: "10"
+    CLASSIFIER_PROMPT_LOGGING: "off"   # no prompt/response logs
+    CLASSIFIER_PERSISTENT_CACHE: "off" # no persistent prompt/KV cache
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m", "/home/app:rw,noexec,nosuid,nodev,size=16m"]
+  volumes: ["${MODEL_DIR:?model dir required}:/models:ro"]
+  networks:
+    detect: { aliases: [classifier] }  # internal only, shared with gateway
+  healthcheck:
+    test: ["CMD", "/app/bin/healthcheck", "ready"]
+    interval: 10s
+    timeout: 3s
+    retries: 6
+
+x-egress-proxy: &egress_proxy_base
+  <<: *hardened
+  image: registry.example.test/gateway-ai/egress-proxy@sha256:${DIGEST_EGRESS_PROXY:?digest required}
+  environment:
+    PROXY_LISTEN_ROUTER: "0.0.0.0:3128"  # listener for egress_rt (E1, E4 KMS)
+    PROXY_LISTEN_IDP: "0.0.0.0:3129"     # listener for egress_idp (E2)
+    PROXY_ALLOW_REDIRECTS: "false"
+    PROXY_TLS_INSPECTION: "false"        # CONNECT only, sees no content
+  mem_limit: 128m
+  memswap_limit: 128m
+  cpus: 0.5
+  healthcheck:
+    test: ["CMD", "/app/bin/healthcheck", "ready"]
+    interval: 10s
+    timeout: 3s
+    retries: 3
+
+services:
+  # --- shared by dev and pilot ------------------------------------------
+  ingress:
+    <<: *hardened
+    profiles: [dev, pilot]
+    image: registry.example.test/gateway-ai/ingress@sha256:${DIGEST_INGRESS:?digest required}
+    # dev: INGRESS_BIND=127.0.0.1 INGRESS_PORT=8443; pilot: 0.0.0.0 / 443
+    ports: ["${INGRESS_BIND:?bind address required}:${INGRESS_PORT:?port required}:8443"]
+    networks: [public, edge]
+    configs:
+      - source: ingress_conf     # TLS 1.2+, body limit 64 KiB, rate limit, no body logs
+        target: /etc/ingress/ingress.conf
+    secrets: [tls_cert, tls_key]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m"]
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    depends_on:
+      gateway: { condition: service_healthy }
+      web: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "/app/bin/healthcheck", "ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  web:
+    <<: *hardened
+    profiles: [dev, pilot]
+    image: registry.example.test/gateway-ai/web@sha256:${DIGEST_WEB:?digest required}
+    # static SPA build only; no server-side chat logic, no outbound access
+    networks: [edge]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD", "/app/bin/healthcheck", "ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  gateway:
+    <<: *hardened
+    profiles: [dev, pilot]
+    image: registry.example.test/gateway-ai/gateway@sha256:${DIGEST_GATEWAY:?digest required}
+    command: ["gateway"]
+    networks: [edge, detect, data, route, egress_idp]
+    environment:
+      GATEWAY_ENV: "${GATEWAY_ENV:?dev or pilot required}"
+      ACTIVE_PROFILES: "${COMPOSE_PROFILES:?COMPOSE_PROFILES required}"  # start check
+      CLASSIFIER_URL: "http://classifier:8090"
+      ROUTER_URL: "http://router:8081"
+      DB_HOST: "postgres"
+      DB_SSLMODE: "verify-full"
+      COUNTER_HOST: "valkey"
+      IDP_PROXY_URL: "http://egress-proxy:3129"
+      MAX_BODY_BYTES: "65536"
+    secrets: [db_app_password, db_ca_cert, counter_password, api_key_pepper, session_key]
+    mem_limit: 1g
+    memswap_limit: 1g            # equal to mem_limit: no swap
+    cpus: 2.0
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      router: { condition: service_healthy }
+    healthcheck:
+      # ready only if policy snapshot, DB, counter, classifier and router are reachable
+      test: ["CMD", "/app/bin/healthcheck", "ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  router:
+    <<: *hardened
+    profiles: [dev, pilot]
+    image: registry.example.test/gateway-ai/gateway@sha256:${DIGEST_GATEWAY:?digest required}
+    command: ["router"]          # same image, separate process, never sees raw text
+    networks: [route, egress_rt]
+    environment:
+      GATEWAY_ENV: "${GATEWAY_ENV:?dev or pilot required}"
+      ROUTER_LISTEN: "0.0.0.0:8081"
+      HTTPS_PROXY: "http://egress-proxy:3128"
+      ROUTES_FILE: "/etc/router/routes.yaml"   # one fixed route per model, no fallback list
+    configs:
+      - source: router_routes
+        target: /etc/router/routes.yaml
+    secrets: [provider_kek_ref]
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "/app/bin/healthcheck", "ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  postgres:
+    <<: *hardened
+    profiles: [dev, pilot]
+    image: registry.example.test/gateway-ai/postgres@sha256:${DIGEST_POSTGRES:?digest required}
+    networks: [data]
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_superuser_password
+      PGDATA: /var/lib/postgresql/data/pgdata
+    secrets: [db_superuser_password, db_tls_cert, db_tls_key]
+    volumes: ["pg_data:/var/lib/postgresql/data"]
+    tmpfs:
+      - "/tmp:rw,noexec,nosuid,nodev,size=64m"
+      - "/var/run/postgresql:rw,noexec,nosuid,nodev,size=1m"
+    shm_size: 128m
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 1.0
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  valkey:
+    <<: *hardened
+    profiles: [dev, pilot]
+    image: registry.example.test/gateway-ai/valkey@sha256:${DIGEST_VALKEY:?digest required}
+    # counters and rate limits only; no persistence, no prompt data
+    command: ["valkey-server", "--save", "", "--appendonly", "no",
+              "--aclfile", "/run/secrets/counter_acl"]
+    networks: [data]
+    secrets: [counter_acl]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD", "/app/bin/healthcheck", "ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  # --- pilot only -------------------------------------------------------
+  classifier:
+    <<: *classifier_base
+    profiles: [pilot]
+    mem_limit: 12g               # host RAM; GPU memory is NOT limited by this
+    memswap_limit: 12g
+    cpus: 4.0
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]
+
+  egress-proxy:
+    <<: *egress_proxy_base
+    profiles: [pilot]
+    # the only service with an external route; allowlist = approved provider,
+    # KMS and IdP hosts only; no fake provider host, no wildcard
+    networks:
+      egress_rt: { aliases: [egress-proxy] }
+      egress_idp: { aliases: [egress-proxy] }
+      egress_ext: {}
+    configs:
+      - source: egress_allowlist_pilot
+        target: /etc/egress/allowlist.yaml
+
+  # --- dev / CI only ----------------------------------------------------
+  classifier-dev:
+    <<: *classifier_base
+    profiles: [dev]
+    mem_limit: 8g                # CPU inference on developer machine
+    memswap_limit: 8g
+    cpus: 4.0
+
+  egress-proxy-dev:
+    <<: *egress_proxy_base
+    profiles: [dev]
+    # same listeners and aliases as in pilot, but its only outside network
+    # is the internal provider_sim: no container has an internet path
+    networks:
+      egress_rt: { aliases: [egress-proxy] }
+      egress_idp: { aliases: [egress-proxy] }
+      provider_sim: {}
+    configs:
+      - source: egress_allowlist_dev
+        target: /etc/egress/allowlist.yaml
+
+  fake-provider:
+    <<: *hardened
+    profiles: [dev]
+    image: registry.example.test/gateway-ai/fake-provider@sha256:${DIGEST_FAKE_PROVIDER:?digest required}
+    # deterministic simulated provider, no network access, synthetic data only
+    networks:
+      provider_sim: { aliases: [fake-provider.internal.test] }
+    secrets: [fake_provider_tls_cert, fake_provider_tls_key]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD", "/app/bin/healthcheck", "ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+networks:
+  public: {}                          # ingress only; host firewall blocks new outbound
+  edge: { internal: true }            # ingress <-> gateway, web
+  detect: { internal: true }          # gateway <-> classifier
+  data: { internal: true }            # gateway <-> postgres, valkey
+  route: { internal: true }           # gateway <-> router (transformed payload)
+  egress_rt: { internal: true }       # router -> proxy :3128 (providers, KMS)
+  egress_idp: { internal: true }      # gateway -> proxy :3129 (IdP only)
+  egress_ext: {}                      # pilot: proxy -> internet, 443/tcp only (host firewall)
+  provider_sim: { internal: true }    # dev: proxy -> fake provider
+
+volumes:
+  pg_data: {}                         # only persistent volume; metadata, never raw text
+
+configs:
+  ingress_conf: { file: ./config/ingress.${GATEWAY_ENV:?}.conf }
+  router_routes: { file: ./config/router-routes.${GATEWAY_ENV:?}.yaml }
+  egress_allowlist_pilot: { file: ./config/egress-allowlist.pilot.yaml }
+  egress_allowlist_dev: { file: ./config/egress-allowlist.dev.yaml }
+
+secrets:                              # files only; values never in this repo
+  tls_cert: { file: "${GATEWAY_SECRETS_DIR:?}/tls_cert" }
+  tls_key: { file: "${GATEWAY_SECRETS_DIR:?}/tls_key" }
+  db_superuser_password: { file: "${GATEWAY_SECRETS_DIR:?}/db_superuser_password" }
+  db_app_password: { file: "${GATEWAY_SECRETS_DIR:?}/db_app_password" }
+  db_ca_cert: { file: "${GATEWAY_SECRETS_DIR:?}/db_ca_cert" }
+  db_tls_cert: { file: "${GATEWAY_SECRETS_DIR:?}/db_tls_cert" }
+  db_tls_key: { file: "${GATEWAY_SECRETS_DIR:?}/db_tls_key" }
+  counter_acl: { file: "${GATEWAY_SECRETS_DIR:?}/counter_acl" }
+  counter_password: { file: "${GATEWAY_SECRETS_DIR:?}/counter_password" }
+  api_key_pepper: { file: "${GATEWAY_SECRETS_DIR:?}/api_key_pepper" }
+  session_key: { file: "${GATEWAY_SECRETS_DIR:?}/session_key" }
+  provider_kek_ref: { file: "${GATEWAY_SECRETS_DIR:?}/provider_kek_ref" }
+  fake_provider_tls_cert: { file: "${GATEWAY_SECRETS_DIR:?}/fake_provider_tls_cert" }
+  fake_provider_tls_key: { file: "${GATEWAY_SECRETS_DIR:?}/fake_provider_tls_key" }

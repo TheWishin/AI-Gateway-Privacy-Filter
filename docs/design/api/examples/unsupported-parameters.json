@@ -1,0 +1,940 @@
+{
+  "meta": {
+    "endpoint": "POST /v1/chat/completions",
+    "status": "Entwurf Feinkonzept",
+    "document": "docs/design/api/openai-kompatibilitaet.md",
+    "note": "Ausschliesslich synthetische Daten. Alle Fälle werden vor jedem Anbieterkontakt abgelehnt (provider_dispatched false, kein X-Privacy-Decision). expected_response folgt dem OpenAPI-Entwurf gateway-v1.yaml; details_with_proposal_av_oc_01 zeigt details nach Änderungsvorschlag ÄV-OC-01, wo es abweicht. Fehlertext aus fehlerkatalog.md 4.1.",
+    "common_request_headers": {
+      "Authorization": "Bearer <gateway-token>",
+      "Content-Type": "application/json"
+    }
+  },
+  "examples": [
+    {
+      "id": "OC-EX-01",
+      "group": "G-ROLLE",
+      "title": "Clientseitige Systemnachricht",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "system",
+              "content": "Antworte knapp und sachlich."
+            },
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ]
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc01example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc01example",
+            "details": {
+              "reason": "UNSUPPORTED_FEATURE",
+              "param": "/messages/0/role",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "note": "§06: kein clientseitiger system-Role. Der Text der Systemnachricht erscheint nicht in der Antwort."
+    },
+    {
+      "id": "OC-EX-02",
+      "group": "G-ROLLE",
+      "title": "Rolle developer",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "developer",
+              "content": "Verwende Aufzählungen."
+            },
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ]
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc02example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc02example",
+            "details": {
+              "reason": "UNSUPPORTED_FEATURE",
+              "param": "/messages/0/role",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "note": "§06: kein clientseitiger developer-Role."
+    },
+    {
+      "id": "OC-EX-03",
+      "group": "G-ROLLE",
+      "title": "Rolle tool mit tool_call_id",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_example01",
+              "content": "Lieferung am Montag."
+            },
+            {
+              "role": "user",
+              "content": "Und jetzt kürzer."
+            }
+          ]
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc03example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc03example",
+            "details": {
+              "reason": "UNSUPPORTED_FEATURE",
+              "param": "/messages/1/role",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "note": "Unzulässiger Rollenwert geht dem unbekannten Feld tool_call_id vor (Präzedenzregel ÄV-OC-02, Annahme)."
+    },
+    {
+      "id": "OC-EX-04",
+      "group": "G-WERKZEUG",
+      "title": "tools und tool_choice",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "lookup_order",
+                "parameters": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            }
+          ],
+          "tool_choice": "auto"
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc04example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc04example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/tools",
+        "provider_dispatched": false
+      },
+      "note": "Beide Felder fehlen im Schema. Gemeldet wird nur der erste Verstoss in Registerreihenfolge (ÄV-OC-02)."
+    },
+    {
+      "id": "OC-EX-05",
+      "group": "G-WERKZEUG",
+      "title": "Veraltete functions und function_call",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "functions": [
+            {
+              "name": "lookup_order",
+              "parameters": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          ],
+          "function_call": "auto"
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc05example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc05example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/functions",
+        "provider_dispatched": false
+      },
+      "note": "§06 nennt function_call ausdrücklich."
+    },
+    {
+      "id": "OC-EX-06",
+      "group": "G-WERKZEUG",
+      "title": "Assistant-Nachricht mit tool_calls im Verlauf",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            },
+            {
+              "role": "assistant",
+              "content": "Ich frage die Bestellung ab.",
+              "tool_calls": [
+                {
+                  "id": "call_example02",
+                  "type": "function",
+                  "function": {
+                    "name": "lookup_order",
+                    "arguments": "{}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": "Bitte ohne Abfrage antworten."
+            }
+          ]
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc06example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc06example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "/messages/1",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/messages/1/tool_calls",
+        "provider_dispatched": false
+      },
+      "note": "param zeigt heute auf das umschliessende Objekt (api-vertrag.md 6.3 Regel 6)."
+    },
+    {
+      "id": "OC-EX-07",
+      "group": "G-STREAM",
+      "title": "stream true",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "stream": true
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc07example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc07example",
+            "details": {
+              "reason": "UNSUPPORTED_FEATURE",
+              "param": "/stream",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "note": "Fall G9 aus chat-completions.md; reason dort ohne Annahmevermerk."
+    },
+    {
+      "id": "OC-EX-08",
+      "group": "G-STREAM",
+      "title": "stream_options bei stream false",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "stream": false,
+          "stream_options": {
+            "include_usage": true
+          }
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc08example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc08example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/stream_options",
+        "provider_dispatched": false
+      },
+      "note": "Auch mit stream false abgelehnt: das Feld ist nicht Teil des Vertrags."
+    },
+    {
+      "id": "OC-EX-09",
+      "group": "G-NICHTTEXT",
+      "title": "Content-Part-Array nur mit Text",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Fasse die Notiz zusammen."
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc09example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc09example",
+            "details": {
+              "reason": "UNSUPPORTED_FEATURE",
+              "param": "/messages/0/content",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "note": "API-ABW-15: content nur als String. reason ist eine Annahme analog ÄV-CC-02."
+    },
+    {
+      "id": "OC-EX-10",
+      "group": "G-NICHTTEXT",
+      "title": "Bildinhalt per URL",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Beschreibe das Bild."
+                },
+                {
+                  "type": "image_url",
+                  "image_url": {
+                    "url": "https://example.com/lieferschein.png"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc10example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc10example",
+            "details": {
+              "reason": "UNSUPPORTED_FEATURE",
+              "param": "/messages/0/content",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "note": "§06: Bilder und URLs als Abrufauftrag ablehnen. Die URL wird nicht abgerufen und nicht zurückgegeben."
+    },
+    {
+      "id": "OC-EX-11",
+      "group": "G-NICHTTEXT",
+      "title": "Dateiinhalt",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Fasse die Datei zusammen."
+                },
+                {
+                  "type": "file",
+                  "file": {
+                    "file_id": "file_example"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc11example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc11example",
+            "details": {
+              "reason": "UNSUPPORTED_FEATURE",
+              "param": "/messages/0/content",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "note": "§06 und Charter 3.6: keine Dateien im MVP."
+    },
+    {
+      "id": "OC-EX-12",
+      "group": "G-FORMAT",
+      "title": "response_format json_schema",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "summary",
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc12example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc12example",
+            "details": {
+              "reason": "UNSUPPORTED_FEATURE",
+              "param": "/response_format/type",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "note": "§06: response_format ausser Text ablehnen. Der Wert geht dem unbekannten Feld json_schema vor (ÄV-OC-02)."
+    },
+    {
+      "id": "OC-EX-13",
+      "group": "G-AUSGABELIMIT",
+      "title": "max_completion_tokens statt max_tokens",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "max_completion_tokens": 500
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc13example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc13example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/max_completion_tokens",
+        "provider_dispatched": false
+      },
+      "note": "Heute abgelehnt. Mit API-ABW-29 (OP-API-01 Option B) als Alias zulässig; dann wäre dieses Beispiel ein Erfolgsfall."
+    },
+    {
+      "id": "OC-EX-14",
+      "group": "G-SAMPLING",
+      "title": "temperature und top_p",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "temperature": 0.2,
+          "top_p": 0.9
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc14example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc14example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/temperature",
+        "provider_dispatched": false
+      },
+      "note": "Heute abgelehnt; Vorschlag API-ABW-29 würde beide zulassen."
+    },
+    {
+      "id": "OC-EX-15",
+      "group": "G-SAMPLING",
+      "title": "n grösser 1",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "n": 2
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc15example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc15example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/n",
+        "provider_dispatched": false
+      },
+      "note": "Auch mit API-ABW-29 abgelehnt, dort ist nur n = 1 vorgesehen (dann reason INVALID_VALUE, param /n)."
+    },
+    {
+      "id": "OC-EX-16",
+      "group": "G-TEXTFELD",
+      "title": "user und metadata",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "user": "kunde-0042",
+          "metadata": {
+            "projekt": "demo"
+          }
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc16example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc16example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/user",
+        "provider_dispatched": false
+      },
+      "note": "Texttragende Zusatzfelder müssten geprüft werden (§02 Schritt 4); im MVP abgelehnt."
+    },
+    {
+      "id": "OC-EX-17",
+      "group": "G-TEXTFELD",
+      "title": "messages[].name",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "name": "mira_kessler",
+              "content": "Fasse die Notiz zusammen."
+            }
+          ]
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc17example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc17example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "/messages/0",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/messages/0/name",
+        "provider_dispatched": false
+      },
+      "note": "Ein Name im Feld name würde ungeprüft am Erkennungsschritt vorbeigeführt."
+    },
+    {
+      "id": "OC-EX-18",
+      "group": "G-ABRUF",
+      "title": "web_search_options",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "web_search_options": {}
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc18example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc18example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/web_search_options",
+        "provider_dispatched": false
+      },
+      "note": "Feld laut OpenAI-Referenz Create chat completion vorhanden (Quelle Q1 in openai-kompatibilitaet.md, abgerufen 15.12.2026). §06: keine URLs als Abrufauftrag."
+    },
+    {
+      "id": "OC-EX-19",
+      "group": "G-UNBEKANNT",
+      "title": "Herstellerfremdes Zusatzfeld",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "x_trace_label": "demo-lauf"
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc19example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc19example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "note": "Nicht im Register: bleibt auch mit ÄV-OC-01 UNKNOWN_FIELD mit param auf dem umschliessenden Objekt."
+    },
+    {
+      "id": "OC-EX-20",
+      "group": "G-NULL",
+      "title": "Nicht unterstütztes Feld mit Wert null",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "body": {
+          "model": "approved-general",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Fasse die Notiz zur Lieferverschiebung in drei Sätzen zusammen."
+            }
+          ],
+          "tools": null
+        }
+      },
+      "expected_response": {
+        "status": 400,
+        "headers": {
+          "X-Request-Id": "req_oc20example",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": {
+            "code": "INVALID_REQUEST",
+            "message": "Die Anfrage ist ungültig und wurde nicht verarbeitet. Es wurde nichts an einen KI-Anbieter gesendet. Prüfen Sie Aufbau und Felder der Anfrage und senden Sie sie erneut.",
+            "request_id": "req_oc20example",
+            "details": {
+              "reason": "UNKNOWN_FIELD",
+              "param": "",
+              "provider_dispatched": false
+            }
+          }
+        }
+      },
+      "details_with_proposal_av_oc_01": {
+        "reason": "UNSUPPORTED_FEATURE",
+        "param": "/tools",
+        "provider_dispatched": false
+      },
+      "note": "Ein vorhandenes Feld gilt auch mit null als gesendet (ÄV-OC-04)."
+    }
+  ]
+}

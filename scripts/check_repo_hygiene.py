@@ -23,9 +23,30 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 MAX_FILE_BYTES = 1_000_000
 
 TEXT_SUFFIXES = {
-    ".md", ".py", ".toml", ".yaml", ".yml", ".json", ".jsonl", ".txt", ".cfg",
-    ".ini", ".sql", ".sh", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".css",
-    ".html", ".env", ".example", ".tf", ".conf", "",
+    ".md",
+    ".py",
+    ".toml",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".jsonl",
+    ".txt",
+    ".cfg",
+    ".ini",
+    ".sql",
+    ".sh",
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".css",
+    ".html",
+    ".env",
+    ".example",
+    ".tf",
+    ".conf",
+    "",
 }
 
 # Lock files and generated artefacts are not authored by us.
@@ -36,8 +57,16 @@ SIZE_EXEMPT_PREFIXES = ("spikes/", "tests/fixtures/")
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 
 ALLOWED_EMAIL_DOMAIN_SUFFIXES = (
-    "example.test", "example.com", "example.org", "example.net",
-    ".example", ".test", ".invalid", ".localhost", ".internal", ".local",
+    "example.test",
+    "example.com",
+    "example.org",
+    "example.net",
+    ".example",
+    ".test",
+    ".invalid",
+    ".localhost",
+    ".internal",
+    ".local",
 )
 ALLOWED_EMAIL_ADDRESSES = {
     "noreply@anthropic.com",  # commit trailer

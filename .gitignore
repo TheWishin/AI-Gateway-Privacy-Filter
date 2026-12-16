@@ -50,3 +50,11 @@ Thumbs.db
 .terraform/
 *.tfstate
 *.tfstate.*
+
+# Spike outputs contain detected (synthetic) values and secret formats in one piece.
+# They are regenerated locally (see spikes/local-ai/SETUP.md) and never committed.
+spikes/local-ai/results/
+spikes/local-ai/data/
+
+# Demo runtime data (SQLite database, generated demo credentials)
+var/

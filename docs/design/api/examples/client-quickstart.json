@@ -1,0 +1,176 @@
+{
+  "meta": {
+    "document": "docs/design/api/client-beispiele.md",
+    "status": "Entwurf Feinkonzept",
+    "note": "Ausschliesslich synthetische Daten. Namen erfunden, E-Mail nur example.test, Basis-URL auf reservierter Domain. Das Gateway-Token steht nur als Auslassung <gateway-token>. Keine Antwort und kein Fehler enthält Rohwerte aus der Anfrage. Das Objekt privacy, das Objekt error.details, das Feld route_kind und der Header X-Should-Retry sind Vorschläge des OpenAPI-Entwurfs (API-ABW-08, API-ABW-02, API-ABW-27, API-ABW-09). Fehlermeldungen entsprechen dem Katalog in fehlerkatalog.md. Sollwerte, keine Messergebnisse.",
+    "environment": {
+      "GATEWAY_BASE_URL": "https://gateway.example.test",
+      "GATEWAY_TOKEN": "<gateway-token>"
+    },
+    "client_rules": [
+      "Verzweigen nur über error.code, nie über error.message.",
+      "X-Request-Id bei jeder Antwort festhalten; sie ist identisch mit error.request_id.",
+      "Automatische Wiederholung nur bei 429 mit Retry-After bis 60 s ohne X-Should-Retry: false, oder bei 503 mit details.provider_dispatched = false."
+    ]
+  },
+  "examples": [
+    {
+      "id": "CQ-01",
+      "title": "Freigegebene Modell-Aliase lesen",
+      "request": {
+        "method": "GET",
+        "path": "/v1/models",
+        "headers": {"Authorization": "Bearer <gateway-token>"}
+      },
+      "response": {
+        "status": 200,
+        "headers": {"X-Request-Id": "req_cq01example", "Cache-Control": "no-store"},
+        "body": {"object": "list", "data": [{"id": "approved-general", "object": "model", "created": 1797249600, "owned_by": "gateway", "route_kind": "external"}]}
+      },
+      "client_action": "Nur die Werte aus data[].id als model verwenden."
+    },
+    {
+      "id": "CQ-02",
+      "title": "Chat-Anfrage, pseudonymisiert",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "headers": {"Authorization": "Bearer <gateway-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "messages": [{"role": "user", "content": "Formuliere eine kurze Terminbestätigung an Lara Brunner, lara.brunner@example.test."}], "max_tokens": 300}
+      },
+      "response": {
+        "status": 200,
+        "headers": {"X-Request-Id": "req_cq02example", "X-Privacy-Decision": "pseudonymize", "X-Policy-Version": "12", "Cache-Control": "no-store"},
+        "body": {"id": "req_cq02example", "object": "chat.completion", "created": 1797249660, "model": "approved-general", "choices": [{"index": 0, "message": {"role": "assistant", "content": "Guten Tag [PERSON_1]\n\nWir bestätigen Ihren Termin. Die Unterlagen senden wir an [EMAIL_1].\n\nFreundliche Grüsse"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 24, "completion_tokens": 31, "total_tokens": 55}, "privacy": {"decision": "pseudonymize", "input": {"decision": "pseudonymize", "category_counts": {"PERSON": 1, "CONTACT": 1}}, "output": {"decision": "allow", "category_counts": {}}}}
+      },
+      "client_action": "Platzhalter bleiben stehen; das Gateway stellt keine Originalwerte wieder her."
+    },
+    {
+      "id": "CQ-03",
+      "title": "Vorschau, pseudonymisiert",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Authorization": "Bearer <gateway-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Bitte schreibe an Lara Brunner (lara.brunner@example.test), dass der Termin am Montag stattfindet."}
+      },
+      "response": {
+        "status": 200,
+        "headers": {"X-Request-Id": "req_cq03example", "X-Privacy-Decision": "pseudonymize", "X-Policy-Version": "12", "Cache-Control": "no-store"},
+        "body": {"decision": "pseudonymize", "category_counts": {"PERSON": 1, "CONTACT": 1}, "transformed_text": "Bitte schreibe an [PERSON_1] ([EMAIL_1]), dass der Termin am Montag stattfindet."}
+      },
+      "client_action": "transformed_text zeigt, was an den Anbieter ginge. Kein Anbieteraufruf."
+    },
+    {
+      "id": "CQ-04",
+      "title": "Vorschau, gesperrt",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/privacy/preview",
+        "headers": {"Authorization": "Bearer <gateway-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "text": "Die AHV-Nummer von Marco Keller lautet 756.1234.5678.97."}
+      },
+      "response": {
+        "status": 200,
+        "headers": {"X-Request-Id": "req_cq04example", "X-Privacy-Decision": "block", "X-Policy-Version": "12", "Cache-Control": "no-store"},
+        "body": {"decision": "block", "category_counts": {"PERSON": 1, "CH_ID": 1}}
+      },
+      "client_action": "Gesperrte Vorschau ist HTTP 200 ohne transformed_text; kein Blockgrund."
+    },
+    {
+      "id": "CQ-05",
+      "title": "Chat-Anfrage, durch Richtlinie gesperrt",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "headers": {"Authorization": "Bearer <gateway-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "messages": [{"role": "user", "content": "Prüfe die AHV-Nummer 756.1234.5678.97 von Marco Keller."}]}
+      },
+      "response": {
+        "status": 403,
+        "headers": {"X-Request-Id": "req_cq05example", "X-Privacy-Decision": "block", "X-Policy-Version": "12", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "POLICY_BLOCKED", "message": "Die Anfrage wurde gemäss Organisationsrichtlinie gesperrt. Es wurde nichts an einen KI-Anbieter gesendet. Entfernen Sie vertrauliche Angaben und senden Sie die Anfrage erneut.", "request_id": "req_cq05example", "details": {"reason": "POLICY_RULE", "stage": "input", "category_counts": {"PERSON": 1, "CH_ID": 1}, "provider_dispatched": false}}}
+      },
+      "client_action": "Nicht wiederholen. Person auffordern, die Angaben zu entfernen."
+    },
+    {
+      "id": "CQ-06",
+      "title": "Limit erreicht",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "headers": {"Authorization": "Bearer <gateway-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "messages": [{"role": "user", "content": "Nenne drei Punkte für ein Protokoll."}]}
+      },
+      "response": {
+        "status": 429,
+        "headers": {"X-Request-Id": "req_cq06example", "Retry-After": "30", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "RATE_LIMITED", "message": "Das Limit für Anfragen ist erreicht. Die Anfrage wurde nicht verarbeitet. Warten Sie die im Header Retry-After genannte Zeit ab und senden Sie die Anfrage dann erneut.", "request_id": "req_cq06example", "details": {"reason": "RATE_LIMIT", "provider_dispatched": false}}}
+      },
+      "client_action": "Einmal nach 30 s wiederholen."
+    },
+    {
+      "id": "CQ-07",
+      "title": "Budget aufgebraucht",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "headers": {"Authorization": "Bearer <gateway-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "messages": [{"role": "user", "content": "Nenne drei Punkte für ein Protokoll."}]}
+      },
+      "response": {
+        "status": 429,
+        "headers": {"X-Request-Id": "req_cq07example", "Retry-After": "86400", "X-Should-Retry": "false", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "RATE_LIMITED", "message": "Das Limit für Anfragen ist erreicht. Die Anfrage wurde nicht verarbeitet. Warten Sie die im Header Retry-After genannte Zeit ab und senden Sie die Anfrage dann erneut.", "request_id": "req_cq07example", "details": {"reason": "BUDGET_EXHAUSTED", "provider_dispatched": false}}}
+      },
+      "client_action": "Nicht automatisch wiederholen; Administration informieren."
+    },
+    {
+      "id": "CQ-08",
+      "title": "Anbieterfehler nach Versand",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "headers": {"Authorization": "Bearer <gateway-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "messages": [{"role": "user", "content": "Nenne drei Punkte für ein Protokoll."}]}
+      },
+      "response": {
+        "status": 502,
+        "headers": {"X-Request-Id": "req_cq08example", "X-Privacy-Decision": "allow", "X-Policy-Version": "12", "X-Should-Retry": "false", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "PROVIDER_ERROR", "message": "Der KI-Anbieter hat keine verwertbare Antwort geliefert. Die Anfrage kann bereits übermittelt worden sein. Wiederholen Sie nur bei Bedarf: Eine Wiederholung kann doppelt abgerechnet werden.", "request_id": "req_cq08example", "details": {"provider_dispatched": true}}}
+      },
+      "client_action": "Nicht automatisch wiederholen; Wiederholung nur auf Entscheid der Person."
+    },
+    {
+      "id": "CQ-09",
+      "title": "Datenschutzprüfung nicht verfügbar, vor Versand",
+      "request": {
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "headers": {"Authorization": "Bearer <gateway-token>", "Content-Type": "application/json"},
+        "body": {"model": "approved-general", "messages": [{"role": "user", "content": "Nenne drei Punkte für ein Protokoll."}]}
+      },
+      "response": {
+        "status": 503,
+        "headers": {"X-Request-Id": "req_cq09example", "Retry-After": "20", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "PRIVACY_UNAVAILABLE", "message": "Die Datenschutzprüfung ist vorübergehend nicht verfügbar. Ohne abgeschlossene Prüfung gibt das Gateway keine Inhalte weiter. Versuchen Sie es in einigen Minuten erneut.", "request_id": "req_cq09example", "details": {"provider_dispatched": false}}}
+      },
+      "client_action": "Einmal nach Retry-After wiederholen (fehlt der Header: 20 s, Annahme)."
+    },
+    {
+      "id": "CQ-10",
+      "title": "Token ungültig",
+      "request": {
+        "method": "GET",
+        "path": "/v1/models",
+        "headers": {"Authorization": "Bearer <gateway-token>"}
+      },
+      "response": {
+        "status": 401,
+        "headers": {"X-Request-Id": "req_cq10example", "WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
+        "body": {"error": {"code": "UNAUTHENTICATED", "message": "Die Anmeldung fehlt oder ist nicht mehr gültig. Die Anfrage wurde nicht verarbeitet. Melden Sie sich neu an oder verwenden Sie ein gültiges Gateway-Token.", "request_id": "req_cq10example"}}
+      },
+      "client_action": "Nicht wiederholen; Token in der Verwaltung prüfen oder ersetzen."
+    }
+  ]
+}
