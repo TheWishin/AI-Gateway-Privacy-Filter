@@ -126,17 +126,23 @@ def test_wrong_password_gives_generic_401(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    "candidate",
-    [PASSWORD[:-1], PASSWORD + "x", PASSWORD.upper(), "\ud800" + PASSWORD[1:], ""],
+    ("candidate", "status"),
+    [
+        (PASSWORD[:-1], 401),
+        (PASSWORD + "x", 401),
+        (PASSWORD.upper(), 401),
+        ("\ud800" + PASSWORD[1:], 400),  # the strict JSON reader refuses a lone surrogate
+        ("", 401),  # answered like a wrong password (D1-10), no longer 400
+    ],
     ids=["shorter", "longer", "upper", "lone-surrogate", "empty"],
 )
-def test_near_misses_are_rejected(client: TestClient, candidate: str) -> None:
+def test_near_misses_are_rejected(client: TestClient, candidate: str, status: int) -> None:
     response = client.post(
         "/api/v1/auth/login",
         content=('{"password": "' + candidate.encode("unicode_escape").decode() + '"}').encode(),
         headers={"content-type": "application/json"},
     )
-    assert response.status_code in {400, 401}
+    assert response.status_code == status
     assert "set-cookie" not in response.headers
 
 

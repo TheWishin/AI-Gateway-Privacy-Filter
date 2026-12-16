@@ -936,6 +936,42 @@ export const de = {
       title: "Einträge filtern",
       decision: "Entscheidung",
       allDecisions: "Alle Entscheidungen",
+      stream: "Bereich",
+      event: "Ereignis",
+      allEvents: "Alle Ereignisse",
+    },
+    /** Keys equal the AuditEvent.stream values of the control API. */
+    streams: {
+      request: "Anfragen",
+      admin: "Anmeldung und Verwaltung",
+    },
+    adminTableCaption: "Einträge zu Anmeldung und Verwaltung, neueste zuerst",
+    adminColumn: {
+      time: "Zeit",
+      event: "Ereignis",
+      requestId: "Referenz (Request-ID)",
+    },
+    /**
+     * Keys equal AuditEvent.event_type of the admin stream. The catalogue is open: a type
+     * without a label here is shown with its technical name.
+     */
+    eventType: {
+      "session.created": "Angemeldet",
+      "session.revoked": "Sitzung beendet",
+      "auth.login_failed": "Anmeldung fehlgeschlagen",
+      "policy.created": "Richtlinie erstellt",
+      "policy.activated": "Richtlinie aktiviert",
+      "api_key.created": "API-Schlüssel erstellt",
+      "api_key.revoked": "API-Schlüssel widerrufen",
+      "provider_config.created": "Anbieter eingerichtet",
+      "provider_config.updated": "Anbieter geändert",
+      "audit.read": "Protokoll angezeigt",
+    },
+    /** Keys equal AuditEvent.reason (closed list of the control API). */
+    reason: {
+      logout: "Abmeldung",
+      replaced: "Ersetzt durch neue Anmeldung",
+      invalid_credentials: "Passwort ungültig",
     },
     loadMore: "Weitere {count} laden",
     allLoaded: "Alle Einträge sind geladen.",
@@ -945,6 +981,8 @@ export const de = {
     emptyBody: "Sobald eine Anfrage über das Gateway läuft, erscheint hier ein Eintrag.",
     emptyAction: "Zu «Ausprobieren»",
     emptyFilter: "Für diesen Filter gibt es keine Einträge. Wählen Sie «Alle Entscheidungen».",
+    emptyAdminBody: "Sobald sich jemand anmeldet oder eine Einstellung ändert, erscheint hier ein Eintrag.",
+    emptyEventFilter: "Für diesen Filter gibt es keine Einträge. Wählen Sie «Alle Ereignisse».",
   },
 
   /** Area "Anmeldung": local demo administrator. */
