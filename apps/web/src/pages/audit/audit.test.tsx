@@ -1,11 +1,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-// Answer of the read API on the SQLite store, pinned by
-// tests/integration/store/test_audit_read_payload.py: fields without a value are absent.
-import apiPayload from "../../../../../tests/fixtures/control_plane/audit-events.json";
 import { de } from "../../texts/de";
 import { apiError, json, mockApi, renderRoute } from "../shared/testing";
+// Answer of the read API on the SQLite store, pinned by
+// tests/integration/store/test_audit_read_payload.py: fields without a value are absent.
+// The file stays inside apps/web: the web stage of the Dockerfile builds (and typechecks)
+// without tests/ and docs/.
+import apiPayload from "./audit-events.fixture.json";
 
 /** Optional AuditEvent fields of gateway-d1.yaml that the fixture rows use or leave out. */
 const OPTIONAL_FIELDS = [

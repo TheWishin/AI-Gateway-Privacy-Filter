@@ -4,8 +4,9 @@ The events are written the way the data plane writes them (``_start_event`` and
 ``_end_event`` in ``gateway/application/data/chat.py``): a start per request, then an end for
 a success, an input block and a provider error. The read API leaves out fields without a value
 instead of sending ``null`` (gateway-d1.yaml). The result must equal the shared fixture
-``tests/fixtures/control_plane/audit-events.json``, which the console unit test renders
-(``apps/web/src/pages/audit/audit.test.tsx``), so both sides test the same payload.
+``apps/web/src/pages/audit/audit-events.fixture.json``, which the console unit test renders
+(``apps/web/src/pages/audit/audit.test.tsx``), so both sides test the same payload. The fixture
+lives in the web tree because the web stage of the Dockerfile builds without ``tests/``.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from tests.conftest import REPO_ROOT
 
 from .conftest import make_settings
 
-FIXTURE = REPO_ROOT / "tests" / "fixtures" / "control_plane" / "audit-events.json"
+FIXTURE = REPO_ROOT / "apps" / "web" / "src" / "pages" / "audit" / "audit-events.fixture.json"
 T0 = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
