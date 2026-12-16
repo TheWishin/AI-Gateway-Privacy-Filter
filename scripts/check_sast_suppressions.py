@@ -1,31 +1,39 @@
 #!/usr/bin/env python3
 """Suppressions of the Python security rules name a reason (SEC-01, SAST gate).
 
-ruff honours ``# noqa: S...`` on a line and ``# ruff: noqa: S...`` for a whole file, with
-or without an explanation, and also the old codes that it redirects to a security rule
-(``# noqa: PGH001`` silences S307). The gate requires:
+ruff honours ``# noqa: S...`` on a line, ``# ruff: noqa: S...`` for a whole file, its own
+syntax ``# ruff: ignore[S...]`` for a line (on a line of its own: the next line) and the
+range comments ``# ruff: disable[S...]`` ... ``# ruff: enable[S...]`` (an unmatched
+disable lasts to the end of the file), with or without an explanation, and also the old
+codes that it redirects to a security rule (``# noqa: PGH001`` silences S307). The gate
+requires:
 
 * a line suppression of a security rule (``S`` followed by digits, or a redirected code
   of one) names the rule and a reason after the codes:
   ``# noqa: S105 - recognizer id, not a secret``;
-* no file-level suppression of a security rule and no file-level suppression without
-  rule codes; a file-wide exception belongs in the reviewed per-file-ignores of
-  pyproject.toml.
+* no blanket line suppression (``# noqa`` without rule codes); ruff reports it too (rule
+  PGH004, selected in the SAST job), but this check does not depend on the configuration;
+* no file-level suppression and no suppression in ruff's own syntax (``ignore``,
+  ``disable``, ``enable``) of a protected rule, and none without rule codes; protected are
+  the security rules, their redirected codes, PGH004 (which reports a blanket ``# noqa``),
+  ``ALL`` and every prefix of one of them (``S``, ``S6``, ``PGH``). A security rule is
+  suppressed with ``# noqa`` and a reason only; a file-wide exception belongs in the
+  reviewed per-file-ignores of pyproject.toml.
 
 Every directive in a comment counts: ruff honours ``# noqa: S307`` also after another
-text, such as a misplaced ``# ruff: noqa: E501``. Blanket ``# noqa`` comments without rule
-codes are refused by ruff itself (rule PGH004, selected in the SAST job). The files are the
-ones ruff checks: Python sources (``.py``), stubs (``.pyi``) and the code cells of Jupyter
-notebooks (``.ipynb``). In sources and stubs only comments count, never text in strings. In
-a notebook cell every line counts, IPython magics, shell escapes and strings included:
-IPython syntax such as ``x = %time '''`` makes Python's tokenizer read the next lines as a
-string, while ruff reads them as code and honours their noqa comments. The check may
-therefore report more than ruff honours in a notebook. Cells are split into lines at LF, CR
-LF and CR only, as ruff does (``str.splitlines`` would also split at a form feed or
-U+2028). Default scope: the tracked files and new ones that git does not ignore; explicit
-paths replace it (used by the self-test). The output names file, line (in a notebook: cell
-and line) and rule codes only. Exit codes: 0 compliant, 1 violations, 2 the files cannot be
-listed or there are none.
+text, such as a misplaced ``# ruff: noqa: E501``. The check reads more than ruff honours:
+range comments in any letter case and after other text, prefixes and codes that ruff does
+not accept. The files are the ones ruff checks: Python sources (``.py``), stubs (``.pyi``)
+and the code cells of Jupyter notebooks (``.ipynb``). In sources and stubs only comments
+count, never text in strings. In a notebook cell every line counts, IPython magics, shell
+escapes and strings included: IPython syntax such as ``x = %time \'\'\'`` makes Python's
+tokenizer read the next lines as a string, while ruff reads them as code and honours their
+noqa comments. The check may therefore report more than ruff honours in a notebook. Cells
+are split into lines at LF, CR LF and CR only, as ruff does (``str.splitlines`` would also
+split at a form feed or U+2028). Default scope: the tracked files and new ones that git
+does not ignore; explicit paths replace it (used by the self-test). The output names file,
+line (in a notebook: cell and line) and rule codes only. Exit codes: 0 compliant, 1
+violations, 2 the files cannot be listed or there are none.
 """
 
 from __future__ import annotations
@@ -46,14 +54,26 @@ _CODE = r"[A-Z]+[0-9]+"
 _CODES = rf"{_CODE}(?:\s*,\s*{_CODE}|\s+{_CODE})*"
 FILE_LEVEL = re.compile(rf"#\s*(?:ruff|flake8)\s*:\s*noqa\b(?:\s*:\s*(?P<codes>{_CODES}))?", re.I)
 LINE_LEVEL = re.compile(rf"#\s*noqa\s*:\s*(?P<codes>{_CODES})(?P<rest>.*)$", re.I)
-# Where a line suppression may begin; each one is checked.
-_LINE_DIRECTIVE = re.compile(r"#\s*noqa\s*:", re.I)
+# Where a line suppression may begin; each one is checked. One without a list of codes
+# after it is a blanket suppression.
+_LINE_DIRECTIVE = re.compile(r"#\s*noqa", re.I)
+# The suppressions in ruff's own syntax: "ruff: disable[...]" up to "ruff: enable[...]"
+# for a range, and "ruff: ignore[...]" for its line (or, on a line of its own, the next
+# one), each after a hash. ruff 0.17.6 honours them in lower case and with full codes only;
+# any case and any token count here.
+RUFF_SUPPRESSION = re.compile(
+    r"#\s*ruff\s*:\s*(?P<kind>disable|enable|ignore)\b\s*(?:\[(?P<codes>[^\]]*))?", re.I
+)
 REASON = re.compile(r"^\s*[-:]\s*(?P<reason>\S.*?)\s*$")
 SECURITY_CODE = re.compile(r"S[0-9]+")
 # Old codes that ruff redirects to a security rule and honours in a noqa comment, in the
 # pinned ruff 0.17.6 (every selector that enables an S rule without starting with S; a unit
 # test asks ruff). RUF101, selected in the project lint, reports any redirected code too.
 SECURITY_ALIASES = {"PGH001": "S307", "RUF035": "S704"}
+# The rule that reports a blanket noqa comment; switched off for a file or a range, such a
+# comment there would silence every security rule.
+BLANKET_NOQA_RULE = "PGH004"
+_PROTECTED = (*SECURITY_ALIASES, BLANKET_NOQA_RULE)
 # The file types that ruff checks (its default "include").
 PATTERNS = ("*.py", "*.pyi", "*.ipynb")
 # The line breaks of ruff and of Python's tokenizer.
@@ -94,24 +114,50 @@ def _security_codes(codes: str | None) -> list[str]:
     ]
 
 
+def _protected_codes(codes: str | None) -> list[str]:
+    """The tokens of ``codes`` that name or cover a protected rule (see the docstring)."""
+    found: list[str] = []
+    for token in re.split(r"[\s,]+", codes or ""):
+        code = token.upper()
+        if not code:
+            continue
+        if code == "ALL" or re.fullmatch(r"S[0-9]*", code):
+            found.append(code)
+        elif any(protected.startswith(code) for protected in _PROTECTED):
+            found.append(f"{code} ({SECURITY_ALIASES[code]})" if code in SECURITY_ALIASES else code)
+    return found
+
+
 def _directive_problems(name: str, line: int, text: str) -> list[str]:
     """Violations in ``text``, a comment or a line of a notebook cell.
 
-    A file-level and a line suppression are checked independently, and every line
+    File-level, range and line suppressions are checked independently, and every line
     suppression in the text counts (ruff honours ``# noqa: S307`` after other text).
     """
     problems: list[str] = []
     for file_level in FILE_LEVEL.finditer(text):
-        security = _security_codes(file_level["codes"])
-        if file_level["codes"] is None or security:
-            rules = ", ".join(security) or "all rules"
+        protected = _protected_codes(file_level["codes"])
+        if file_level["codes"] is None or protected:
+            rules = ", ".join(protected) or "all rules"
             problems.append(
                 f"{name}:{line}: file-level suppression of {rules}; use a line "
                 "suppression with a reason or the reviewed per-file-ignores"
             )
+    for directive in RUFF_SUPPRESSION.finditer(text):
+        protected = _protected_codes(directive["codes"])
+        if not (directive["codes"] or "").strip() or protected:
+            rules = ", ".join(protected) or "all rules"
+            problems.append(
+                f"{name}:{line}: ruff: {directive['kind'].lower()} suppression of {rules}; use "
+                f'"# noqa: <code> - <reason of at least {MIN_REASON_LENGTH} characters>"'
+            )
     for start in _LINE_DIRECTIVE.finditer(text):
         line_level = LINE_LEVEL.match(text, start.start())
         if line_level is None:
+            problems.append(
+                f"{name}:{line}: blanket suppression without rule codes; name the rule and "
+                f'a reason: "# noqa: <code> - <reason of at least {MIN_REASON_LENGTH} characters>"'
+            )
             continue
         security = _security_codes(line_level["codes"])
         reason = REASON.match(line_level["rest"])

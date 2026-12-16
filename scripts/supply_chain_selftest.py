@@ -16,8 +16,10 @@ shipped code, scripts and tests (so a per-file ignore or an exclusion that hides
 security rules there fails), and a blanket noqa (PGH004); the suppression check must
 refuse a suppression without a reason (in a module, with a code that ruff redirects to a
 security rule, in a stub and in two notebook cells, one behind IPython syntax that Python's
-tokenizer reads as a string) and a file-level one; the web rules (check.mjs) must report
-each of their rules in a planted component. Clean controls must pass.
+tokenizer reads as a string), a file-level one, a blanket noqa, a range of security rules
+in ruff's own syntax (disable ... enable) and an ignore comment in that syntax; the web
+rules (check.mjs) must report each of their rules in a planted component. Clean controls
+must pass.
 Needs ruff and node (22.18 or newer) and the installed web dependencies.
 
 The fixtures exist only in a temporary directory or on standard input. Exit codes: 0 every
@@ -340,13 +342,27 @@ def selftest_sast(ruff: str, node: str) -> bool:
         stub.write_text("def calculate(expression: str) -> object: ...  # noqa: S307\n", "utf-8")
         notebook = base / "reasonless_notebook.ipynb"
         notebook.write_text(json.dumps(NOTEBOOK), encoding="utf-8")
+        # ruff honours a range in its own syntax around a whole module (third review of
+        # 8299e34), and an ignore comment in that syntax; the comments are built here.
+        ruff_comment = "# ruff" + ": {}[S602, S307]\n"
+        ranged = base / "ranged.py"
+        ranged.write_text(
+            ruff_comment.format("disable") + PLANTED_PYTHON + ruff_comment.format("enable"),
+            encoding="utf-8",
+        )
+        ignored = base / "ignored.py"
+        ignored.write_text(
+            "VALUE = eval(expression)  " + ruff_comment.format("ignore"), encoding="utf-8"
+        )
+        blanket_noqa = base / "blanket_noqa.py"
+        blanket_noqa.write_text(blanket, encoding="utf-8")
         explained = base / "explained.py"
         explained.write_text(
             "TOKEN_NAME = 'api'  # noqa: S105 - field name, not a secret\n", encoding="utf-8"
         )
         ok &= expect(
             "Python: suppression without a reason (module, redirected code, stub, notebook "
-            "cells) and file-level suppression",
+            "cells), file-level, blanket, range and ignore suppressions",
             run_script(
                 "check_sast_suppressions.py",
                 str(reasonless),
@@ -354,6 +370,9 @@ def selftest_sast(ruff: str, node: str) -> bool:
                 str(file_level),
                 str(stub),
                 str(notebook),
+                str(ranged),
+                str(ignored),
+                str(blanket_noqa),
             ),
             1,
             listed=(
@@ -363,6 +382,10 @@ def selftest_sast(ruff: str, node: str) -> bool:
                 "reasonless_stub.pyi:1",
                 "reasonless_notebook.ipynb[code cell 1]:2",
                 "reasonless_notebook.ipynb[code cell 2]:2",
+                "ranged.py:1",
+                "ranged.py:11",
+                "ignored.py:1",
+                "blanket_noqa.py:5",
             ),
         )
         ok &= expect(

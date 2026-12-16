@@ -41,6 +41,7 @@ EXTEND_EXCLUDE = ["spikes", "apps/web", "docs"]
 # maps file types to languages: { ipynb = "markdown" } leaves every notebook unchecked.
 # Settings that change how a run behaves are not set either: "fix" (with "unsafe-fixes")
 # makes the project lint rewrite findings such as RUF100 and RUF101 instead of failing,
+# "fix-only" makes "ruff check" exit 0 despite findings,
 # "preview" changes rules and their results, and "extend-include" adds file types whose
 # suppression comments check_sast_suppressions.py does not read.
 ABSENT_RUFF_SETTINGS = (
@@ -52,6 +53,7 @@ ABSENT_RUFF_SETTINGS = (
     "extend-per-file-ignores",
     "flake8-bandit",
     "fix",
+    "fix-only",
     "unsafe-fixes",
     "extend-include",
     "preview",
@@ -102,10 +104,19 @@ class TestLineSuppressions:
         assert problem.startswith("probe.py:1: suppression of S")
         assert "without a reason" in problem
 
-    @pytest.mark.parametrize("comment", ["# noqa: E501", "# noqa: SIM102, PLR0913", "# noqa"])
+    @pytest.mark.parametrize("comment", ["# noqa: E501", "# noqa: SIM102, PLR0913"])
     def test_other_rules_are_not_checked(self, comment: str) -> None:
-        # A blanket noqa is refused by ruff itself (PGH004 in the SAST job).
         assert problems(f"value = compute(data)  {comment}\n") == []
+
+    @pytest.mark.parametrize(
+        "comment",
+        ["# noqa", "# NOQA", "#noqa", "# noqa see above", "# see notes # noqa", "# noqa:"],
+    )
+    def test_blanket_suppression_fails_whatever_the_configuration(self, comment: str) -> None:
+        # ruff reports a blanket noqa only while PGH004 is on; a per-file ignore of PGH004
+        # (third review of 8299e34) would let it silence every rule of the line.
+        (problem,) = problems(f"value = compute(data)  {comment}\n")
+        assert problem.startswith("probe.py:1: blanket suppression without rule codes;")
 
     def test_text_in_strings_does_not_count(self) -> None:
         source = 'HELP = "write # noqa: S324 to silence the rule"\nOTHER = "# ruff: noqa"\n'
@@ -146,6 +157,10 @@ class TestFileSuppressions:
             ("# ruff: noqa", "all rules"),
             ("# flake8: noqa", "all rules"),
             ("# ruff: noqa: PGH001", "PGH001 (S307)"),
+            # PGH004 off for the file lets a blanket noqa there silence the S rules.
+            ("# ruff: noqa: PGH004", "PGH004"),
+            ("# ruff: noqa: E501, PGH0", "PGH0"),
+            ("# ruff: noqa: S6", "S6"),
         ],
     )
     def test_file_level_security_or_blanket_suppression_fails(
@@ -157,6 +172,125 @@ class TestFileSuppressions:
     @pytest.mark.parametrize("comment", ["# ruff: noqa: E501", "# flake8: noqa: E501, F401"])
     def test_file_level_suppression_of_other_rules_passes(self, comment: str) -> None:
         assert problems(f"{comment}\nvalue = 1\n") == []
+
+
+# The suppressions in ruff's own syntax, as ruff 0.17.6 honours them (checked with the
+# locked ruff, 16.12.2026): a range from a disable comment to an enable comment (an
+# unmatched disable lasts to the end of the file), and an ignore comment for its line or,
+# on a line of its own, for the next line. Built from parts, so that no line here is one.
+def ruff_comment(kind: str, codes: str) -> str:
+    return "# ruff" + f": {kind}[{codes}]"
+
+
+class TestRuffSuppressions:
+    def test_matched_range_of_security_rules_fails(self) -> None:
+        # The probe of the third review of 8299e34: ruff, the project lint and the self-test
+        # passed, S602 and S307 were silenced in the whole module.
+        source = "\n".join(
+            [
+                ruff_comment("disable", "S602, S307"),
+                "import subprocess",
+                "subprocess.run(command, shell=True, check=True)",
+                "value = eval(command)",
+                ruff_comment("enable", "S602, S307"),
+                "",
+            ]
+        )
+        assert [problem.split(": ruff: ")[0] for problem in problems(source)] == [
+            "probe.py:1",
+            "probe.py:5",
+        ]
+        assert "disable suppression of S602, S307;" in problems(source)[0]
+
+    @pytest.mark.parametrize(
+        ("comment", "rules"),
+        [
+            # An unmatched disable lasts to the end of the file.
+            (ruff_comment("disable", "S602"), "S602"),
+            (ruff_comment("enable", "S307"), "S307"),
+            (ruff_comment("disable", "PGH001, E501"), "PGH001 (S307)"),
+            (ruff_comment("disable", "RUF035"), "RUF035 (S704)"),
+            (ruff_comment("disable", "PGH004"), "PGH004"),
+            # Prefixes and ALL: ruff 0.17.6 ignores them, a later version might not.
+            (ruff_comment("disable", "S"), "S"),
+            (ruff_comment("disable", "PGH"), "PGH"),
+            (ruff_comment("disable", "ALL"), "ALL"),
+            (ruff_comment("disable", ""), "all rules"),
+            ("# ruff" + ": disable", "all rules"),
+            # Spellings: ruff honours any spacing; the check also reads any case and
+            # comments after other text.
+            ("#ruff" + ":disable[S602,S307]", "S602, S307"),
+            ("#  ruff" + " :  disable [ S602 ]", "S602"),
+            ("# RUFF" + ": DISABLE[s602]", "S602"),
+            ("# see notes " + ruff_comment("disable", "S602"), "S602"),
+        ],
+    )
+    def test_range_suppression_of_a_protected_rule_fails(self, comment: str, rules: str) -> None:
+        (problem,) = problems(f"{comment}\nvalue = compute(data)\n")
+        assert problem.startswith("probe.py:1: ruff: ")
+        assert f"suppression of {rules};" in problem
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            f"value = run(command)  {ruff_comment('ignore', 'S602')}\n",
+            f"value = run(command)  {ruff_comment('ignore', 'S602')} - fixed command, no shell\n",
+            f"{ruff_comment('ignore', 'S602')}\nvalue = run(command)\n",
+            f"value = eval(command)  # see {ruff_comment('ignore', 'PGH001')}\n",
+        ],
+    )
+    def test_ignore_comment_of_a_security_rule_fails(self, source: str) -> None:
+        # ruff honours each of these; a security rule takes a noqa comment with a reason.
+        (problem,) = problems(source)
+        assert ": ruff: ignore suppression of " in problem
+
+    @pytest.mark.parametrize(
+        "comment",
+        [
+            ruff_comment("disable", "E501"),
+            ruff_comment("enable", "E501, SIM102"),
+            ruff_comment("ignore", "PLR0913"),
+        ],
+    )
+    def test_ruff_suppression_of_other_rules_passes(self, comment: str) -> None:
+        assert problems(f"{comment}\nvalue = compute(data)\n") == []
+
+    def test_ruff_suppression_in_a_notebook_cell_fails(self) -> None:
+        text = notebook(
+            (
+                "code",
+                [
+                    ruff_comment("disable", "S307") + "\n",
+                    "value = eval(expression)\n",
+                    ruff_comment("enable", "S307") + "\n",
+                ],
+            )
+        )
+        assert [
+            problem.split(": ", 1)[0] for problem in suppressions.check_file("n.ipynb", text)
+        ] == ["n.ipynb[code cell 1]:1", "n.ipynb[code cell 1]:3"]
+
+    def test_ruff_honours_the_range_and_ignore_comments(self, tmp_path: Path) -> None:
+        # The premise of the tests above, asked from the locked ruff.
+        planted = "import subprocess\nsubprocess.run(command, shell=True)\n"
+        sources = {
+            "plain.py": planted,
+            "range.py": f"{ruff_comment('disable', 'S602')}\n{planted}",
+            "ignore.py": planted.replace("True)", f"True)  {ruff_comment('ignore', 'S602')}"),
+        }
+        for name, source in sources.items():
+            (tmp_path / name).write_text(source, encoding="utf-8")
+        command = [sys.executable, "-m", "ruff", "check", "--isolated", "--select", "S602"]
+        result = subprocess.run(  # noqa: S603 - fixed ruff command of the dev environment
+            [*command, "--output-format", "concise", *sources],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert [line.split(":")[0] for line in result.stdout.splitlines() if " S602 " in line] == [
+            "plain.py"
+        ]
 
 
 class TestFiles:
@@ -350,8 +484,9 @@ def enabled_rules(settings: str) -> set[str]:
 # A key of [tool.ruff.lint.per-file-ignores] is a plain glob pattern. ruff prints it raw
 # in --show-settings, so a line feed or a quote could forge or hide the entries that the
 # tests read there, and a ".." segment names another directory than the pattern shows.
-# Braces only as a simple alternation such as {privacy,inference}.
-_UNSAFE_KEY = re.compile(r'[\x00-\x1f\x7f"\'\\]|(?:^|/)\.\.(?:/|$)')
+# No control character (category Cc: C0, DEL and C1 such as U+0085) and no line or
+# paragraph separator. Braces only as a simple alternation such as {privacy,inference}.
+_UNSAFE_KEY = re.compile(r'[\x00-\x1f\x7f-\x9f\u2028\u2029"\'\\]|(?:^|/)\.\.(?:/|$)')
 _ALTERNATION = re.compile(r"\{[A-Za-z0-9_.*-]+(?:,[A-Za-z0-9_.*-]+)+\}")
 
 
@@ -478,6 +613,31 @@ def project_settings(project: Path, pyproject: str) -> str:
 # The ruff runs that apply the security rules: the SAST job (its own selection) and the
 # project lint of the python job (the selection of pyproject.toml).
 RUFF_RUNS = {"SAST job": ("--select", selftest.RUFF_SELECT), "project lint": ()}
+EXPECTED_IGNORES = {
+    (pattern, False): sorted(codes) for pattern, codes in SECURITY_PER_FILE_IGNORES.items()
+}
+
+
+def sast_rules() -> set[str]:
+    """Every rule that the SAST job enables (S and PGH004), as ruff resolves its selection."""
+    return enabled_rules(resolved_settings(*RUFF_RUNS["SAST job"]))
+
+
+def ignored_sast_rules(
+    entries: dict[tuple[str, bool], list[str]], relevant: Collection[str]
+) -> dict[tuple[str, bool], list[str]]:
+    """The rules of the SAST job (and any S code) that each per-file ignore switches off.
+
+    Entries that switch none of them off are left out; the result must be EXPECTED_IGNORES,
+    so PGH004, which reports a blanket noqa, is off in no entry, the negated one included.
+    """
+    ignored = {
+        key: sorted(
+            code for code in codes if code in relevant or suppressions.SECURITY_CODE.fullmatch(code)
+        )
+        for key, codes in entries.items()
+    }
+    return {key: codes for key, codes in ignored.items() if codes}
 
 
 class TestRuffConfiguration:
@@ -485,17 +645,37 @@ class TestRuffConfiguration:
     a redirected code ("PGH001" switches S307 off) or a selector such as "ALL"."""
 
     def test_security_rules_are_ignored_only_where_documented(self) -> None:
-        expected = {
-            (pattern, False): sorted(codes) for pattern, codes in SECURITY_PER_FILE_IGNORES.items()
-        }
+        relevant = sast_rules()
+        assert "PGH004" in relevant
         for run, selection in RUFF_RUNS.items():
-            ignored = {
-                key: sorted(code for code in codes if suppressions.SECURITY_CODE.fullmatch(code))
-                for key, codes in per_file_ignores(
-                    resolved_settings(*selection), per_file_ignore_keys()
-                ).items()
-            }
-            assert {key: codes for key, codes in ignored.items() if codes} == expected, run
+            entries = per_file_ignores(resolved_settings(*selection), per_file_ignore_keys())
+            assert ignored_sast_rules(entries, relevant) == EXPECTED_IGNORES, run
+
+    @pytest.mark.parametrize(
+        ("key", "codes"),
+        [
+            # The per-file ignores of the third review of 8299e34: with PGH004 off, a
+            # blanket noqa silences every security rule, and the S-only filter passed them.
+            ("apps/gateway/src/gateway/api/**", ["PGH004"]),
+            ("apps/gateway/src/gateway/api/**", ["PGH"]),
+            ("scripts/**", ["PGH004"]),
+            ("!packages/{privacy,inference}/src/**", ["PGH004"]),
+            ("apps/gateway/src/gateway/api/**", ["PGH001"]),
+            ("apps/gateway/src/gateway/api/**", ["S"]),
+        ],
+    )
+    def test_a_per_file_ignore_of_a_sast_rule_fails(
+        self, tmp_path: Path, key: str, codes: list[str]
+    ) -> None:
+        # Built in a throwaway project, never in pyproject.toml; codes are added to an entry.
+        table = dict(ruff_settings()["lint"]["per-file-ignores"])
+        table[key] = [*table.get(key, []), *codes]
+        lines = [f"{json.dumps(name)} = {json.dumps(value)}" for name, value in table.items()]
+        settings = project_settings(
+            tmp_path, "[tool.ruff.lint.per-file-ignores]\n" + "\n".join(lines) + "\n"
+        )
+        entries = per_file_ignores(settings, list(table))
+        assert ignored_sast_rules(entries, sast_rules()) != EXPECTED_IGNORES
 
     def test_every_security_rule_is_enabled(self) -> None:
         stable = stable_security_rules()
@@ -507,9 +687,9 @@ class TestRuffConfiguration:
 
     def test_ruff_maps_no_file_type_to_another_language(self) -> None:
         for run, selection in RUFF_RUNS.items():
-            assert "\nlinter.extension = ExtensionMapping({})\n" in resolved_settings(*selection), (
-                run
-            )
+            settings = resolved_settings(*selection)
+            assert settings.count("\nlinter.extension = ") == 1, run
+            assert "\nlinter.extension = ExtensionMapping({})\n" in settings, run
 
     def test_security_aliases_are_the_redirects_of_ruff(self) -> None:
         # The codes that check_sast_suppressions.py treats as their security rule: in ruff
@@ -535,6 +715,7 @@ class TestRuffConfiguration:
         [
             {"fix": True, "unsafe-fixes": True},
             {"fix": True},
+            {"fix-only": True},
             {"unsafe-fixes": True},
             {"preview": True},
             {"extend-include": ["*.pyw"]},
@@ -554,6 +735,7 @@ class TestRuffConfiguration:
         "setting",
         [
             "fix = true\nunsafe-fixes = true",
+            "fix-only = true",
             "unsafe-fixes = true",
             "preview = true",
             'extend-include = ["*.pyw"]',
