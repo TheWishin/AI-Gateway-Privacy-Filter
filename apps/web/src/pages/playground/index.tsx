@@ -584,7 +584,7 @@ function PreviewPanel({ preview, stale }: { preview: PreviewState | null; stale:
           severity="danger"
           details={
             <>
-              <p>{t.preview.blockedAction}</p>
+              <p>{entries.length > 0 ? t.preview.blockedAction : t.preview.blockedNoCategoriesAction}</p>
               <p>{t.preview.blockedHint}</p>
             </>
           }
@@ -619,11 +619,21 @@ function PreviewPanel({ preview, stale }: { preview: PreviewState | null; stale:
 function BlockedCard({ view }: { view: BlockedView }) {
   const output = view.stage === "output";
   const categories = categoryList(view.counts);
+  // NOT_ANALYZABLE: hidden or unusual characters, no categories (ADR-015 E6).
+  const notAnalyzable = de.errors.reasons.NOT_ANALYZABLE;
+  let title: string;
   let body: string;
+  let action: string;
   if (output) {
+    title = view.notAnalyzable ? t.withheld.notAnalyzableTitle : t.withheld.title;
     body = categories !== "" ? fmt(t.withheld.body, { categories }) : t.withheld.bodyNoCategories;
+    action = t.withheld.action;
+  } else if (view.notAnalyzable) {
+    ({ title, body, action } = notAnalyzable);
   } else {
+    title = t.blocked.title;
     body = fmt(t.blocked.body, { categories: categories !== "" ? categories : de.categories.noneReported });
+    action = t.blocked.action;
   }
   return (
     <section className="pg-outcome" aria-labelledby="pg-blocked-title">
@@ -632,11 +642,11 @@ function BlockedCard({ view }: { view: BlockedView }) {
       </h2>
       <InfoBar
         severity="danger"
-        title={output ? t.withheld.title : t.blocked.title}
+        title={title}
         details={
           <>
-            <p>{output ? t.withheld.action : t.blocked.action}</p>
-            <p>{t.blocked.noValues}</p>
+            <p>{action}</p>
+            {!view.notAnalyzable && <p>{t.blocked.noValues}</p>}
             {!output && <p>{t.blocked.draftKept}</p>}
             {!output && <p>{t.blocked.notInHistory}</p>}
             {view.requestId !== null && <p>{fmt(t.result.reference, { request_id: view.requestId })}</p>}

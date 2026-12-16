@@ -468,9 +468,11 @@ export const de = {
       blocked:
         "Dieser Text würde nicht gesendet, weil die Richtlinie diese Art von Inhalt sperrt. Erkannt: {categories}.",
       blockedNoCategories:
-        "Dieser Text würde nicht gesendet. Die Prüfung nennt keine Kategorie. Mögliche Ursache sind Abschnitte, die sich nicht vollständig prüfen lassen.",
+        "Dieser Text würde nicht gesendet. Die Prüfung nennt keine Kategorie. Mögliche Ursache sind Zeichen, die sich nicht prüfen lassen, zum Beispiel unsichtbare Zeichen.",
       blockedAction:
         "Entfernen oder verallgemeinern Sie die betroffenen Angaben und starten Sie die Vorschau erneut.",
+      blockedNoCategoriesAction:
+        "Entfernen Sie unsichtbare oder ungewöhnliche Zeichen, zum Beispiel indem Sie eingefügte Abschnitte neu eintippen, und starten Sie die Vorschau erneut.",
       blockedHint: "Ein Text, der gesperrt würde, wird nicht in veränderter Form angezeigt.",
       legendReplaced: "Ersetzt durch einen nummerierten Platzhalter: {count}",
       legendRedacted: "Geschwärzt mit [REDACTED]: {count}",
@@ -531,6 +533,8 @@ export const de = {
     /** Answer withheld because the response check blocked it (stage output). */
     withheld: {
       title: "Antwort zurückgehalten: Die Antwort des Modells enthielt Inhalte, die die Richtlinie sperrt.",
+      /** Reason NOT_ANALYZABLE: the answer holds characters that hide content. */
+      notAnalyzableTitle: "Antwort zurückgehalten: Die Antwort des Modells enthält Zeichen, die sich nicht prüfen lassen.",
       body: "Erkannt in der Antwort: {categories}. Ihre geprüfte Anfrage wurde an das Modell übermittelt. Das lässt sich nicht rückgängig machen. Die Antwort wird nicht angezeigt.",
       bodyNoCategories:
         "Ihre geprüfte Anfrage wurde an das Modell übermittelt. Das lässt sich nicht rückgängig machen. Die Antwort wird nicht angezeigt.",
@@ -1066,9 +1070,10 @@ export const de = {
     /** Refinements by error.details.reason (ErrorReason of the gateway). */
     reasons: {
       NOT_ANALYZABLE: {
-        title: "Nicht gesendet: Der Text konnte nicht abschliessend geprüft werden.",
-        body: "Mögliche Ursachen sind die Länge, kodierte Abschnitte oder ungewöhnliche Zeichen. Es wurde nichts an das Modell übermittelt.",
-        action: "Kürzen Sie den Text und senden Sie ihn erneut.",
+        title: "Nicht gesendet: Der Text enthält Zeichen, die sich nicht prüfen lassen.",
+        body: "Unsichtbare oder ungewöhnliche Zeichen können Inhalte verbergen. Es wurde nichts an das Modell übermittelt.",
+        action:
+          "Entfernen Sie diese Zeichen, zum Beispiel indem Sie eingefügte Abschnitte neu eintippen, und senden Sie den Text erneut.",
       },
       NO_ACTIVE_POLICY: {
         title: "Nicht gesendet: Es ist keine Richtlinie aktiv.",

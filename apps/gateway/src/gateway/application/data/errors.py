@@ -26,10 +26,18 @@ class OutputBlockedError(GatewayError):
 
     message: Final = OUTPUT_BLOCKED_MESSAGE
 
-    def __init__(self, *, category_counts: Mapping[str, int], headers: Mapping[str, str]) -> None:
+    def __init__(
+        self,
+        *,
+        category_counts: Mapping[str, int],
+        headers: Mapping[str, str],
+        reason: ErrorReason = ErrorReason.POLICY_RULE,
+    ) -> None:
+        """``reason`` is POLICY_RULE or, for an answer that cannot be analysed (ADR-017
+        R-17-13), NOT_ANALYZABLE."""
         super().__init__(
             ErrorCode.POLICY_BLOCKED,
-            reason=ErrorReason.POLICY_RULE,
+            reason=reason,
             details={
                 "stage": "output",
                 "category_counts": dict(category_counts),

@@ -8,7 +8,8 @@ from typing import Any
 
 import gw_privacy.rules as rules_module
 import pytest
-from gw_privacy.rules import ScanError, scan
+from gw_privacy.normalize import CONTENT_REFUSALS
+from gw_privacy.rules import NotAnalyzableError, ScanError, scan
 from gw_privacy.types import (
     PLACEHOLDER_LABEL,
     PLACEHOLDER_PATTERN,
@@ -305,6 +306,8 @@ def test_no_finding_overlaps_a_placeholder(parts: list[str]) -> None:
         ("Anna", ("Kolibri",) * 201, "CUSTOM_TERMS_LIMIT"),
         ("Anna", ("K" * 129,), "CUSTOM_TERMS_LIMIT"),
         (b"Anna", (), "INVALID_INPUT"),
+        ("Anna" + "".join(chr(0xE0000 + ord(c)) for c in "Kolibri"), (), "FORBIDDEN_CHARACTER"),
+        ("Anna\N{GRINNING FACE}\ufe00\ufe01", (), "FORBIDDEN_CHARACTER"),
     ],
     ids=[
         "surrogate",
@@ -317,6 +320,8 @@ def test_no_finding_overlaps_a_placeholder(parts: list[str]) -> None:
         "too-many-terms",
         "term-too-long",
         "bytes",
+        "tag-characters",
+        "selector-run",
     ],
 )
 def test_scan_refuses_with_code_only(text: Any, terms: Any, code: str) -> None:
@@ -327,6 +332,8 @@ def test_scan_refuses_with_code_only(text: Any, terms: Any, code: str) -> None:
     assert str(error) == code
     assert "Anna" not in repr(error) and "Kolibri" not in repr(error)
     assert error.__cause__ is None and error.__context__ is None
+    # Content that cannot be analysed is a policy block (ADR-015 E6); the rest is a fault.
+    assert isinstance(error, NotAnalyzableError) is (code in CONTENT_REFUSALS)
 
 
 def test_internal_defect_fails_closed_without_content(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -337,6 +344,7 @@ def test_internal_defect_fails_closed_without_content(monkeypatch: pytest.Monkey
     with pytest.raises(ScanError) as info:
         scan("anna.muster@example.com")
     assert info.value.code == "SCAN_FAILED"
+    assert not isinstance(info.value, NotAnalyzableError)
     assert "anna" not in repr(info.value)
     assert info.value.__cause__ is None and info.value.__context__ is None
 
@@ -382,3 +390,100 @@ def test_evasion_is_normalized_away(text: str, entity: EntityType) -> None:
     finding = findings[0]
     assert not text[finding.end - 1].isspace()
     assert finding.end == len(text) or entity is EntityType.CONFIDENTIAL
+
+
+#: Invisible characters that can stand for a blank: control characters other than tab, line
+#: feed and carriage return, and the Hangul fillers (ADR-015 N2, gaps B1 and B3).
+SEPARATORS = (
+    "\x00",
+    "\x0b",
+    "\x0c",
+    "\x1c",
+    "\x1f",
+    "\x7f",
+    "\x85",
+    "\x90",
+    "\N{HANGUL CHOSEONG FILLER}",
+    "\N{HANGUL JUNGSEONG FILLER}",
+    "\N{HANGUL FILLER}",
+    "\N{HALFWIDTH HANGUL FILLER}",
+)
+SEPARATOR_IDS = [f"U+{ord(char):04X}" for char in SEPARATORS]
+
+
+def _secret_values(text: str) -> list[str]:
+    return [text[f.start : f.end] for f in scan(text) if f.entity is EntityType.SECRET]
+
+
+@pytest.mark.parametrize("separator", SEPARATORS, ids=SEPARATOR_IDS)
+@pytest.mark.parametrize(
+    "template",
+    [
+        "Das Passwort lautet{}Sommer2026!",
+        "Das Kennwort ist{}Sommer2026!",
+        "mot de passe est{}Sommer2026!",
+    ],
+    ids=["lautet", "ist", "est"],
+)
+def test_separator_does_not_glue_a_keyword_to_its_value(template: str, separator: str) -> None:
+    """B1/B3: the second reading sees the separator as a blank."""
+    assert _secret_values(template.format(separator)) == ["Sommer2026!"]
+
+
+@pytest.mark.parametrize("separator", SEPARATORS, ids=SEPARATOR_IDS)
+def test_separator_does_not_split_a_keyword_or_a_key(separator: str) -> None:
+    """B3: the analysis view removes the separator, so neither keyword nor key falls apart."""
+    assert _secret_values(f"pass{separator}word: Sommer2026!") == ["Sommer2026!"]
+    access_key = aws_key_id()
+    split_key = access_key[:8] + separator + access_key[8:]
+    assert _secret_values(f"Key {split_key} bitte") == [split_key]
+    token = provider_key()
+    split_token = token[:10] + separator + token[10:]
+    assert _secret_values(split_token) == [split_token]
+
+
+def test_separator_does_not_split_a_multi_word_term() -> None:
+    text = "Stand Projekt\N{HANGUL FILLER}Phoenix"
+    findings = scan(text, custom_terms=["Projekt Phoenix"])
+    assert [(f.entity, text[f.start : f.end]) for f in findings] == [
+        (EntityType.CONFIDENTIAL, "Projekt\N{HANGUL FILLER}Phoenix")
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Seite 1\x0cSeite 2",
+        "Zeile 1\x0bZeile 2\x85Zeile 3",
+        "Name\x1fOrt\x1eZürich\x1fBern",
+        "\N{HANGUL FILLER}\N{HANGUL SYLLABLE AN}\N{HANGUL SYLLABLE NYEONG}"
+        "\N{HALFWIDTH HANGUL FILLER}",
+        "Das Passwort\N{HANGUL FILLER}ändern Sie im Profil.",
+        "Gruss \N{HEAVY BLACK HEART}\N{VARIATION SELECTOR-16} und "
+        "1\N{VARIATION SELECTOR-16}\N{COMBINING ENCLOSING KEYCAP}",
+    ],
+    ids=["form-feed", "line-separators", "unit-separators", "korean", "keyword-only", "emoji"],
+)
+def test_separators_and_single_selectors_alone_are_no_findings(text: str) -> None:
+    assert scan(text) == []
+
+
+def _hidden_in_selectors(payload: bytes) -> str:
+    """``payload`` as variation selectors, one per byte (known smuggling technique)."""
+    return "".join(chr(0xFE00 + b) if b < 16 else chr(0xE0100 + b - 16) for b in payload)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hallo \N{GRINNING FACE}" + _hidden_in_selectors(b"Passwort lautet Sommer2026!"),
+        "Hallo" + "".join(chr(0xE0000 + ord(c)) for c in " STRENG VERTRAULICH"),
+    ],
+    ids=["selector-run", "tag-characters"],
+)
+def test_hidden_text_is_not_analyzable(text: str) -> None:
+    """A and B2: hidden text refuses the scan as content that cannot be analysed."""
+    with pytest.raises(NotAnalyzableError) as info:
+        scan(text)
+    assert info.value.code == "FORBIDDEN_CHARACTER"
+    assert info.value.__cause__ is None and info.value.__context__ is None

@@ -159,6 +159,29 @@ def test_scanner_exception_blocks_with_internal_error(
     assert "Demo" not in repr(result)
 
 
+def test_not_analyzable_content_is_a_policy_block(
+    scanner: FakeScanner, policy: PolicySnapshot
+) -> None:
+    # ADR-015 E6: content the scanner cannot analyse (hidden characters) is a decision on the
+    # content, not a fault of the check; nothing is sent and nothing is counted.
+    scanner.error = rules.NotAnalyzableError("FORBIDDEN_CHARACTER")
+    result = inspect([MASTER_EXAMPLE], policy, names_detector("Demo Person"))
+    assert result.decision is Action.BLOCK
+    assert result.block_reason is BlockReason.NOT_ANALYZABLE
+    assert result.transformed_texts is None
+    assert result.detection_complete is False
+    assert _nonzero(result) == {}
+    assert result.detector == "heuristic"
+
+
+def test_technical_scan_error_stays_an_internal_error(
+    scanner: FakeScanner, policy: PolicySnapshot
+) -> None:
+    scanner.error = rules.ScanError("MAPPING_INCONSISTENT")
+    result = inspect([MASTER_EXAMPLE], policy, names_detector("Demo Person"))
+    assert result.block_reason is BlockReason.INTERNAL_ERROR
+
+
 def test_incomplete_detector_blocks(scanner: FakeScanner, policy: PolicySnapshot) -> None:
     detector = StaticDetector(
         DetectionResult.incomplete("TIMEOUT", detector="ollama"), label="ollama"

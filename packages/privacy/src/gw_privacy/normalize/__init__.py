@@ -3,11 +3,12 @@
 Frozen signatures (D1-02). D1-03 replaces the bodies, not the names or parameters.
 
 The analysis view is ``NFKC(keep(text))``: invisible format characters (zero-width
-characters, bidi controls, soft hyphen, BOM, variation selectors, Hangul fillers,
-non-whitespace control characters and the tag characters of RGI flag emoji) are removed, the
-rest is NFKC-normalized. Tag characters anywhere else, deprecated format characters and
-interlinear annotation refuse the text (``FORBIDDEN_CHARACTER``, ADR-015 N2): removing them
-would hide content from every recognizer while it still reaches the provider.
+characters, bidi controls, soft hyphen, BOM, variation selectors, Hangul fillers, control
+characters other than tab, line feed and carriage return, and the tag characters of RGI flag
+emoji) are removed, the rest is NFKC-normalized. Tag characters anywhere else, runs of
+variation selectors, deprecated format characters and interlinear annotation refuse the text
+(``FORBIDDEN_CHARACTER``, ADR-015 N2): removing them would hide content from every recognizer
+while it still reaches the provider.
 NFKC can expand (ligatures) and contract (combining sequences) text, so the kept characters
 are cut into segments at positions where NFKC cannot interact across the cut; every analysis
 character of a segment maps to the first original index of that segment. A view span thus
@@ -32,7 +33,21 @@ from gw_privacy.normalize._chars import (
     has_blocked_characters,
 )
 
-__all__ = ["NormalizationError", "NormalizedText", "normalize"]
+__all__ = ["CONTENT_REFUSALS", "NormalizationError", "NormalizedText", "normalize"]
+
+#: Codes with which ``normalize`` refuses the content itself (too long, blocked characters,
+#: crafted sequences): the text cannot be analysed, which is a policy decision (ADR-015 E6,
+#: 403 POLICY_BLOCKED with reason NOT_ANALYZABLE). Every other code is a technical fault.
+CONTENT_REFUSALS: Final = frozenset(
+    {
+        "INPUT_TOO_LONG",
+        "LONE_SURROGATE",
+        "FORBIDDEN_CHARACTER",
+        "SEGMENT_TOO_LONG",
+        "EXPANSION_LIMIT",
+        "ANALYSIS_TOO_LONG",
+    }
+)
 
 #: Longest accepted input (code points): four times the 64 KiB body limit, which leaves room
 #: for placeholders that are longer than the values they replace.
@@ -42,7 +57,7 @@ _MAX_ANALYSIS_CODEPOINTS: Final = 524_288
 #: NFKC may add at most max(this, len(text)) code points (expansion bomb, rule K10).
 _MIN_EXPANSION_BUDGET: Final = 256
 
-_ASCII_REMOVABLE: Final = re.compile(r"[\x00-\x08\x0e-\x1b\x7f]")
+_ASCII_REMOVABLE: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SURROGATE: Final = re.compile("[\ud800-\udfff]")
 _SECONDS: Final = composition_seconds()
 

@@ -1214,7 +1214,10 @@ export interface operations {
              * @description Either `FORBIDDEN` (missing scope, model alias not approved for the actor, tenant selection or CSRF
              *     check failed) or `POLICY_BLOCKED` (request or model answer blocked by policy). For `POLICY_BLOCKED`
              *     the headers `X-Privacy-Decision: block` and `X-Policy-Version` are present and
-             *     `error.details` carries stage, reason and category counts without raw values.
+             *     `error.details` carries stage, reason and category counts without raw values. Reason
+             *     `NOT_ANALYZABLE` means the content itself cannot be analysed, for example because it holds
+             *     characters that hide text (tag characters outside flag emoji, runs of variation selectors); it is
+             *     a decision on the content, not an outage, and repeating the unchanged request gives the same result.
              */
             403: {
                 headers: {

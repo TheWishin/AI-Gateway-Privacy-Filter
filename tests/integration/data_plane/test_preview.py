@@ -84,7 +84,25 @@ def test_preview_block_is_200_without_text(plane: DataPlane) -> None:
     _assert_untouched(plane)
 
 
-@pytest.mark.parametrize("reason", [r for r in BlockReason if r is not BlockReason.POLICY])
+def test_preview_not_analyzable_is_a_block_result(plane: DataPlane) -> None:
+    """ADR-015 E6: content that cannot be analysed is a block result like a policy block
+    (privacy-preview.md rule 7: the preview never answers 403 POLICY_BLOCKED)."""
+    plane.core.inspect_override = lambda texts: InspectionResult(
+        decision=Action.BLOCK, category_counts={}, block_reason=BlockReason.NOT_ANALYZABLE
+    )
+    response = plane.preview(f"Hallo {PERSON_NAME}")
+
+    assert response.status_code == 200
+    assert response.json() == {"decision": "block", "category_counts": {}, "detector": "heuristic"}
+    assert response.headers["x-privacy-decision"] == "block"
+    assert PERSON_NAME not in response.text
+    _assert_untouched(plane)
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [r for r in BlockReason if r not in {BlockReason.POLICY, BlockReason.NOT_ANALYZABLE}],
+)
 def test_preview_technical_block_is_503(plane: DataPlane, reason: BlockReason) -> None:
     plane.core.inspect_override = lambda texts: InspectionResult(
         decision=Action.BLOCK, category_counts={}, block_reason=reason

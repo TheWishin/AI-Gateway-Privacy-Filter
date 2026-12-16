@@ -99,6 +99,7 @@ Muster nach Hausstil (Charter Abschnitt 12): erster Satz sagt, was passiert ist;
 - Meldung (Sperre der Anfrage, Schritte 3 bis 5): «Die Anfrage wurde gemäss Organisationsrichtlinie gesperrt. Es wurde nichts an einen KI-Anbieter gesendet. Entfernen Sie vertrauliche Angaben und senden Sie die Anfrage erneut.»
 - Client: Nicht unverändert wiederholen. Der Text wird nicht angepasst zurückgegeben; die Person überarbeitet ihn selbst. Die Meldung nennt nicht, welche Stelle die Sperre ausgelöst hat.
 - Sperre der Antwort (Schritt 7): Der zweite Satz trifft dort nicht zu, weil die Anfrage bereits übermittelt wurde. Dafür ist ein eigener Katalogtext nötig, siehe ÄV-FK-02.
+- Nicht analysierbarer Inhalt (`details.reason` = `NOT_ANALYZABLE`, ADR-015 E6), zum Beispiel unsichtbare Zeichen, die Text verbergen: derselbe Code und dieselbe Meldung, keine Kategorien (`category_counts` leer). Unverändert wiederholt ergibt die Anfrage dieselbe Sperre; es ist kein Ausfall. Die Konsole zeigt anhand des Grundes einen eigenen Text («Nicht gesendet: Der Text enthält Zeichen, die sich nicht prüfen lassen.»). Der dritte Satz der Meldung passt für diesen Grund nur bedingt; ein eigener Katalogtext wäre eine Änderung wie ÄV-FK-02 (offen).
 
 ### 4.5 `NOT_FOUND` (404)
 

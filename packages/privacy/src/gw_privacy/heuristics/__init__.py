@@ -20,9 +20,12 @@ articles, salutations, role nouns, common nouns that follow names) never count a
 so German noun capitalisation alone never triggers a finding. Tokens that touch an e-mail
 address, a placeholder such as ``[PERSON_1]``, a URL or digits are never part of a name.
 
-The scan runs on an analysis view (zero-width and bidi control characters removed, each code
+The scan runs on an analysis view (the invisible characters of the normalizer removed, each code
 point NFKC normalized) with an index map back to the original, so spans always refer to the
-original text. One left-to-right pass with bounded look-ahead: linear time, no backtracking.
+original text. Like the rule scanner, it reads a text with separators (control characters,
+Hangul fillers) a second time with each separator as a blank, so that a separator can neither
+split nor glue a name (ADR-015 N2). One left-to-right pass per reading with bounded look-ahead:
+linear time, no backtracking.
 
 Known limits (shown in the UI as "einfache Heuristik"): no lower-case names, no lone first or
 last names without trigger, no spaced-out letters, no health or other high-risk topics.
@@ -32,9 +35,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Final
 
+from gw_privacy.normalize._chars import blank_reading, is_removable
 from gw_privacy.types import (
     Certainty,
     ClassificationContext,
@@ -191,21 +195,8 @@ _NOT_NAMES: Final = (
     | frozenset(word.casefold().rstrip(".") for word in _TRIGGERS | _TITLES)
 )
 
-_IGNORABLE: Final = frozenset(
-    map(
-        chr,
-        (
-            0x00AD,  # soft hyphen
-            0x180E,  # mongolian vowel separator
-            *range(0x200B, 0x2010),  # zero-width space, joiners, direction marks
-            *range(0x202A, 0x202F),  # bidi embeddings and overrides
-            *range(0x2060, 0x2065),  # word joiner, invisible operators
-            *range(0x2066, 0x206A),  # bidi isolates
-            0xFEFF,  # byte order mark, zero-width no-break space
-        ),
-    )
-)
-_LINE_BREAKS: Final = frozenset("\n\r\x0b\x0c\x85\N{LINE SEPARATOR}\N{PARAGRAPH SEPARATOR}")
+#: Vertical tab, form feed and NEL are separators: removed in the view or read as a blank.
+_LINE_BREAKS: Final = frozenset("\n\r\N{LINE SEPARATOR}\N{PARAGRAPH SEPARATOR}")
 _OPENING: Final = frozenset("([{«‹\"'„“‚‘¿¡")
 _CLOSING: Final = frozenset(".,;:!?)]}»›\"'“”’…")
 #: Characters that mark e-mail addresses, placeholders, URLs or markup.
@@ -304,6 +295,27 @@ class HeuristicDetector:
 
 
 def _detect(text: str) -> tuple[Finding, ...]:
+    findings = _detect_reading(text)
+    blanked = blank_reading(text)
+    if blanked == text:
+        return findings
+    # Same length as ``text``: offsets of the blank reading are offsets of the original.
+    return _merged((*findings, *_detect_reading(blanked)))
+
+
+def _merged(findings: tuple[Finding, ...]) -> tuple[Finding, ...]:
+    """Sorted and disjoint: overlapping spans of the two readings become one covering span."""
+    merged: list[Finding] = []
+    for finding in sorted(findings, key=lambda item: (item.start, item.end)):
+        if merged and finding.start < merged[-1].end:
+            if finding.end > merged[-1].end:
+                merged[-1] = replace(merged[-1], end=finding.end)
+            continue
+        merged.append(finding)
+    return tuple(merged)
+
+
+def _detect_reading(text: str) -> tuple[Finding, ...]:
     view, index = _analysis_view(text)
     tokens = _tokenize(view)
     findings: list[Finding] = []
@@ -330,17 +342,21 @@ def _detect(text: str) -> tuple[Finding, ...]:
 
 
 def _analysis_view(text: str) -> tuple[str, list[int]]:
-    """Invisible characters removed, each code point NFKC normalized on its own.
+    """Invisible characters removed (the same set as the normalizer: zero-width and bidi
+    characters, variation selectors, Hangul fillers, control characters other than tab, line
+    feed and carriage return), each code point NFKC normalized on its own.
 
     ``index[i]`` is the original code point offset of ``view[i]``.
     """
     chars: list[str] = []
     index: list[int] = []
     for offset, char in enumerate(text):
+        if is_removable(char):
+            continue
         if char.isascii():
             chars.append(char)
             index.append(offset)
-        elif char not in _IGNORABLE:
+        else:
             for normalized in unicodedata.normalize("NFKC", char):
                 chars.append(normalized)
                 index.append(offset)

@@ -10,8 +10,8 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from typing import Final
 
-from gw_privacy.normalize import NormalizationError, NormalizedText, normalize
-from gw_privacy.normalize._chars import is_removable
+from gw_privacy.normalize import CONTENT_REFUSALS, NormalizationError, NormalizedText, normalize
+from gw_privacy.normalize._chars import blank_reading, is_removable
 from gw_privacy.rules._chains import find_chain_candidates
 from gw_privacy.rules._common import Candidate, match_view
 from gw_privacy.rules._contact import find_ch_phones, find_emails, find_international_phones
@@ -35,7 +35,7 @@ from gw_privacy.types import (
     Source,
 )
 
-__all__ = ["ScanError", "scan"]
+__all__ = ["NotAnalyzableError", "ScanError", "scan"]
 
 #: A phone match inside these is a digit group of the stronger number, not a phone number.
 _PHONE_YIELDS_TO = frozenset({EntityType.IBAN, EntityType.CH_AHV})
@@ -55,6 +55,13 @@ class ScanError(Exception):
         self.code = code
 
 
+class NotAnalyzableError(ScanError):
+    """The content itself cannot be analysed (``CONTENT_REFUSALS``: blocked characters such as
+    tag characters outside flag emoji or runs of variation selectors, too long, crafted
+    sequences). A policy decision, not a fault: callers block with reason ``NOT_ANALYZABLE``
+    (ADR-015 E6) instead of reporting the check as unavailable."""
+
+
 def scan(text: str, *, custom_terms: Sequence[str] = ()) -> list[Finding]:
     """Scan ``text`` with all D1 recognizers.
 
@@ -70,7 +77,13 @@ def scan(text: str, *, custom_terms: Sequence[str] = ()) -> list[Finding]:
     carry a type label of ``PLACEHOLDER_LABEL`` (``[EMAIL_1]``). Other tokens of the grammar
     were never issued and are scanned like ordinary text (``[<IBAN>_1]`` is an IBAN finding).
 
-    Raises ``ScanError`` if the analysis view cannot be mapped back (ST-RULE-03).
+    Separators (control characters other than tab, line feed and carriage return, Hangul
+    fillers) are read twice: removed, as in the analysis view, so that they cannot split a
+    keyword or a value, and as blanks, so that they cannot glue a keyword to its value. The
+    findings of both readings are merged (ADR-015 N2).
+
+    Raises ``NotAnalyzableError`` if the content cannot be analysed (``CONTENT_REFUSALS``) and
+    ``ScanError`` if the analysis view cannot be mapped back (ST-RULE-03) or the scan fails.
     """
     code: str
     try:
@@ -82,12 +95,33 @@ def scan(text: str, *, custom_terms: Sequence[str] = ()) -> list[Finding]:
     except Exception:  # noqa: BLE001 - fail closed: any defect blocks, never with content
         code = "SCAN_FAILED"
     # Raised outside the handlers: no chained exception that could carry text.
+    if code in CONTENT_REFUSALS:
+        raise NotAnalyzableError(code)
     raise ScanError(code)
 
 
 def _scan(text: str, custom_terms: Sequence[str]) -> list[Finding]:
     keys = _custom_term_keys(custom_terms)
-    normalized = normalize(text)
+    normalized = normalize(text)  # first: refuses invalid input and blocked characters
+    placeholders = _placeholder_spans(text)
+    findings = _reading_findings(normalized, text, keys, placeholders)
+    blanked = blank_reading(text)
+    if blanked != text:
+        # Same length as ``text``: offsets of this reading are offsets of the original.
+        findings |= _reading_findings(normalize(blanked), text, keys, placeholders)
+    return sorted(
+        findings,
+        key=lambda item: (item.start, item.end, item.entity.value, item.recognizer, item.certainty),
+    )
+
+
+def _reading_findings(
+    normalized: NormalizedText,
+    text: str,
+    keys: Sequence[str],
+    placeholders: list[tuple[int, int]],
+) -> set[Finding]:
+    """Findings of one reading of ``text`` (``text`` itself or its blank reading)."""
     view = match_view(normalized.analysis)
     if len(view) != len(normalized.analysis):
         raise ScanError("MAPPING_INCONSISTENT")
@@ -105,7 +139,6 @@ def _scan(text: str, custom_terms: Sequence[str]) -> list[Finding]:
         *find_custom_terms(view, keys),
     ]
     candidates = _without_double_matches(candidates, len(view))
-    placeholders = _placeholder_spans(text)
     findings: set[Finding] = set()
     for candidate in candidates:
         start, end = _to_original(normalized, text, candidate)
@@ -120,10 +153,7 @@ def _scan(text: str, custom_terms: Sequence[str]) -> list[Finding]:
                     recognizer=candidate.recognizer,
                 )
             )
-    return sorted(
-        findings,
-        key=lambda item: (item.start, item.end, item.entity.value, item.recognizer, item.certainty),
-    )
+    return findings
 
 
 def _placeholder_spans(text: str) -> list[tuple[int, int]]:

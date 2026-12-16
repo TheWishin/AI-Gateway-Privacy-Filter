@@ -181,14 +181,26 @@ def inspect_texts(
     return result, stage
 
 
+def policy_block_reason(block_reason: BlockReason | None) -> ErrorReason | None:
+    """``details.reason`` of a block that is a decision on the content (403 POLICY_BLOCKED):
+    a policy rule, or content that cannot be analysed (ADR-015 E6, e.g. hidden characters).
+    ``None`` for a technical block, which is 503 PRIVACY_UNAVAILABLE."""
+    if block_reason is BlockReason.POLICY:
+        return ErrorReason.POLICY_RULE
+    if block_reason is BlockReason.NOT_ANALYZABLE:
+        return ErrorReason.NOT_ANALYZABLE
+    return None
+
+
 def input_block_error(
     result: InspectionResult, stage: StageResult, snapshot: PolicySnapshot
 ) -> GatewayError:
-    """BlockReason POLICY -> 403 POLICY_BLOCKED; every other reason -> 503."""
-    if result.block_reason is BlockReason.POLICY:
+    """BlockReason POLICY or NOT_ANALYZABLE -> 403 POLICY_BLOCKED; every other reason -> 503."""
+    reason = policy_block_reason(result.block_reason)
+    if reason is not None:
         return GatewayError(
             ErrorCode.POLICY_BLOCKED,
-            reason=ErrorReason.POLICY_RULE,
+            reason=reason,
             details={
                 "stage": "input",
                 "category_counts": dict(stage.category_counts),

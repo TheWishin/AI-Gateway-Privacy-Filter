@@ -14,6 +14,8 @@ export interface ErrorView {
 export interface BlockedView {
   stage: "input" | "output";
   counts: CategoryCounts | undefined;
+  /** Reason NOT_ANALYZABLE: characters that cannot be checked, not a policy rule. */
+  notAnalyzable: boolean;
   requestId: string | null;
 }
 
@@ -46,6 +48,7 @@ export function classifyFailure(error: unknown): Failure {
       view: {
         stage: error.details?.stage === "output" ? "output" : "input",
         counts: error.details?.category_counts,
+        notAnalyzable: error.details?.reason === "NOT_ANALYZABLE",
         requestId: error.requestId,
       },
     };

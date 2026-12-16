@@ -145,6 +145,17 @@ describe("Playground preview", () => {
     expect(calls.some((c) => c.path === "/v1/chat/completions")).toBe(false);
   });
 
+  it("names possible hidden characters for a block without categories", async () => {
+    handlers["/api/v1/privacy/preview"] = () => json(200, { decision: "block", category_counts: {} });
+    await renderPage();
+    const user = await typeText("Text mit verstecktem Inhalt");
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    expect(await screen.findByText(t.preview.blockedNoCategories)).toBeTruthy();
+    expect(screen.getByText(t.preview.blockedNoCategoriesAction)).toBeTruthy();
+    expect(screen.queryByText(t.preview.blockedAction)).toBeNull();
+    expect(screen.queryByTestId("sent-text")).toBeNull();
+  });
+
   it("invalidates the preview when the text is edited", async () => {
     await renderPage();
     const user = await typeText("Anna");
@@ -286,6 +297,28 @@ describe("Playground send", () => {
     expect((screen.getByLabelText(t.input.label) as HTMLTextAreaElement).value).toBe("erfundene AHV");
   });
 
+  it("shows hidden characters as a block with its own text, not as an outage", async () => {
+    handlers["/v1/chat/completions"] = () =>
+      json(
+        403,
+        errorBody("POLICY_BLOCKED", {
+          details: { reason: "NOT_ANALYZABLE", stage: "input", category_counts: {}, provider_dispatched: false },
+        }),
+      );
+    await renderPage();
+    const user = await typeText("Hallo mit verstecktem Text");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const reason = de.errors.reasons.NOT_ANALYZABLE;
+    expect(await screen.findByText(reason.title)).toBeTruthy();
+    expect(screen.getByText(reason.body)).toBeTruthy();
+    expect(screen.getByText(reason.action)).toBeTruthy();
+    expect(screen.getByText(t.blocked.draftKept)).toBeTruthy();
+    expect(screen.queryByText(t.blocked.title)).toBeNull();
+    expect(screen.queryByText(de.errors.codes.PRIVACY_UNAVAILABLE.title)).toBeNull();
+    expect(screen.queryByText(new RegExp(de.categories.noneReported))).toBeNull();
+    expect((screen.getByLabelText(t.input.label) as HTMLTextAreaElement).value).toBe("Hallo mit verstecktem Text");
+  });
+
   it.each([
     [503, "PRIVACY_UNAVAILABLE"],
     [502, "PROVIDER_ERROR"],
@@ -369,6 +402,22 @@ describe("Playground states", () => {
     await user.click(screen.getByRole("button", { name: t.actions.send }));
     expect(await screen.findByText(t.withheld.title)).toBeTruthy();
     expect(screen.queryByText(t.blocked.title)).toBeNull();
+  });
+
+  it("withholds an answer with hidden characters with its own title", async () => {
+    handlers["/v1/chat/completions"] = () =>
+      json(
+        403,
+        errorBody("POLICY_BLOCKED", {
+          details: { reason: "NOT_ANALYZABLE", stage: "output", category_counts: {}, provider_dispatched: true },
+        }),
+      );
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    expect(await screen.findByText(t.withheld.notAnalyzableTitle)).toBeTruthy();
+    expect(screen.getByText(t.withheld.bodyNoCategories)).toBeTruthy();
+    expect(screen.queryByText(t.withheld.title)).toBeNull();
   });
 
   it("asks before a model switch removes the history", async () => {

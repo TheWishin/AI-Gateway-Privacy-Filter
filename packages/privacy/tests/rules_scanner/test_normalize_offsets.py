@@ -7,11 +7,14 @@ import sys
 import unicodedata
 
 import pytest
-from gw_privacy.normalize import NormalizationError, NormalizedText, normalize
+from gw_privacy.normalize import CONTENT_REFUSALS, NormalizationError, NormalizedText, normalize
 from gw_privacy.normalize._chars import (
     FORMAT_RANGES,
     REMOVABLE_PATTERN,
+    SEPARATOR_PATTERN,
+    blank_reading,
     has_blocked_characters,
+    has_selector_run,
     is_removable,
 )
 from hypothesis import assume, given, settings
@@ -131,6 +134,8 @@ def test_ascii_control_characters_are_removed() -> None:
     assert result.analysis == "abc"
     assert result.removed_invisible == 3
     assert result.offsets[-1] == 6
+    # Also vertical tab, form feed and the information separators (B3).
+    assert normalize("a\x0bb\x0cc\x1cd\x1fe").analysis == "abcde"
 
 
 def test_fullwidth_maps_one_to_one() -> None:
@@ -174,7 +179,59 @@ def test_removed_invisible_counts_every_removed_character() -> None:
 
 
 def test_line_breaks_and_tabs_are_kept() -> None:
-    assert normalize("a\r\n\tb\x85c").analysis == "a\r\n\tb\x85c"
+    assert normalize("a\r\n\tb c").analysis == "a\r\n\tb c"
+
+
+#: Invisible characters that can stand for a blank (``SEPARATOR_RANGES``).
+SEPARATORS = (
+    "\x00",
+    "\x08",
+    "\x0b",  # vertical tab
+    "\x0c",  # form feed
+    "\x1c",  # information separators U+001C-001F
+    "\x1f",
+    "\x7f",
+    "\x85",  # next line
+    "\x90",
+    "\x9f",
+    "\N{HANGUL CHOSEONG FILLER}",
+    "\N{HANGUL JUNGSEONG FILLER}",
+    "\N{HANGUL FILLER}",
+    "\N{HALFWIDTH HANGUL FILLER}",
+)
+
+
+@pytest.mark.parametrize("separator", SEPARATORS, ids=lambda char: f"U+{ord(char):04X}")
+def test_separators_are_removed_and_read_as_blanks(separator: str) -> None:
+    """ADR-015 N2: a separator can neither split a keyword (removed in the view) nor glue a
+    keyword to its value (blank in the second reading of the scanner)."""
+    text = f"pass{separator}word"
+    result = normalize(text)
+    assert result.analysis == "password"
+    assert result.removed_invisible == 1
+    assert result.to_original(0, 8) == (0, len(text))
+    assert blank_reading(text) == "pass word"
+
+
+def test_blank_reading_keeps_length_and_every_other_character() -> None:
+    text = "a\x1fb\N{HANGUL FILLER}c\x85d\te\r\nf\N{ZERO WIDTH SPACE}g\N{VARIATION SELECTOR-16}"
+    reading = blank_reading(text)
+    assert reading == "a b c d\te\r\nf\N{ZERO WIDTH SPACE}g\N{VARIATION SELECTOR-16}"
+    assert len(reading) == len(text)
+    plain = "Kein Trennzeichen\tim Text\n"
+    assert blank_reading(plain) is plain
+
+
+@PROPERTY_SETTINGS
+@given(texts)
+def test_blank_reading_replaces_exactly_the_separators(text: str) -> None:
+    reading = blank_reading(text)
+    assert len(reading) == len(text)
+    for original, read in zip(text, reading, strict=True):
+        if SEPARATOR_PATTERN.fullmatch(original):
+            assert read == " " and is_removable(original)
+        else:
+            assert read == original
 
 
 def test_every_format_character_is_removed() -> None:
@@ -250,6 +307,20 @@ def test_normalize_refuses_with_code_only(text: str, code: str) -> None:
     assert info.value.code == code
     assert str(info.value) == code
     assert "Anna" not in repr(info.value)
+    # Refusals of the content are a policy decision (403), not a fault of the check (503).
+    assert code in CONTENT_REFUSALS
+
+
+def test_content_refusals_exclude_the_technical_codes() -> None:
+    assert set(CONTENT_REFUSALS) == {
+        "INPUT_TOO_LONG",
+        "LONE_SURROGATE",
+        "FORBIDDEN_CHARACTER",
+        "SEGMENT_TOO_LONG",
+        "EXPANSION_LIMIT",
+        "ANALYSIS_TOO_LONG",
+    }
+    assert not {"INVALID_INPUT", "MAPPING_INCONSISTENT", "INVALID_SPAN"} & CONTENT_REFUSALS
 
 
 def _tags(payload: str) -> str:
@@ -298,6 +369,84 @@ def test_blocking_characters_refuse_the_text(text: str) -> None:
         normalize(text)
     assert info.value.code == "FORBIDDEN_CHARACTER"
     assert has_blocked_characters(text)
+
+
+def _hidden_in_selectors(payload: bytes) -> str:
+    """``payload`` as variation selectors, one per byte (known smuggling technique)."""
+    return "".join(chr(0xFE00 + b) if b < 16 else chr(0xE0100 + b - 16) for b in payload)
+
+
+VS15 = "\N{VARIATION SELECTOR-15}"
+VS16 = "\N{VARIATION SELECTOR-16}"
+IVS_1 = chr(0xE0100)
+IVS_2 = chr(0xE0101)
+MONGOLIAN_A = "\N{MONGOLIAN LETTER A}"
+FVS1 = "\N{MONGOLIAN FREE VARIATION SELECTOR ONE}"
+FVS2 = "\N{MONGOLIAN FREE VARIATION SELECTOR TWO}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hallo \N{GRINNING FACE}" + _hidden_in_selectors(b"Passwort lautet Sommer2026!"),
+        "Hallo" + _hidden_in_selectors(b"ab"),
+        f"\N{HEAVY BLACK HEART}{VS16}{VS16}",
+        f"a{VS15}{ZWSP}{VS16}",  # other invisible characters do not end the run
+        f"a{VS16}\x1f{VS16}",
+        f"\N{CJK UNIFIED IDEOGRAPH-845B}{IVS_1}{IVS_2}",
+        f"{MONGOLIAN_A}{FVS1}{FVS2}",
+        f"a{FVS1}{VS16}",
+    ],
+    ids=[
+        "hidden-text",
+        "hidden-two-bytes",
+        "double-vs16",
+        "run-across-zwsp",
+        "run-across-control",
+        "double-ivs",
+        "double-fvs",
+        "fvs-and-vs",
+    ],
+)
+def test_runs_of_variation_selectors_refuse_the_text(text: str) -> None:
+    """ADR-015 N2 (B2): a variation sequence has exactly one selector; a run carries bytes."""
+    assert has_selector_run(text)
+    assert has_blocked_characters(text)
+    with pytest.raises(NormalizationError) as info:
+        normalize(text)
+    assert info.value.code == "FORBIDDEN_CHARACTER"
+    assert info.value.code in CONTENT_REFUSALS
+
+
+@pytest.mark.parametrize(
+    ("text", "analysis"),
+    [
+        (
+            f"Gruss \N{HEAVY BLACK HEART}{VS16} und \N{COPYRIGHT SIGN}{VS15}",
+            "Gruss \N{HEAVY BLACK HEART} und \N{COPYRIGHT SIGN}",
+        ),
+        (
+            f"1{VS16}\N{COMBINING ENCLOSING KEYCAP} 2{VS16}\N{COMBINING ENCLOSING KEYCAP}",
+            "1\N{COMBINING ENCLOSING KEYCAP} 2\N{COMBINING ENCLOSING KEYCAP}",
+        ),
+        (
+            f"\N{EYE}{VS16}\N{ZERO WIDTH JOINER}\N{LEFT SPEECH BUBBLE}{VS16}",
+            "\N{EYE}\N{LEFT SPEECH BUBBLE}",
+        ),
+        (
+            f"\N{CJK UNIFIED IDEOGRAPH-845B}{IVS_1}\N{CJK UNIFIED IDEOGRAPH-845B}{IVS_2}",
+            "\N{CJK UNIFIED IDEOGRAPH-845B}\N{CJK UNIFIED IDEOGRAPH-845B}",
+        ),
+        (f"{MONGOLIAN_A}{FVS1} {MONGOLIAN_A}{FVS2}", f"{MONGOLIAN_A} {MONGOLIAN_A}"),
+        ("1\N{VARIATION SELECTOR-16}2\N{VARIATION SELECTOR-16}3", "123"),
+    ],
+    ids=["emoji-and-text-presentation", "keycaps", "zwj-sequence", "ivs", "mongolian", "scattered"],
+)
+def test_single_variation_selectors_are_removed(text: str, analysis: str) -> None:
+    """One selector after a base character stays allowed and is removed from the view."""
+    assert not has_selector_run(text)
+    assert not has_blocked_characters(text)
+    assert normalize(text).analysis == analysis
 
 
 @pytest.mark.parametrize("payload", ["gbeng", "gbsct", "gbwls"])
