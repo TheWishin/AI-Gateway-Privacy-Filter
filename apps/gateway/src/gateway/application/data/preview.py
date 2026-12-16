@@ -17,6 +17,7 @@ from gateway.application.data.common import (
     Components,
     inspect_texts,
     load_policy,
+    log_check_unavailable,
     log_failure,
     privacy_headers,
     require_components,
@@ -65,6 +66,12 @@ def _preview(services: Services, request_id: str, model: str, text: str) -> Prev
     inspection, stage = inspect_texts([text], snapshot, components.detector, request_id)
     if inspection.decision is Action.BLOCK:
         if inspection.block_reason is not BlockReason.POLICY:
+            log_check_unavailable(
+                "input_check_unavailable",
+                request_id,
+                block_reason=inspection.block_reason,
+                detector=components.detector,
+            )
             raise unavailable(
                 stage="input", headers=privacy_headers(version_ref=snapshot.version_ref)
             )

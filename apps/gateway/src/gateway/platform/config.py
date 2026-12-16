@@ -30,6 +30,10 @@ OLLAMA_INTERNAL_HOSTS: Final = frozenset({"ollama"})
 #: Internal network of the classifier in compose.yaml (network ``classifier``). Besides loopback,
 #: which is always allowed, the classifier adapter connects only to addresses in these networks.
 DEFAULT_OLLAMA_ALLOWED_CIDRS: Final = ("10.213.89.0/28",)
+#: Upper bound of ``GATEWAY_OLLAMA_MAX_PARALLEL``. The classifier gate admits twice as many
+#: calls (running plus waiting, so at most 16), and each holds one of the 40 worker threads that
+#: Starlette shares with ``/health/live`` and the admin routes (review of PR #47, F2).
+MAX_OLLAMA_PARALLEL: Final = 8
 
 ClassifierKind = Literal["heuristic", "ollama"]
 
@@ -91,7 +95,8 @@ class Settings:
     #: Networks (CIDR) besides loopback whose addresses may serve the classifier.
     ollama_allowed_cidrs: tuple[str, ...] = DEFAULT_OLLAMA_ALLOWED_CIDRS
     #: Classifier calls at a time (the runtime's ``OLLAMA_NUM_PARALLEL``); as many may wait,
-    #: any further call gets 503 at once (security review dos-limits-02).
+    #: any further call gets 503 at once (security review dos-limits-02). At most
+    #: ``MAX_OLLAMA_PARALLEL``.
     ollama_max_parallel: int = 1
     #: Time budget for all classifier calls of one request, waiting included (ADR-003 start
     #: value 10 s, INV-LAI-10, dos-limits-02). Only with ``classifier`` ``ollama``.
@@ -146,13 +151,15 @@ def _float(environ: Mapping[str, str], name: str, default: float, low: float, hi
     return value
 
 
-def _int(environ: Mapping[str, str], name: str, default: int, low: int, high: int) -> int:
+def _int(
+    environ: Mapping[str, str], name: str, default: int, low: int, high: int, *, why: str = ""
+) -> int:
     raw = environ.get(name)
     if raw is None or raw == "":
         return default
     value = raw.strip()
     if not (value.isascii() and value.isdigit()) or not low <= int(value) <= high:
-        raise ConfigError(f"{name} muss eine ganze Zahl zwischen {low} und {high} sein.")
+        raise ConfigError(f"{name} muss eine ganze Zahl zwischen {low} und {high} sein.{why}")
     return int(value)
 
 
@@ -334,7 +341,17 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         ollama_digest=ollama_digest,
         ollama_timeout_s=_float(env, "GATEWAY_OLLAMA_TIMEOUT_S", 20.0, 1.0, 120.0),
         ollama_allowed_cidrs=ollama_allowed_cidrs,
-        ollama_max_parallel=_int(env, "GATEWAY_OLLAMA_MAX_PARALLEL", 1, 1, 32),
+        ollama_max_parallel=_int(
+            env,
+            "GATEWAY_OLLAMA_MAX_PARALLEL",
+            1,
+            1,
+            MAX_OLLAMA_PARALLEL,
+            why=(
+                " Laufende und wartende Klassifiziereraufrufe (zusammen bis doppelt so viele) "
+                "belegen je einen Worker-Thread, den auch /health/live und die Konsole brauchen."
+            ),
+        ),
         classifier_deadline_s=_float(env, "GATEWAY_CLASSIFIER_DEADLINE_S", 10.0, 1.0, 120.0),
         cookie_secure=cookie_secure,
         allowed_hosts=_allowed_hosts(env, bind_host),

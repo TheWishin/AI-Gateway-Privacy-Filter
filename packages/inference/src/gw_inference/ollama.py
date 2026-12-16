@@ -22,8 +22,9 @@ stream with ``Accept-Encoding: identity``: a ``Content-Encoding``, a ``Content-L
 the cap or more than ``_MAX_BODY_BYTES`` read are refused without decompressing or buffering.
 
 Request budget (security review dos-limits-02): the deadline of a call is never later than
-``ClassificationContext.deadline``, the time left in the classifier budget of the request, so
-every HTTP timeout is capped at it. The adapter owns the bounded queue in front of the runtime,
+``ClassificationContext.deadline_monotonic`` (absolute ``time.monotonic()`` seconds), the time
+left in the classifier budget of the request, so every HTTP timeout is capped at it. The
+adapter owns the bounded queue in front of the runtime,
 whose own wait for a free slot has no limit (``docs/research/inferenz/ollama-dauerbetrieb.md``
 section 4): at most ``max_parallel`` calls run at a time, as many again wait, each until its
 deadline; any further call is refused at once (``CLASSIFIER_BUSY``).
@@ -182,8 +183,8 @@ class OllamaClassifier:
         # One total deadline for waiting, pin check and chat (INV-LAI-10), never later than
         # the time left in the classifier budget of the request (dos-limits-02).
         deadline = time.monotonic() + settings.timeout_s
-        if context.deadline is not None:
-            deadline = min(deadline, context.deadline)
+        if context.deadline_monotonic is not None:
+            deadline = min(deadline, context.deadline_monotonic)
         with self._gate.slot(deadline), deadline_scope(deadline):
             if settings.expected_digest is not None:
                 self._check_pin(deadline)

@@ -24,7 +24,7 @@ def _classifier(fake: FakeOllama, **overrides: Any) -> OllamaClassifier:
 
 
 def _in(seconds: float) -> ClassificationContext:
-    return ClassificationContext(deadline=time.monotonic() + seconds)
+    return ClassificationContext(deadline_monotonic=time.monotonic() + seconds)
 
 
 def _wait_until(condition: Any, seconds: float = 5.0) -> None:
@@ -58,7 +58,9 @@ def test_own_timeout_applies_when_it_is_shorter(fake: FakeOllama) -> None:
 
 
 def test_deadline_already_passed_sends_nothing(fake: FakeOllama) -> None:
-    result = _classifier(fake).classify(TEXT, ClassificationContext(deadline=time.monotonic()))
+    result = _classifier(fake).classify(
+        TEXT, ClassificationContext(deadline_monotonic=time.monotonic())
+    )
 
     assert result.status is DetectionStatus.INCOMPLETE
     assert result.reason == "TIMEOUT"

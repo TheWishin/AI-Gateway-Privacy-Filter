@@ -17,7 +17,10 @@ from gw_privacy.types import (
     DetectionResult,
     DetectionStatus,
     Direction,
+    EntityType,
+    Finding,
     PolicySnapshot,
+    Source,
 )
 
 from .conftest import AHV, make_policy
@@ -56,8 +59,11 @@ class FakeRuntime:
 
     def classify(self, text: str, context: ClassificationContext) -> DetectionResult:
         self.contexts.append(context)
-        if context.deadline is not None and self.clock.now + self.cost > context.deadline:
-            self.clock.now = max(self.clock.now, context.deadline)
+        if (
+            context.deadline_monotonic is not None
+            and self.clock.now + self.cost > context.deadline_monotonic
+        ):
+            self.clock.now = max(self.clock.now, context.deadline_monotonic)
             return DetectionResult.incomplete("TIMEOUT", detector="fake")
         self.clock.now += self.cost
         return self.result
@@ -100,7 +106,7 @@ def test_one_budget_spans_all_calls_and_caps_each_deadline() -> None:
     assert results[2].reason == "TIMEOUT"
     assert results[3].reason == SKIPPED
     assert runtime.calls == 3
-    assert [ctx.deadline for ctx in runtime.contexts] == [10.0, 10.0, 10.0]
+    assert [ctx.deadline_monotonic for ctx in runtime.contexts] == [10.0, 10.0, 10.0]
     assert runtime.clock.now == 10.0
     assert budget.remaining == 0.0
 
@@ -113,7 +119,7 @@ def test_time_outside_classifier_calls_is_not_counted() -> None:
     runtime.clock.now += 100.0  # the provider call between input and output check
     budget.classify(CLEAN, ClassificationContext(direction=Direction.OUTPUT))
 
-    assert [ctx.deadline for ctx in runtime.contexts] == [10.0, 110.0]
+    assert [ctx.deadline_monotonic for ctx in runtime.contexts] == [10.0, 110.0]
     assert runtime.contexts[1].direction is Direction.OUTPUT
     assert budget.remaining == pytest.approx(4.0)
 
@@ -133,8 +139,8 @@ def test_used_up_budget_refuses_without_a_call() -> None:
 
 def test_an_earlier_context_deadline_wins() -> None:
     runtime = FakeRuntime(Clock(), cost=1.0)
-    _budgeted(runtime, 10.0).classify(CLEAN, ClassificationContext(deadline=3.0))
-    assert runtime.contexts[0].deadline == 3.0
+    _budgeted(runtime, 10.0).classify(CLEAN, ClassificationContext(deadline_monotonic=3.0))
+    assert runtime.contexts[0].deadline_monotonic == 3.0
 
 
 @pytest.mark.parametrize("seconds", [0.0, -1.0])
@@ -166,6 +172,48 @@ def test_inspect_stops_after_an_incomplete_result(policy: PolicySnapshot) -> Non
     # policy block, exactly as without the budget.
     assert result.block_reason is BlockReason.POLICY
     assert result.category_counts[DataClass.CH_ID] == 1
+
+
+def test_inspect_stops_after_a_complete_result_with_a_span_outside_the_text(
+    policy: PolicySnapshot,
+) -> None:
+    """Review of PR #47, F4: a COMPLETE result whose finding lies outside the text fails the
+    port postcondition (``detector_findings_valid``), so the text counts as incomplete. The
+    budget stops on its own only after an INCOMPLETE status; here the pipeline must stop it."""
+    outside = Finding(entity=EntityType.PERSON, start=0, end=len(CLEAN) + 5, source=Source.MODEL)
+    runtime = FakeRuntime(
+        Clock(),
+        result=DetectionResult(
+            status=DetectionStatus.COMPLETE, findings=(outside,), detector="fake"
+        ),
+    )
+    budget = _budgeted(runtime, 10.0)
+
+    result = inspect([CLEAN, CLEAN, CLEAN], policy, budget)
+
+    assert runtime.calls == 1
+    assert result.decision is Action.BLOCK
+    assert result.block_reason is BlockReason.DETECTION_INCOMPLETE
+    assert not result.detection_complete
+    assert budget.reason == SKIPPED
+
+
+def test_budget_keeps_the_reason_of_the_first_incomplete_result() -> None:
+    """Review of PR #47, F6: the gateway logs this code for a 503 of the check."""
+    runtime = FakeRuntime(Clock(), result=DetectionResult.incomplete("CLASSIFIER_BUSY"))
+    budget = _budgeted(runtime, 10.0)
+    assert budget.reason is None
+
+    first = budget.classify(CLEAN, ClassificationContext())
+    second = budget.classify(CLEAN, ClassificationContext())
+
+    assert (first.reason, second.reason) == ("CLASSIFIER_BUSY", SKIPPED)
+    assert budget.reason == "CLASSIFIER_BUSY"
+    exhausted = _budgeted(FakeRuntime(Clock(), cost=5.0), 5.0)
+    exhausted.classify(CLEAN, ClassificationContext())
+    assert exhausted.reason is None
+    exhausted.classify(CLEAN, ClassificationContext())
+    assert exhausted.reason == BUDGET_EXHAUSTED
 
 
 def test_inspect_stops_once_the_request_blocks(policy: PolicySnapshot) -> None:

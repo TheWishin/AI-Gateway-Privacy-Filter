@@ -13,9 +13,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from gw_privacy import budget as classifier_budget
 from gw_privacy import pipeline
 from gw_privacy import policy as policy_engine
-from gw_privacy.budget import BudgetedClassifier
+from gw_privacy.budget import BUDGET_EXHAUSTED, SKIPPED, BudgetedClassifier
 from gw_privacy.ports import LocalClassifier
 from gw_privacy.types import Action, BlockReason, DataClass, InspectionResult, PolicySnapshot
 
@@ -32,6 +33,33 @@ CACHE_CONTROL_HEADER: Final = "Cache-Control"
 NO_STORE: Final = "no-store"
 
 _DATA_CLASS_NAMES: Final = frozenset(item.value for item in DataClass)
+
+#: Reason codes of an incomplete detector result that may reach a log line (review of PR #47,
+#: F6): those of the classifier budget (``gw_privacy.budget``), of the Ollama adapter
+#: (``gw_inference.ollama``) and of the heuristic. Any other code is logged as ``OTHER``.
+DETECTION_REASON_CODES: Final = frozenset(
+    {
+        BUDGET_EXHAUSTED,
+        SKIPPED,
+        "CLASSIFIER_BUSY",
+        "TIMEOUT",
+        "UNAVAILABLE",
+        "HTTP_ERROR",
+        "RESPONSE_INVALID",
+        "MODEL_MISSING",
+        "MODEL_PIN_MISMATCH",
+        "INPUT_TOO_LONG",
+        "INPUT_NOT_ANALYZABLE",
+        "ENVELOPE_INCOMPLETE",
+        "OUTPUT_LIMIT_REACHED",
+        "CONTEXT_EXHAUSTED",
+        "FINISH_REASON_UNKNOWN",
+        "ADAPTER_FAULT",
+        "HEURISTIC_FAULT",
+    }
+)
+#: Logged instead of a reason code outside ``DETECTION_REASON_CODES``.
+OTHER_REASON: Final = "OTHER"
 
 
 class PrivacyCoreError(Exception):
@@ -77,15 +105,43 @@ def log_failure(
     error: BaseException | None = None,
     *,
     reason: str | None = None,
+    block_reason: str | None = None,
 ) -> None:
-    """One error line without content: event name, request id, exception type and an
-    enumerable reason code. Never the exception message (it may carry text)."""
+    """One error line without content: event name, request id, exception type, an enumerable
+    reason code and block reason. Never the exception message (it may carry text)."""
     extra: dict[str, object] = {"request_id": request_id}
     if error is not None:
         extra["error_type"] = type(error).__name__
     if reason is not None:
         extra["reason"] = reason
+    if block_reason is not None:
+        extra["block_reason"] = block_reason
     logger.error(event, extra=extra)
+
+
+def log_check_unavailable(
+    event: str,
+    request_id: str,
+    *,
+    block_reason: BlockReason | None,
+    detector: LocalClassifier,
+) -> None:
+    """The line for a 503 of the input or output check after a BLOCK that is no policy block
+    (``input_check_unavailable`` or ``output_check_unavailable``, review of PR #47, F6).
+
+    ``reason``: code of the first incomplete classifier result of the request, as the budgeted
+    view of the request saw it (``BUDGET_EXHAUSTED``, ``SKIPPED``, ``CLASSIFIER_BUSY``,
+    ``TIMEOUT`` and so on), from the fixed set ``DETECTION_REASON_CODES``, else ``OTHER``;
+    absent without a budgeted view (heuristic) or without an incomplete result.
+    ``block_reason``: the block reason of the stage (``DETECTION_INCOMPLETE``,
+    ``EGRESS_RECHECK`` and so on). Codes only, never text or request content."""
+    # Through the module: tests replace ``BudgetedClassifier`` in this module by a factory.
+    budgeted = classifier_budget.BudgetedClassifier
+    reason = detector.reason if isinstance(detector, budgeted) else None
+    if reason is not None and reason not in DETECTION_REASON_CODES:
+        reason = OTHER_REASON
+    block = block_reason.value if isinstance(block_reason, BlockReason) else None
+    log_failure(event, request_id, reason=reason, block_reason=block)
 
 
 def require_components(services: Services) -> Components:
