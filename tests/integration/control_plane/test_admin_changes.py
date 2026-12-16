@@ -1,0 +1,169 @@
+"""Use case side of INV-35 (ADR-006): every control plane change runs in one unit of work with
+its admin event. In-memory fakes; the SQLite side is tested in ``tests/integration/store``."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+from gateway.api.control.routes import router as control_router
+from gateway.application.control.use_cases import admin_change
+from gateway.application.services import Services
+from gateway.domain.auth import Principal
+from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID
+from gateway.platform.errors import ErrorCode, GatewayError
+from gw_privacy.policy.defaults import default_policy_document
+from httpx import Response
+
+from tests.integration.control_plane.conftest import AdminClient
+from tests.integration.control_plane.fakes import FakeStores
+
+KEYS_PATH = f"/api/v1/service-accounts/{DEMO_SERVICE_ACCOUNT_ID}/keys"
+ADMIN = Principal(kind="session", actor_ref="act_demoadmin01")
+#: Every mutating control route with its admin events. Login and logout are not listed: they
+#: only change the in-memory session store and write nothing to the database.
+AUDITED_ROUTES = {
+    ("POST", "/api/v1/policies"): {"policy.created"},
+    ("POST", "/api/v1/policies/{policy_id}/activate"): {"policy.activated"},
+    ("POST", "/api/v1/service-accounts/{service_account_id}/keys"): {"api_key.created"},
+    ("DELETE", "/api/v1/keys/{key_id}"): {"api_key.revoked"},
+    ("POST", "/api/v1/provider-configs"): {"provider_config.created", "provider_config.updated"},
+}
+
+Setup = Callable[[AdminClient], str]
+Change = Callable[[AdminClient, str], Response]
+
+
+def _nothing(admin: AdminClient) -> str:
+    return ""
+
+
+def _draft_policy(admin: AdminClient) -> str:
+    response = admin.post("/api/v1/policies", json={"definition": default_policy_document()})
+    return str(response.json()["id"])
+
+
+def _key(admin: AdminClient) -> str:
+    return str(admin.post(KEYS_PATH, json={"expires_in_days": 30}).json()["id"])
+
+
+def _provider_secret() -> str:
+    # Assembled at runtime so that no key-like literal lives in the repository.
+    return "test-only-" + "provider-" + "Q" * 24
+
+
+NEW_PROVIDER = {
+    "name": "gemini",
+    "adapter_type": "google_gemini",
+    "endpoint_ref": "gemini-public",
+    "region_claim": "US",
+    "enabled": False,
+}
+DEMO_DISABLED = {
+    "name": "demo",
+    "adapter_type": "demo_offline",
+    "endpoint_ref": "demo-offline",
+    "region_claim": "CH",
+    "enabled": False,
+}
+
+
+CHANGES: list[tuple[Setup, Change]] = [
+    (
+        _nothing,
+        lambda admin, _: admin.post(
+            "/api/v1/policies", json={"definition": default_policy_document()}
+        ),
+    ),
+    (_draft_policy, lambda admin, policy_id: admin.post(f"/api/v1/policies/{policy_id}/activate")),
+    (_nothing, lambda admin, _: admin.post(KEYS_PATH, json={"expires_in_days": 30})),
+    (_key, lambda admin, key_id: admin.delete(f"/api/v1/keys/{key_id}")),
+    (
+        _nothing,
+        lambda admin, _: admin.post(
+            "/api/v1/provider-configs", json={**NEW_PROVIDER, "secret": _provider_secret()}
+        ),
+    ),
+    (_nothing, lambda admin, _: admin.post("/api/v1/provider-configs", json=DEMO_DISABLED)),
+]
+CHANGE_IDS = [
+    "policy.created",
+    "policy.activated",
+    "api_key.created",
+    "api_key.revoked",
+    "provider_config.created",
+    "provider_config.updated",
+]
+
+
+def test_every_mutating_control_route_is_an_audited_change() -> None:
+    """A new mutating route fails here until it writes its admin event in ``admin_change``
+    and the failure injection tests cover it."""
+    mutating = {
+        (method, route.path)
+        for route in control_router.routes
+        for method in getattr(route, "methods", ())
+        if method not in {"GET", "HEAD", "OPTIONS"}
+    }
+    assert mutating == set(AUDITED_ROUTES)
+    assert set().union(*AUDITED_ROUTES.values()) == set(CHANGE_IDS)
+
+
+@pytest.mark.parametrize(("setup", "change"), CHANGES, ids=CHANGE_IDS)
+def test_a_failed_commit_leaves_nothing_behind(
+    admin: AdminClient,
+    fake_stores: FakeStores,
+    services: Services,
+    setup: Setup,
+    change: Change,
+) -> None:
+    target = setup(admin)
+    before = fake_stores.snapshot()
+    fake_stores.unit_of_work.fail_commit = True
+    response = change(admin, target)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "PRIVACY_UNAVAILABLE"
+    assert "secret" not in response.text
+    assert fake_stores.snapshot() == before
+    assert not services.secrets.has("gemini")  # secrets are stored only after the commit
+
+
+@pytest.mark.parametrize(("setup", "change"), CHANGES, ids=CHANGE_IDS)
+def test_every_change_writes_exactly_one_admin_event(
+    admin: AdminClient,
+    fake_stores: FakeStores,
+    setup: Setup,
+    change: Change,
+    request: pytest.FixtureRequest,
+) -> None:
+    target = setup(admin)
+    events = len(fake_stores.audit.admin_events())
+    response = change(admin, target)
+    assert response.status_code in {200, 201, 204}
+    (event,) = fake_stores.audit.admin_events()[events:]
+    assert event.event_type == request.node.callspec.id
+    assert event.actor_ref == ADMIN.actor_ref
+
+
+def test_a_change_without_admin_event_is_not_committed(fake_stores: FakeStores) -> None:
+    with (
+        pytest.raises(GatewayError) as raised,
+        admin_change(fake_stores.container(), ADMIN, request_id="req_noevent01") as change,
+    ):
+        change.stores.api_keys.issue(
+            DEMO_SERVICE_ACCOUNT_ID, expires_in_days=30, actor=ADMIN.actor_ref
+        )
+    assert raised.value.code == ErrorCode.PRIVACY_UNAVAILABLE
+    assert fake_stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID) == []
+    assert fake_stores.audit.admin_events() == []
+
+
+def test_an_error_of_the_change_is_passed_on_after_the_rollback(fake_stores: FakeStores) -> None:
+    with (
+        pytest.raises(GatewayError) as raised,
+        admin_change(fake_stores.container(), ADMIN, request_id="req_notfound1") as change,
+    ):
+        change.record("api_key.revoked", "api_key", None)
+        raise GatewayError(ErrorCode.NOT_FOUND)
+    assert raised.value.code == ErrorCode.NOT_FOUND
+    assert fake_stores.audit.admin_events() == []

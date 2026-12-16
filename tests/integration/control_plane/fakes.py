@@ -1,6 +1,7 @@
 """In-memory fakes of the store ports (I-5) for control plane tests. Synthetic data only.
 
-The SQLite store (D1-09) is built in parallel; these fakes follow the port docstrings.
+The SQLite store (D1-09) is built in parallel; these fakes follow the port docstrings, including
+the all-or-nothing contract of ``UnitOfWork.atomic()``.
 """
 
 from __future__ import annotations
@@ -11,7 +12,8 @@ import json
 import secrets
 import string
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -322,6 +324,38 @@ class FakeUsageStore:
         return [row for row in self.rows if start <= row.day <= end]
 
 
+class FakeUnitOfWork:
+    """All-or-nothing writes over the fakes: their state is restored when the block raises.
+
+    ``fail_commit`` makes the commit itself fail after the block (the port raises
+    ``StoreError`` and nothing of the block is kept)."""
+
+    def __init__(self, stores: FakeStores) -> None:
+        self._stores = stores
+        self.fail_commit = False
+
+    @contextmanager
+    def atomic(self) -> Iterator[Stores]:
+        saved = self._stores.snapshot()
+        try:
+            yield self._stores.container()
+            if self.fail_commit:
+                raise StoreError
+        except BaseException:
+            self._stores.restore(saved)
+            raise
+
+
+@dataclass(frozen=True)
+class _Snapshot:
+    policies: list[StoredPolicy]
+    audit: list[AuditRecord]
+    key_records: dict[str, ApiKeyRecord]
+    key_digests: dict[str, bytes]
+    providers: dict[str, ProviderConfigRecord]
+    usage: list[UsageDay]
+
+
 @dataclass
 class FakeStores:
     """Typed access to the fakes plus the ``Stores`` container handed to the gateway."""
@@ -331,6 +365,10 @@ class FakeStores:
     api_keys: FakeApiKeyStore
     provider_configs: FakeProviderConfigStore
     usage: FakeUsageStore
+    unit_of_work: FakeUnitOfWork = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.unit_of_work = FakeUnitOfWork(self)
 
     @classmethod
     def build(cls, clock: Clock, pepper: bytes) -> FakeStores:
@@ -349,4 +387,24 @@ class FakeStores:
             api_keys=self.api_keys,
             provider_configs=self.provider_configs,
             usage=self.usage,
+            unit_of_work=self.unit_of_work,
         )
+
+    # Records are frozen and replaced, never changed in place: shallow copies suffice.
+    def snapshot(self) -> _Snapshot:
+        return _Snapshot(
+            policies=list(self.policies._items),
+            audit=list(self.audit.records),
+            key_records=dict(self.api_keys._records),
+            key_digests=dict(self.api_keys._digests),
+            providers=dict(self.provider_configs._items),
+            usage=list(self.usage.rows),
+        )
+
+    def restore(self, saved: _Snapshot) -> None:
+        self.policies._items = list(saved.policies)
+        self.audit.records = list(saved.audit)
+        self.api_keys._records = dict(saved.key_records)
+        self.api_keys._digests = dict(saved.key_digests)
+        self.provider_configs._items = dict(saved.providers)
+        self.usage.rows = list(saved.usage)
