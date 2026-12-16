@@ -16,7 +16,7 @@ const PAGE_SIZE = 50;
 const DECISIONS = ["block", "redact", "pseudonymize", "allow"] as const;
 const STREAMS = ["request", "admin"] as const;
 /** Admin event types with a German label; the filter offers these (open catalogue). */
-export const ADMIN_EVENT_TYPES = Object.keys(de.audit.eventType) as Array<
+const ADMIN_EVENT_TYPES = Object.keys(de.audit.eventType) as Array<
   keyof typeof de.audit.eventType
 >;
 
@@ -115,6 +115,10 @@ export default function AuditPage() {
 
   const events = page?.events ?? [];
   const filtered = stream === "request" ? filter !== "" : eventFilter !== "";
+  // The server scans the log in parts: a page without rows can still have a next cursor, and
+  // older entries may match. Only a page without rows and without a cursor is really empty.
+  const empty = page !== null && events.length === 0 && page.next === null;
+  const keepSearching = page !== null && events.length === 0 && page.next !== null;
   function changeStream(next: Stream) {
     // Drop the rows of the other stream at once, so that they never show in the new layout.
     setPage(null);
@@ -185,17 +189,17 @@ export default function AuditPage() {
           onRetry={() => setTick((value) => value + 1)}
         />
       )}
-      {!loading && page !== null && events.length === 0 && !filtered && stream === "request" && (
+      {!loading && empty && !filtered && stream === "request" && (
         <EmptyState title={de.audit.emptyTitle} body={de.audit.emptyBody}>
           <button type="button" className="btn btn--primary" onClick={() => navigate("/")}>
             {de.audit.emptyAction}
           </button>
         </EmptyState>
       )}
-      {!loading && page !== null && events.length === 0 && !filtered && stream === "admin" && (
+      {!loading && empty && !filtered && stream === "admin" && (
         <EmptyState title={de.audit.emptyTitle} body={de.audit.emptyAdminBody} />
       )}
-      {!loading && page !== null && events.length === 0 && filtered && (
+      {!loading && empty && filtered && (
         <EmptyState
           title={de.states.emptyFilter.title}
           body={stream === "request" ? de.audit.emptyFilter : de.audit.emptyEventFilter}
@@ -207,6 +211,21 @@ export default function AuditPage() {
           >
             {de.common.button.resetFilters}
           </button>
+        </EmptyState>
+      )}
+      {!loading && keepSearching && (
+        <EmptyState title={de.audit.searchMoreTitle} body={de.audit.searchMoreBody}>
+          {error !== null && <ErrorState error={error} onRetry={() => void loadMore()} />}
+          <div className="actions">
+            <button
+              type="button"
+              className="btn btn--primary"
+              aria-busy={more}
+              onClick={() => void loadMore()}
+            >
+              {de.audit.searchMore}
+            </button>
+          </div>
         </EmptyState>
       )}
       {!loading && events.length > 0 && (
