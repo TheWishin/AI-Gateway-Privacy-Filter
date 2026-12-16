@@ -220,7 +220,7 @@ npm run build
 npm run e2e
 ```
 
-Erwartet ist «23 passed». Meldet der Lauf «10 skipped», fehlt im Stand der Regel-Scanner (D1-03): Der Test erkennt das selbst und überspringt die Schritte mit einer Prüfentscheidung. Dann sperrt auch das Demo-Gateway jede Vorschau und jede Anfrage (Drehbuch, Offene Punkte 4). Ist Port 8093 belegt, mit `GW_E2E_PORT=8094 npm run e2e` starten.
+Erwartet ist «24 passed». Meldet der Lauf «10 skipped», fehlt im Stand der Regel-Scanner (D1-03): Der Test erkennt das selbst und überspringt die Schritte mit einer Prüfentscheidung. Dann sperrt auch das Demo-Gateway jede Vorschau und jede Anfrage (Drehbuch, Offene Punkte 4). Ist Port 8093 belegt, mit `GW_E2E_PORT=8094 npm run e2e` starten.
 
 ## 8. Beenden und zurücksetzen
 

@@ -1,12 +1,14 @@
 import { useId, useLayoutEffect, useRef } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 /**
  * Modal dialog on the native <dialog> element (focus trap, Escape and inert background come
  * from the browser). `onCancel` runs on Escape and on the cancel button. Rendering the
  * component opens the dialog; unmounting it closes it and returns the focus to the element
  * that had it before, or to the content area when that element is gone. `footer` holds the
- * button row (bottom right, primary button last).
+ * button row (bottom right, primary button last). The browser focuses the first focusable
+ * element; `initialFocus` names another one, for example the button of a dialog whose
+ * content starts with links.
  */
 export function Dialog({
   title,
@@ -14,12 +16,14 @@ export function Dialog({
   children,
   footer,
   describedBy,
+  initialFocus,
 }: {
   title: string;
   onCancel: () => void;
   children: ReactNode;
   footer?: ReactNode;
   describedBy?: string;
+  initialFocus?: RefObject<HTMLElement | null>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -38,6 +42,8 @@ export function Dialog({
     } else {
       dialog.setAttribute("open", "");
     }
+    // The ref of the first render: the effect runs once, when the dialog opens.
+    initialFocus?.current?.focus();
     return () => {
       if (typeof dialog.close === "function") {
         if (dialog.open) {
