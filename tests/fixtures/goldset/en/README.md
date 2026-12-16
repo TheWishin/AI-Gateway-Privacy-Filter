@@ -222,7 +222,10 @@ nun zu genau einem Beispiel, zwei Beispiele der Domäne `treuhand`, die Beispiel
 `bank` fast wiederholten, wurden neu geschrieben, und eine CONFIDENTIAL-Spanne folgt der
 Form «Project X».
 
-- **Version:** 3 (Dezember 2026). Jede Änderung an einer Datei erhöht die Version und
+In Version 4 folgt eine E-Mail-Adresse der Domäne `kundendienst` dem erfundenen Namen, der
+in Version 2 den Namen einer realen öffentlichen Person ersetzt hatte.
+
+- **Version:** 4 (Dezember 2026). Jede Änderung an einer Datei erhöht die Version und
   aktualisiert die Hash-Tabelle; der Validator prüft die Hashes.
 - **Lizenz und Herkunft:** handgeschrieben-synthetisch über Bau-Skripte; keine fremden
   Korpora, Wortlisten oder Texte übernommen (QA-186). Es gilt die Lizenz des Repositorys.
@@ -240,7 +243,7 @@ Form «Project X».
 | `immobilien.jsonl` | `f2b4cf024a677151e9378eb15e1879e82e3abd2f9124fdddcd328d6b012a16b0` |
 | `it-support.jsonl` | `ab204f960410b41eb1b394e767fbdd1b0f78478ca75c1d51c89d7534f75a90a2` |
 | `kanzlei.jsonl` | `36aeec401c7f72a79aa92fdc3341a6aa54b031a7bfbc6b0903f2966c56cd99c2` |
-| `kundendienst.jsonl` | `93936e67ae16bb40f5d12c742c7718af879e3f4614e4b02b8b546375740539b7` |
+| `kundendienst.jsonl` | `484a8eb090085a624a4f3395230303f938bd083ee603a8e4e4b6adb749f98503` |
 | `lohn-hr.jsonl` | `8e291434f8b3ea507b9cda1b063d3b183bb01962e8b55a5b9a6a3ff78f233723` |
 | `schule.jsonl` | `20cdb17f0b95c790d1295d0bea49b7ff05db92d49517d6f850e0aee50a69833b` |
 | `treuhand.jsonl` | `22f831c5b59734640f1f1044a0cded1f1cd683e1a77d4c4cc255e03a0a2567ad` |
