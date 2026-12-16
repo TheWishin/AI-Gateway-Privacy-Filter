@@ -55,7 +55,7 @@ class ClassificationContext(BaseModel):  # no tenant, actor or request data
     allowed_risk_flags: frozenset[RiskFlag]
     languages: tuple[Language, ...] = Field(min_length=1, max_length=4)
     max_input_chars: int = Field(ge=1, le=65_536)
-    deadline_ns: int = Field(gt=0)  # absolute, time.monotonic_ns()
+    deadline_monotonic: float = Field(gt=0)  # absolute, time.monotonic() in seconds
 
 class Span(BaseModel):  # code points into the normalized text, half-open
     model_config = STRICT
@@ -149,7 +149,7 @@ class InferenceRequest:
     output_schema: bytes  # pinned JSON Schema file, byte-identical
     max_output_tokens: int
     context_tokens: int
-    deadline_ns: int
+    deadline_monotonic: float  # absolute, time.monotonic() in seconds
 
 @dataclass(frozen=True, slots=True, repr=False)
 class InferenceEnvelope:
@@ -201,7 +201,7 @@ class LocalClassifier(Protocol):
 | `Context.allowed_risk_flags` | Teilmenge der 5 Signale, darf leer sein | Annahme A3 aus `ausgabeschema-und-validierung.md` |
 | `Context.languages` | 1 bis 4 aus `de`, `en`, `fr`, `it` | **Annahme:** von der Engine bestimmt; nur zur Auswahl synthetischer Prompt-Beispiele |
 | `Context.max_input_chars` | 1 bis 65'536 | Klassifikationslimit unter dem Bodylimit (Architektur Abschnitt 7, Option L1) |
-| `Context.deadline_ns` | > 0, absolute monotone Zeit | Gesamt-Deadline inkl. Queue und Wiederholung; Startwert vom Paket Ausfallverhalten |
+| `Context.deadline_monotonic` | > 0, absolute monotone Zeit in Sekunden (`time.monotonic()`) | Gesamt-Deadline inkl. Queue und Wiederholung; Startwert vom Paket Ausfallverhalten. Gleicher Name und gleiche Einheit wie Architektur Abschnitt 14; D1: `gw_privacy.types.ClassificationContext.deadline_monotonic`, optional (`None`: nur das Zeitlimit des Detektors), aus dem Zeitbudget der Anfrage (`gw_privacy.budget`) |
 | `Span.start`, `.end` | `0 <= start < end <= len(text)` | halboffen, Codepoints (Charter §10 Ziffer 7) |
 | `Candidate.category` | 7 Kategorien | Datenklassen §03 ohne `UNKNOWN`, gleich dem Ausgabeschema (dort A2) |
 | `Candidate.source` | `llm`, `ner` | Regeltreffer laufen nicht durch diesen Port |

@@ -31,6 +31,9 @@ def test_valid_settings_and_defaults() -> None:
         ({"GATEWAY_CLASSIFIER": "magic"}, "GATEWAY_CLASSIFIER"),
         ({"GATEWAY_ALLOW_REAL_PROVIDERS": "maybe"}, "true oder false"),
         ({"GATEWAY_PORT": "99999"}, "GATEWAY_PORT"),
+        ({"GATEWAY_PORT": "\u00b2"}, "GATEWAY_PORT"),
+        ({"GATEWAY_PORT": "\u0668\u0660\u0668\u0660"}, "GATEWAY_PORT"),
+        ({"GATEWAY_PORT": "1" + "0" * 5000}, "GATEWAY_PORT"),
         (
             {"GATEWAY_BIND_HOST": "192.0.2.10", "GATEWAY_COOKIE_SECURE": "false"},
             "GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true",

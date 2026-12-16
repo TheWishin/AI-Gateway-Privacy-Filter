@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass, field
 
 import httpx
@@ -79,6 +80,27 @@ class FakeOllama:
         (chat,) = [r for r in self.requests if r.url.path == "/api/chat"]
         payload: dict[str, object] = json.loads(chat.content)
         return payload
+
+
+class BlockingRuntime(FakeOllama):
+    """``POST /api/chat`` waits until ``release`` is set (a runtime busy with one call)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.release = threading.Event()
+        self.chat_started = threading.Event()
+        self.chat_entries = 0
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/chat":
+            self.chat_entries += 1
+            self.chat_started.set()
+            assert self.release.wait(10.0)
+        return super().handler(request)
+
+    def chat_calls(self) -> int:
+        """Chat calls that reached the runtime, finished or not."""
+        return self.chat_entries
 
 
 @pytest.fixture

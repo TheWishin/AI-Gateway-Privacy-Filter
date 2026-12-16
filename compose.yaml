@@ -21,6 +21,10 @@ services:
       GATEWAY_OLLAMA_URL: http://ollama:11434
       # Only loopback and this network may serve the classifier (must match networks below).
       GATEWAY_OLLAMA_ALLOWED_CIDRS: 10.213.89.0/28
+      # Time budget of all classifier calls of one request (default 10 s); measure it on CPU.
+      GATEWAY_CLASSIFIER_DEADLINE_S: ${GATEWAY_CLASSIFIER_DEADLINE_S:-}
+      # Classifier calls at a time (default 1, at most 8): equal to OLLAMA_NUM_PARALLEL of the runtime.
+      GATEWAY_OLLAMA_MAX_PARALLEL: ${GATEWAY_OLLAMA_MAX_PARALLEL:-}
     # "ollama" comes from /etc/hosts, never from DNS: if the ollama container is not running, the
     # name does not fall through to the LAN or upstream resolver and the classifier fails closed.
     extra_hosts:
