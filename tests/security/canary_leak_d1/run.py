@@ -540,6 +540,31 @@ class _Run:
         details = _json(response).get("error", {}).get("details", {})
         self.check("CL-03", "Sperre in der Stufe output", details.get("stage") == "output")
 
+        # Answer cut at the token limit (finish_reason length): its last word is an O-S e-mail
+        # address that ends inside the domain, so no recognizer finds it any more. Only the drop
+        # of the unfinished last word (R-17-11) keeps it out of answer, logs and audit.
+        kept = reg.marker("O", "CL-03", places=(Place("SK-03", CHAT_BODY, required=self.ready),))
+        cut = reg.email("O-S", "CL-03")
+        cut_off = cut.value[: cut.value.index("@") + 4]
+        self.s.fake.script = Script(
+            body=_truncated_openai_body(f"Antwort {kept.value} an {cut_off}")
+        )
+        prompt = reg.marker("N", "CL-03", places=(Place("SK-14", OPENAI_BODY),))
+        response = self.chat("CL-03", "openai", [("user", f"Bitte ausführlich. {prompt.value}")])
+        self.s.fake.script = None
+        self.expect("CL-03", "Abgeschnittene Antwort: Freigabe ohne letztes Wort", response, 200)
+        choice = _json(response).get("choices", [{}])[0] if response.status_code == 200 else {}
+        self.check(
+            "CL-03",
+            "Abgeschnittene Antwort: finish_reason length",
+            choice.get("finish_reason") == "length",
+        )
+        self.check(
+            "CL-03",
+            "Abgeschnittene Antwort: unfertiges letztes Wort entfernt",
+            choice.get("message", {}).get("content") == f"Antwort {kept.value} an ",
+        )
+
         reg.external(
             "O-S",
             "CL-03",
@@ -1161,6 +1186,23 @@ def _message_is_fixed(response: httpx.Response) -> bool:
     except ValueError:
         return False
     return error.get("message") == MESSAGES[code]
+
+
+def _truncated_openai_body(content: str) -> bytes:
+    """OpenAI chat completion cut at the token limit, in the format of the ``fake-length``
+    scenario of the fake provider (``finish_reason`` ``length``)."""
+    message = {"role": "assistant", "content": content, "refusal": None}
+    return json.dumps(
+        {
+            "id": "chatcmpl-fake-0002",
+            "object": "chat.completion",
+            "created": 1797249600,
+            "model": "fake-model",
+            "choices": [{"index": 0, "message": message, "finish_reason": "length"}],
+            "usage": {"prompt_tokens": 21, "completion_tokens": 16, "total_tokens": 37},
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
 
 
 def _error_body(value: str) -> bytes:

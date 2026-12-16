@@ -19,6 +19,7 @@ import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Final
 
 from gw_privacy.normalize import normalize
@@ -228,10 +229,11 @@ def _fold_marker_char(char: str) -> tuple[str, str]:
     return base.casefold(), case
 
 
-#: Static table built from the Unicode data at import, never from a text.
-_MARKER_FOLDS: Final = {
-    chr(code): _fold_marker_char(chr(code)) for code in itertools.chain(*_TABLE_CODE_POINTS)
-}
+#: Static table built from the Unicode data at import, never from a text. Read-only, so a
+#: fill-on-miss change cannot turn it into a cache keyed by request text (INV-13).
+_MARKER_FOLDS: Final = MappingProxyType(
+    {chr(code): _fold_marker_char(chr(code)) for code in itertools.chain(*_TABLE_CODE_POINTS)}
+)
 
 
 def _marker_view(view: str) -> _View:
@@ -617,10 +619,11 @@ def _fold_key_char(char: str) -> str:
     return "".join(parts)
 
 
-#: Static table built from the Unicode data at import, never from a text.
-_KEY_FOLDS: Final = {
-    chr(code): _fold_key_char(chr(code)) for code in itertools.chain(*_TABLE_CODE_POINTS)
-}
+#: Static table built from the Unicode data at import, never from a text. Read-only, so a
+#: fill-on-miss change cannot turn it into a cache keyed by request text (INV-13).
+_KEY_FOLDS: Final = MappingProxyType(
+    {chr(code): _fold_key_char(chr(code)) for code in itertools.chain(*_TABLE_CODE_POINTS)}
+)
 
 
 def _key_view(view: str) -> tuple[str, list[int]]:
