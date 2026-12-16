@@ -2,7 +2,7 @@
 
 **LeLu Gateway AI** ist ein B2B-Gateway, das KI-Anfragen vor dem Versand an freigegebene Modelle **lokal prüft**, vertrauliche Inhalte nach Regeln **minimiert, sperrt oder pseudonymisiert** und die Entscheidungen **nachvollziehbar** macht. Initialer Zielmarkt sind Schweizer KMU.
 
-> **Status: Demo-Release D1 vorführbereit mit erfundenen Testdaten (Stand 15.12.2026).** Phasentor 1 mit Auflagen bestanden. Echte Daten erst nach der Datenschutz- und Security-Freigabe.
+> **Status: Demo-Release D1 vorführbereit mit erfundenen Testdaten (Stand 16.12.2026).** Phasentor 1 mit Auflagen bestanden. Echte Daten erst nach der Datenschutz- und Security-Freigabe.
 > Dieses Repository enthält Vorab-Software und Konzeptdokumente. Es ist keine implementierte, geprüfte oder zertifizierte Lösung. Es wird weder vollständige Erkennung vertraulicher Inhalte noch automatische Rechtskonformität zugesichert. Pseudonymisierte Daten können personenbezogen bleiben.
 
 ## Was Gateway AI ist — und was nicht
@@ -20,6 +20,7 @@ Grundsätze: *deny by default*, *fail closed*, kein persistenter Prompt-/Antwort
 
 1. **Konzeption** (abgeschlossen für D1): Anforderungen, Gap-Analyse, Architekturvalidierung, lokale KI, Sicherheit, Infrastruktur, Backlog → `docs/`
 2. **Demo-Release D1** (vorführbereit seit 15.12.2026): Tickets in `docs/backlog/release-d1-demo.md`, umgesetzt in kleinen Pull Requests mit unabhängigem Review und CI als Merge-Gate. Ablauf der Vorführung: `docs/runbooks/demo-d1-drehbuch.md`. Bekannte Grenzen stehen dort und in den Pull Requests.
+3. **Fundament R0** (in Arbeit seit 16.12.2026): Lieferkettenprüfungen in der CI, interne Sicherheitsprüfung mit den Befunden im Bedrohungsmodell (`docs/security/threat-model.md`, Abschnitt 18), Register der D1-Abkürzungen in ADR-023. Das Gate G-R0 ist nicht erreicht: Die ADRs 002, 004 und 008 sind nicht entschieden, und `main` hat keinen Branch-Schutz. Stand im Releaseplan: `docs/backlog/release-plan.md`, Abschnitt 5.2.
 
 ## Demo D1 starten
 
