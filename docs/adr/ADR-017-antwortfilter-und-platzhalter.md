@@ -191,6 +191,51 @@ issued: ['[EMAIL_1]', '[PERSON_2]', '[PERSON_3]']
 
 **Neubeurteilung**, wenn eine Messung zeigt, dass R-17-09 mehr als einen vom Team festzulegenden Anteil legitimer Antworten sperrt, oder wenn der Auftraggeber R2 freigibt.
 
+### Nachtrag 16.12.2026: Umsetzung in D1
+
+Validierungsergebnis nach Regel 4 des [ADR-Index](README.md); der Entscheidtext oben bleibt unverändert. Grundlage: Code und Tests auf `main` vom 16.12.2026 (Merge-Commit `16e567e`); PR #16 (D1-05) mit dem Review-Befund der Stufe «blocker» (Umgehung des Filters durch gefälschte eingehende Platzhalter), behoben in Commit `57767e5`; PR #18 (D1-03) mit demselben Befund im Regel-Scanner (F1, Stufe «major»).
+
+**Umgesetzte Regel.** Als Platzhalter in `E` und `K` zählen in D1 nur Zeichenfolgen, die das Gateway selbst vergeben kann: `[REDACTED]` und `[TYP_N]` mit einem Typnamen aus `PLACEHOLDER_LABEL` (`SECRET`, `HIGH_RISK`, `AHV`, `IBAN`, `CARD`, `EMAIL`, `PHONE`, `ADDRESS`, `IP`, `PERSON`, `CONFIDENTIAL`) und N von 1 bis 9999. Jede andere Zeichenfolge der Grammatik aus A-17-1, etwa `[ANHANG_2]` oder `[<IBAN>_1]`, ist gewöhnlicher Text.
+
+| Regel | Wortlaut ADR-017 | D1 |
+|---|---|---|
+| Begriff `E` | jede Zeichenfolge der Grammatik A-17-1 in einem texttragenden Feld der Anfrage | nur Zeichenfolgen, die das Gateway vergeben kann |
+| R-17-02 | jede Zeichenfolge aus `E` ist kein Treffer, wird unverändert gesendet und reserviert ihre Nummer | gilt so nur für Platzhalter mit Typnamen des Gateways; andere Zeichenfolgen der Grammatik werden samt Inhalt wie gewöhnlicher Text geprüft und reservieren keine Nummer |
+| R-17-06 und Egress-Recheck | jeder Platzhalter aus `K = V ∪ E ∪ {[REDACTED]}` ist zulässig, Treffer darin werden verworfen | `K` enthält nur `[REDACTED]` und Platzhalter mit Typnamen des Gateways, auch wenn ein Aufrufer mehr übergibt |
+| R-17-07 | Platzhalter ausserhalb von `K` → `[UNBEKANNT]` | unverändert; betrifft damit auch Zeichenfolgen mit fremdem Typnamen, die schon in der Anfrage standen |
+
+| Stelle | Code | Tests |
+|---|---|---|
+| Ausgebbare Platzhalter, `K` | [`_findings.py`](../../packages/privacy/src/gw_privacy/_findings.py): `ISSUABLE_PLACEHOLDER`, `known_tokens`, `PlaceholderSpans`, `neutral_view` | [`test_findings.py`](../../packages/privacy/tests/pipeline_facade/test_findings.py): `test_issuable_placeholders`, `test_forged_tokens_are_never_spans`, `test_neutral_view_keeps_only_issuable_brackets` |
+| Anfrage (R-17-02) | [`transform/__init__.py`](../../packages/privacy/src/gw_privacy/transform/__init__.py): `find_incoming_placeholders`; [`pipeline.py`](../../packages/privacy/src/gw_privacy/pipeline.py): `_analyse` | [`test_transform.py`](../../packages/privacy/tests/pipeline_facade/test_transform.py): `test_find_incoming_placeholders_keeps_only_issuable_labels`, `test_forged_tokens_reserve_no_number`; [`test_inspect.py`](../../packages/privacy/tests/pipeline_facade/test_inspect.py): `test_forged_placeholder_does_not_hide_a_value`, `test_forged_placeholder_with_custom_term_blocks`, `test_unknown_label_is_ordinary_text` |
+| Regel-Scanner (D1-03) | [`rules/__init__.py`](../../packages/privacy/src/gw_privacy/rules/__init__.py): `_placeholder_spans` | [`test_scan_contract.py`](../../packages/privacy/tests/rules_scanner/test_scan_contract.py): `test_bracket_token_with_an_unissued_label_is_scanned` |
+| Egress-Recheck | [`egress/__init__.py`](../../packages/privacy/src/gw_privacy/egress/__init__.py): `recheck_egress` | [`test_egress.py`](../../packages/privacy/tests/pipeline_facade/test_egress.py): `test_forged_token_never_counts_as_known` |
+| Antwort (R-17-06, R-17-07) | [`output/__init__.py`](../../packages/privacy/src/gw_privacy/output/__init__.py): `_check`, `_replace_invented_placeholders` | [`test_output.py`](../../packages/privacy/tests/pipeline_facade/test_output.py): `test_forged_token_in_answer_becomes_unknown` |
+| Gesamtablauf, auch mit echtem Scanner und mit 64 KiB Eingabe | – | [`test_integration.py`](../../packages/privacy/tests/pipeline_facade/test_integration.py): `test_forged_placeholder_hides_nothing`; [`test_adversarial_input.py`](../../packages/privacy/tests/pipeline_facade/test_adversarial_input.py): `test_adversarial_results_stay_correct` |
+
+**Warum enger.** Die Grammatik erlaubt Grossbuchstaben und Ziffern im Typnamen. Damit passt ein Wert in die Form `[<Wert>_1]`: eine IBAN ohne Leerzeichen, eine AHV-Nummer ohne Punkte direkt hinter Buchstaben, ein Zugangsschlüssel oder ein Mandantenbegriff wie in `[PROJEKT_FALKE_2]`. Nach dem Wortlaut von R-17-02 und R-17-06 wäre ein solcher Wert kein Treffer und ginge unverändert an den Anbieter; der Egress-Recheck (INV-06) hielte ihn für einen bekannten Platzhalter. Die erste Fassung von D1-05 setzte den Wortlaut so um, das Review fand die Umgehung. Die engere Regel schliesst sie, ohne das Ziel von R-17-02 aufzugeben: Kollisionen sind nur mit Typnamen möglich, die das Gateway vergibt, und deren Nummern bleiben reserviert.
+
+**Folgen für Nutzer** (Standardwerte aus R-17-09):
+
+| Zeichenfolge in der Anfrage | D1 | nach Wortlaut |
+|---|---|---|
+| `[PERSON_1]` | unverändert gesendet, Nummer reserviert, in der Antwort zulässig | gleich |
+| `[ANHANG_2]` ohne Treffer | unverändert gesendet; wiederholt das Modell sie, steht in der Antwort `[UNBEKANNT]` | unverändert gesendet und in der Antwort erhalten |
+| `[<IBAN>_1]` | IBAN geschwärzt, gesendet wird `[[REDACTED]_1]` | IBAN unverändert an den Anbieter |
+| `[AHV<Nummer>_1]`, `[<Zugangsschlüssel>_1]`, `[PROJEKT_FALKE_2]` mit Mandantenbegriff «Falke» | Anfrage gesperrt, 403 `POLICY_BLOCKED`, kein Anbieteraufruf | Wert unverändert an den Anbieter |
+
+Die Ersetzung durch `[UNBEKANNT]` ändert den Entscheid nicht (R-17-15). Wer in Vorlagen eigene nummerierte Platzhalter wie `[KUNDE_1]` verwendet, erhält sie in der Antwort nicht zurück. Ohne Nummer (`[KUNDE]`) passt die Zeichenfolge nicht auf die Grammatik und bleibt in Anfrage und Antwort gewöhnlicher Text. Die Web-Vorschau hebt `[ANHANG_2]` dennoch als Platzhalter hervor und zählt die Zeichenfolge als ersetzt, weil das Muster in [`PlaceholderText.tsx`](../../apps/web/src/pages/playground/PlaceholderText.tsx) jeden Typnamen aus Grossbuchstaben zulässt; für eingehende Platzhalter ist das die bekannte Grenze aus W4 und OP-17-02.
+
+**Einordnung.** Die engere Regel weicht nicht von der Master-Spezifikation ab: §03 verlangt, Kollisionen mit nutzereigenen Platzhaltern zu erkennen und zu neutralisieren, und lässt bekannte Platzhalter in der Antwort zu (Tabelle im Abschnitt «Kontext»). Beides erfüllt D1. Enger ist nur die Auslegung von A-17-1 in diesem ADR. Die Lücke des Wortlauts bestünde in jedem Release. Die engere Regel ist deshalb nicht als Abweichung nur für D1 gedacht und steht nicht in der Tabelle AB von [ADR-023](ADR-023-abweichungen-demo-d1.md); deren Abweichungen gelten nur für D1 und werden später abgelöst.
+
+**Weiteres Vorgehen.** Empfehlung: Die Regel nach Wortlaut wird auch in R1 nicht umgesetzt, weil sie die Lücke wieder öffnen würde; PRIV-02 (Platzhaltervergabe) und PRIV-03 (Antwortprüfung) übernehmen die engere Regel mit den Tests oben. Weil Regel 4 kein Umschreiben erlaubt, braucht die engere Regel einen eigenen Entscheid, der R-17-02 und R-17-06 in diesem Punkt ersetzt. Vorschlag: Folge-ADR in R0 unter ARCH-01, zusammen mit der Festschreibung der Grammatik im API-Vertrag (API-01, A-17-1).
+
+Offen:
+
+1. Ob Zeichenfolgen mit fremdem Typnamen aus der Anfrage, die keinen Treffer enthalten, in der Antwort erhalten bleiben sollen, statt zu `[UNBEKANNT]` zu werden. Ihr Inhalt bliebe geprüft. Das wäre eine neue Regel und gehört in den Folge-ADR.
+2. Hervorhebung und Zählung in der Web-Vorschau nach der engeren Regel (UI-01).
+3. Zählwerte: Der Kern zählt Ersetzungen nach R-17-07 in `OutputCheckResult.placeholders_unknown`; die Data Plane gibt den Wert in D1 weder in der Antwort noch in Audit oder Log weiter. `placeholders_inbound` (OP-17-02, ADR-019) zählt D1 nicht.
+
 ## Konsequenzen
 
 **Positiv:** Ein Regelwerk für Eingabe und Antwort, eine Policy-Version, kein zusätzlicher Zustand. Platzhalter sind innerhalb eines Requests eindeutig. Kein Originalwert kann durch die Antwortverarbeitung in die Antwort gelangen.
