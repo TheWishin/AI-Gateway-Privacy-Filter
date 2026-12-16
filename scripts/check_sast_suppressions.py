@@ -26,8 +26,10 @@ RUF106`` names (ignore, file-ignore, disable, enable) every item must be a plain
 (``[A-Z]+[0-9]+``: no rule names, which ruff accepts with preview, no empty items), and an
 unknown keyword followed by a bracket or a code is refused. A code list after ``noqa:``
 (line, ``ruff:`` or ``flake8:``) must be canonical, ``CODE`` or ``CODE, CODE``: ruff also
-reads codes after an empty item, after a space or joined to the last code and honours them
-with a mere warning, so such a list is refused whatever the codes.
+reads codes after a space (a plain delimiter for ruff, no warning), after an empty item or
+joined to the last code (with a mere warning) and honours them, so such a list is refused
+whatever the codes. The check is stricter than ruff here: it also refuses a word of letters
+and a digit right after the codes, such as ``py3``, which ruff does not read as a code.
 
 Every directive in a comment counts: ruff honours ``# noqa: S307`` also after another
 text, such as a misplaced ``# ruff: noqa: E501``. The check reads more than ruff honours:
@@ -61,9 +63,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 MIN_REASON_LENGTH = 10
 _CODE = r"[A-Z]+[0-9]+"
 # A canonical code list: codes separated by a comma with optional spaces. ruff also reads
-# codes after an empty item ("T201,,S307"), after a space and joined to the last code
-# ("T201S307"), and honours them with a mere warning; such a list is refused, whatever the
-# codes.
+# codes after a space ("E501 S307", no warning), after an empty item ("T201,,S307") and
+# joined to the last code ("T201S307"), the last two with a mere warning, and honours them;
+# such a list is refused, whatever the codes. _MORE_CODES is stricter than ruff: it also
+# refuses a word of letters and a digit after the codes, such as "py3".
 _CODES = rf"{_CODE}(?: *, *{_CODE})*"
 _MORE_CODES = re.compile(r"[\s,]*[A-Za-z]+[0-9]")
 FILE_LEVEL = re.compile(rf"#\s*(?:ruff|flake8)\s*:\s*noqa\b(?:\s*:\s*(?P<codes>{_CODES}))?", re.I)
