@@ -166,11 +166,20 @@ EXTEND_ONLY_PATH = (
     "[extend] must hold only 'path' (the vendored default rules); 'useDefault' would bring "
     "back the global allowlist of the embedded default, 'disabledRules' would switch rules off"
 )
-# A Git LFS pointer: the first line of a pointer file (spec v1 and the older names that
-# git-lfs still accepts). git-lfs reads a blob as a pointer from its first 1024 bytes,
-# leading white space stripped; the content lies on the LFS server, never in git.
+# A Git LFS pointer, read as git-lfs reads it (lfs/pointer.go, decodeKVData): from the
+# first 1024 bytes of a blob, white space stripped, as lines "<key> <value>". Empty lines
+# are skipped, extension lines (ext-<digit>-<name> <value>) may come before any key, and
+# the first key is "version" with one of the spec URLs below, compared exactly. The
+# content lies on the LFS server, never in git.
 LFS_POINTER_HEAD = 1024
-LFS_SPEC_NAMES = ("git-lfs", "hawser", "git-media")
+LFS_SPEC_URLS = frozenset(
+    {
+        "https://git-lfs.github.com/spec/v1",
+        "https://hawser.github.com/spec/v1",
+        "http://git-media.io/v/2",
+    }
+)
+_LFS_EXTENSION = re.compile(r"ext-[0-9]-[A-Za-z0-9_][^ ]* ")
 # Rules the self-test must see: one default rule and the repository's own rule.
 SELFTEST_RULES = frozenset({"github-pat", "gateway-ai-api-key"})
 SELFTEST_GIT = (
@@ -680,14 +689,21 @@ def refuse_filters(attributes: Mapping[str, bytes]) -> None:
 def is_lfs_pointer(head: bytes) -> bool:
     """Whether a file or blob that begins with ``head`` is a Git LFS pointer.
 
-    git-lfs decodes the first LFS_POINTER_HEAD bytes with white space stripped and needs
-    the first line ``version <spec URL>``. Here any first line that begins with
-    ``version `` and names git-lfs or one of its older names counts, which is more than
-    git-lfs accepts.
+    As git-lfs: in the first LFS_POINTER_HEAD bytes, leading white space stripped, empty
+    lines and extension lines (``ext-<digit>-<name> <value>``) are skipped, and the next
+    line must be ``version <spec URL>`` with one of the URLs that git-lfs accepts. This
+    holds for every pointer that git-lfs reads, also one with extension lines before the
+    version line. It is a little more: blank lines and trailing white space after the URL
+    count too, and the oid and size lines are not needed. Any other first line, such as
+    ``version 2.0: dropped git-lfs support`` at the top of a changelog, is no pointer.
     """
     text = head[:LFS_POINTER_HEAD].decode("utf-8", errors="replace").lstrip()
-    first = text.split("\n", 1)[0]
-    return first.startswith("version ") and any(name in first for name in LFS_SPEC_NAMES)
+    for line in text.split("\n"):
+        if not line.strip() or _LFS_EXTENSION.match(line):
+            continue
+        key, _, value = line.partition(" ")
+        return key == "version" and value.rstrip() in LFS_SPEC_URLS
+    return False
 
 
 def refuse_lfs_pointers(names: Sequence[str]) -> None:

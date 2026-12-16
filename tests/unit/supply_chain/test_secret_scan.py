@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -268,26 +271,88 @@ def test_history_scan_refuses_a_filter_attribute_in_any_version(
         scan.scan_history(str(tmp_path / "not-executed"), checkout, scan.CONFIG)
 
 
-def lfs_pointer(spec: str = "https://git-lfs.github.com/spec/v1") -> bytes:
-    """A Git LFS pointer file; the object id is synthetic, not the hash of any content."""
-    return f"version {spec}\noid sha256:{'4' * 64}\nsize 104857600\n".encode()
+def lfs_pointer(
+    spec: str = "https://git-lfs.github.com/spec/v1",
+    *,
+    extensions: Sequence[str] = (),
+    newline: str = "\n",
+) -> bytes:
+    """A Git LFS pointer file; the object ids are synthetic, not the hash of any content.
+
+    ``extensions`` come before the version line, where git-lfs accepts them as well.
+    """
+    lines = [*extensions, f"version {spec}", f"oid sha256:{'4' * 64}", "size 104857600"]
+    return "".join(f"{line}{newline}" for line in lines).encode()
+
+
+EXTENSIONS = (f"ext-0-foo sha256:{'5' * 64}", f"ext-1-bar sha256:{'6' * 64}")
+STANDARD = lfs_pointer()
+CHANGELOG = b"version 2.0: dropped git-lfs support\n\n- The build no longer needs LFS.\n"
+# Each head: whether the scans refuse it, and whether git-lfs 3.4.1 reads it as a pointer
+# ('git lfs pointer --check' exits 0). Every pointer of git-lfs with content is refused;
+# the scans refuse a little more (trailing white space after the URL, no oid or size).
+LFS_HEADS: dict[str, tuple[bytes, bool, bool]] = {
+    "standard": (STANDARD, True, True),
+    "leading white space": (b"\n \t" + STANDARD, True, True),
+    "hawser": (lfs_pointer("https://hawser.github.com/spec/v1"), True, True),
+    "git-media": (lfs_pointer("http://git-media.io/v/2"), True, True),
+    "CRLF": (lfs_pointer(newline="\r\n"), True, True),
+    "one extension first": (lfs_pointer(extensions=EXTENSIONS[:1]), True, True),
+    "two extensions first": (lfs_pointer(extensions=EXTENSIONS), True, True),
+    "extension first, CRLF": (lfs_pointer(extensions=EXTENSIONS, newline="\r\n"), True, True),
+    "empty line after extension": (
+        EXTENSIONS[0].encode() + b"\n\n" + STANDARD,
+        True,
+        True,
+    ),
+    "extension after version": (
+        STANDARD.replace(b"\noid", f"\n{EXTENSIONS[0]}\noid".encode()),
+        True,
+        True,
+    ),
+    "trailing space after the URL": (
+        STANDARD.replace(b"spec/v1\n", b"spec/v1 \n"),
+        True,
+        False,
+    ),
+    "version line only": (b"version https://git-lfs.github.com/spec/v1\n", True, False),
+    "changelog": (CHANGELOG, False, False),
+    "other version": (b"version 1.2.3\n", False, False),
+    "other spec URL": (STANDARD.replace(b"spec/v1", b"spec/v2"), False, False),
+    "URL with suffix": (STANDARD.replace(b"spec/v1", b"spec/v1 extra"), False, False),
+    "not the first line": (b"# Notes\n" + STANDARD, False, False),
+    "extension with two digits": (
+        b"ext-10-foo sha256:" + b"5" * 64 + b"\n" + STANDARD,
+        False,
+        False,
+    ),
+    "extension without value": (b"ext-0-foo\n" + STANDARD, False, False),
+    "beyond the bytes git-lfs reads": (b" " * 1024 + STANDARD, False, False),
+    # git-lfs reads an empty file as the pointer of the empty object; it hides no content.
+    "empty": (b"", False, True),
+}
 
 
 @pytest.mark.parametrize(
-    ("head", "expected"),
-    [
-        (lfs_pointer(), True),
-        (b"\n \t" + lfs_pointer(), True),  # git-lfs strips leading white space
-        (lfs_pointer("https://hawser.github.com/spec/v1"), True),  # older names
-        (lfs_pointer("http://git-media.io/v/2"), True),
-        (b"version 1.2.3\n", False),
-        (b"# Notes\n" + lfs_pointer(), False),  # not the first line
-        (b" " * 1024 + lfs_pointer(), False),  # beyond the bytes git-lfs reads
-        (b"", False),
-    ],
+    ("head", "expected"), [(h, r) for h, r, _ in LFS_HEADS.values()], ids=list(LFS_HEADS)
 )
 def test_lfs_pointer_is_recognised(head: bytes, expected: bool) -> None:
     assert scan.is_lfs_pointer(head) is expected
+
+
+@pytest.mark.skipif(shutil.which("git-lfs") is None, reason="git-lfs is not installed")
+@pytest.mark.parametrize(
+    ("head", "git_lfs"), [(h, g) for h, _, g in LFS_HEADS.values()], ids=list(LFS_HEADS)
+)
+def test_lfs_heads_agree_with_git_lfs(head: bytes, git_lfs: bool) -> None:
+    # Every head that git-lfs reads as a pointer is refused (checked in the table above).
+    result = subprocess.run(
+        ["git", "lfs", "pointer", "--check", "--stdin"],  # noqa: S607 - git from PATH in CI
+        input=head,
+        capture_output=True,
+        check=False,
+    )
+    assert (result.returncode == 0) is git_lfs
 
 
 def test_worktree_scan_refuses_an_lfs_pointer_whatever_the_attributes(
@@ -315,6 +380,58 @@ def test_history_scan_refuses_an_lfs_pointer_in_any_commit(tmp_path: Path, check
         scan.SetupError, match=r"Git LFS pointer in assets/design file\.psd \(blob [0-9a-f]{12}\):"
     ):
         scan.scan_history(str(tmp_path / "not-executed"), checkout, scan.CONFIG)
+
+
+def run_cli(target: str, tmp_path: Path, checkout: Path, monkeypatch: pytest.MonkeyPatch) -> int:
+    """The command line entry point, 'scan --target <target>', on ``checkout``.
+
+    The check that the vendored rules are those of the gitleaks release needs the release
+    binary; a stand-in that reports no finding takes its place.
+    """
+    monkeypatch.setattr(scan, "verify_default_rules", lambda gitleaks: None)
+    monkeypatch.setattr(scan.scan, "__defaults__", (checkout, scan.CONFIG))
+    gitleaks = stand_in(tmp_path, 0, "[]")
+    exit_code: int = scan.main(["--gitleaks", gitleaks, "scan", "--target", target])
+    return exit_code
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (target, layout)
+        for target in ("history", "worktree")
+        for layout in (
+            "standard",
+            "one extension first",
+            "two extensions first",
+            "extension first, CRLF",
+        )
+    ],
+)
+def test_cli_refuses_the_pointer_layouts_of_git_lfs(
+    case: tuple[str, str],
+    tmp_path: Path,
+    checkout: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    target, layout = case
+    # No .gitattributes: committed with a local attributes file, or written by hand.
+    (checkout / "design.psd").write_bytes(LFS_HEADS[layout][0])
+    scan._git(checkout, "add", "design.psd")
+    scan._git(checkout, "commit", "-q", "-m", "add design")
+    assert run_cli(target, tmp_path, checkout, monkeypatch) == 2
+    assert "Git LFS pointer in design.psd" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("target", ["history", "worktree"])
+def test_cli_passes_a_changelog_that_names_git_lfs(
+    target: str, tmp_path: Path, checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (checkout / "CHANGELOG.md").write_bytes(CHANGELOG)
+    scan._git(checkout, "add", "CHANGELOG.md")
+    scan._git(checkout, "commit", "-q", "-m", "add changelog")
+    assert run_cli(target, tmp_path, checkout, monkeypatch) == 0
 
 
 def test_attributes_without_a_filter_pass_both_scans(tmp_path: Path, checkout: Path) -> None:
