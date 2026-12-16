@@ -70,7 +70,7 @@ Regeln:
 1. Kein `<a>` ohne `href`, kein `href="#"`, kein `<div>` oder `<span>` mit Klick-Handler.
 2. Links sind ohne Farbe erkennbar: immer unterstrichen (`text-decoration-thickness: 1px`, `text-underline-offset: 0.15em`), beim Hover 2px. `brand` gegen umgebenden `text` erreicht nur 1.69 (hell) bzw. 1.65 (dunkel); die Unterstreichung ist deshalb Pflicht, nicht Gestaltung.
 3. Besuchte Links behalten die Farbe `brand` (Annahme: Die Oberfläche hat keine Lesepfade, bei denen «besucht» hilft).
-4. Links öffnen kein neues Fenster (`target="_blank"` nicht verwendet). Im Webchat werden URLs aus Antworten nicht verlinkt (`ux-konzept.md` 7.1).
+4. Links öffnen kein neues Fenster (`target="_blank"` nicht verwendet). Im Webchat werden URLs aus Antworten nicht verlinkt (`ux-konzept.md` 7.1). Ausnahme: Die Links auf die Website des Herstellers (lelu.one) in der Fusszeile des Anmeldefensters und im Dialog «Über Gateway AI» öffnen ein neues Fenster, immer mit `rel="noopener noreferrer"` und `referrerpolicy="no-referrer"` und mit dem Hinweis «Öffnet in einem neuen Fenster.» (`tokens-und-kontrastnachweis.md`, Abschnitt 10). Der Server sendet dazu `X-DNS-Prefetch-Control: off`.
 5. Im Kopf: Text `on-header`, Ring `focus-on-header`.
 6. Linktext nennt das Ziel («Protokoll öffnen», «Zur Schlüsselliste»), nie «hier» oder «mehr».
 7. «Abmelden» ist eine Schaltfläche, kein Link: Die Aktion beendet die Sitzung über `POST /bff/auth/logout` mit CSRF-Token (`ux-konzept.md` 6.1, F3). Im Kopf oder Konto-Menü erscheint sie zurückhaltend mit Text und Rand beim Hover in `on-header`, Ring `focus-on-header`.

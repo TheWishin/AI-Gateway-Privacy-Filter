@@ -6,7 +6,7 @@
  * [data-look="mac"]; everything else is shared or Windows (the default).
  *
  * Window layout:
- *   .app > .skip-link, .app-sidebar (identity, nav, sign-out), .app-window
+ *   .app > .skip-link, .app-sidebar (identity, nav, «Über Gateway AI», sign-out), .app-window
  *   .app-window > header.app-toolbar (h1, page actions), .demo-banner,
  *                 main.app-main (scrolls), footer.app-statusbar
  * Below 760px the sidebar becomes a bar above the content and the page scrolls.
@@ -15,8 +15,8 @@
  * .field, .group (macOS grouped box, Windows card) with .group__row settings rows, .table-wrap
  * list views, .banner info bars (--info, --success, --warning, --danger; neutral on
  * macOS), .notice inline status text, .badge status text with a dot, .count-list,
- * .ph placeholder tokens, dialog (macOS sheet, Windows ContentDialog).
- * Busy or unavailable buttons use aria-busy / aria-disabled.
+ * .ph placeholder tokens, dialog (macOS sheet, Windows ContentDialog), .lelu-links (links to
+ * the maker's website). Busy or unavailable buttons use aria-busy / aria-disabled.
  */
 
 /* ---------------------------------------------------------------------------
@@ -134,6 +134,32 @@ a {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.15em;
+}
+
+/* Links to lelu.one (sign-in footer, «Über Gateway AI»): one line that wraps, «·» between the
+ * parts. A separator stays with the link after it; every link is at least 24px high. */
+.lelu-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--gw-space-2);
+}
+
+.lelu-links__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gw-space-2);
+  white-space: nowrap;
+}
+
+.lelu-links__separator {
+  color: var(--gw-color-text-secondary);
+}
+
+.lelu-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--gw-size-target-min);
 }
 
 /* Windows: Fluent double ring, 2px outer plus 1px inner in the inverse colour. */
@@ -300,8 +326,10 @@ a {
   display: none;
 }
 
-/* Sidebar footer: sign-out as a navigation-style item at the bottom. */
+/* Sidebar footer: «Über Gateway AI» and sign-out as navigation-style items at the bottom. */
 .app-sidebar__footer {
+  display: grid;
+  gap: 2px;
   margin-top: auto;
   padding-top: var(--gw-space-2);
 }
@@ -946,6 +974,31 @@ dialog::backdrop {
   min-width: 72px;
 }
 
+/* «Über Gateway AI»: app mark, maker and the links to lelu.one. */
+.about {
+  display: flex;
+  align-items: center;
+  gap: var(--gw-space-3);
+}
+
+.about__mark {
+  width: 40px;
+  height: 40px;
+}
+
+.about__text {
+  display: grid;
+  min-width: 0;
+}
+
+.about__text p {
+  margin: 0;
+}
+
+.about__maker {
+  font-weight: var(--gw-weight-semibold);
+}
+
 /* ---------------------------------------------------------------------------
  * 7. Buttons
  * ------------------------------------------------------------------------- */
@@ -1540,6 +1593,25 @@ td .btn {
   font-size: var(--gw-text-small);
 }
 
+/* Footer line at the bottom of the window: maker and links to lelu.one, small and quiet. */
+.login-footer {
+  flex: none;
+  padding: 0 var(--gw-space-4) var(--gw-space-3);
+  color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
+  line-height: var(--gw-leading-small);
+  text-align: center;
+}
+
+.login-footer p {
+  max-width: none;
+  margin: 0;
+}
+
+.login-footer .lelu-links {
+  justify-content: center;
+}
+
 /* ---------------------------------------------------------------------------
  * 13. Narrow windows: sidebar above the content, the page scrolls
  * ------------------------------------------------------------------------- */
@@ -1559,10 +1631,29 @@ td .btn {
     border-bottom: var(--gw-border-hairline) solid var(--gw-color-content-border);
   }
 
-  .app-nav ul {
+  .app-nav ul,
+  .app-sidebar__footer {
     display: flex;
     flex-wrap: wrap;
     gap: 2px;
+  }
+
+  .app-sidebar__footer {
+    padding-top: 0;
+  }
+
+  .app-nav__button {
+    width: auto;
+  }
+
+  /* Sign-in footer: the maker on its own line, the links below without a leading «·». */
+  .lelu-links__item--lead {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+
+  .lelu-links__item--lead + .lelu-links__item > .lelu-links__separator {
+    display: none;
   }
 
   .app-main {

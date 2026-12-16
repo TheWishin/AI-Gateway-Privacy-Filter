@@ -152,9 +152,11 @@ class SqliteApiKeyStore:
                 )
                 .values(revoked_at=enc(now()), revoked_by=actor)
             ).rowcount
-            # Both statements run in one write transaction: nobody revokes in between. Any
+            # Both statements run in one write transaction: nobody revokes in between. The
+            # outcome follows the row count the driver reports; the key is not read back, so a
+            # trigger that rewrites the new values would still count as one changed row. Any
             # other count (a driver that reports -1, an update that something skipped) fails
-            # closed and rolls back, so a key that stays valid is never reported as revoked.
+            # closed and rolls back.
             if known.revoked_at is None and changed == 1:
                 return "revoked"
             if known.revoked_at is not None and changed == 0:

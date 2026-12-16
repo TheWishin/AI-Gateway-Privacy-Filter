@@ -149,13 +149,13 @@ set -a; . var/demo.env; set +a   # nach dem ersten Lauf von scripts/demo.sh; son
 docker compose up --build
 ```
 
-Das Compose-File veröffentlicht den Port nur auf `127.0.0.1:8080`, hält echte Anbieter standardmässig aus und bricht ohne `GATEWAY_ADMIN_PASSWORD` oder `GATEWAY_KEY_PEPPER` mit einer Meldung ab. Daten liegen im Volume `gateway-data`.
+Das Compose-File veröffentlicht den Port nur auf `127.0.0.1:8080`, hält echte Anbieter standardmässig aus und bricht ohne `GATEWAY_ADMIN_PASSWORD` oder `GATEWAY_KEY_PEPPER` mit einer Meldung ab. Daten liegen im Volume `gateway-data`. Beide Container laufen ohne Core Dumps (`ulimits core: 0`), ohne Swap (`memswap_limit` gleich `mem_limit`) und mit Prozessgrenze; die Werte und ihre Begründung stehen als Kommentar in `compose.yaml`. Das Gateway schaltet Core Dumps zusätzlich beim Start selbst ab, auch mit `scripts/demo.sh` ohne Container (Abschnitt 6, Zeile «Core Dumps lassen sich nicht abschalten»).
 
 Mit lokalem Klassifizierer (für die Demo nicht nötig): `GATEWAY_CLASSIFIER=ollama`, `GATEWAY_OLLAMA_MODEL` und `GATEWAY_OLLAMA_DIGEST` setzen, dann `docker compose --profile ollama up`. Der Container `ollama` hängt nur am internen Netz `classifier` (`10.213.89.0/28`, ohne Weg nach aussen) und lädt deshalb kein Modell herunter. Das Modell vorher einmal in das Volume `gateway-ai-ollama-models` laden (fester Name, unabhängig vom Projektordner; ein früheres Volume `<projektordner>_ollama-models` wird nicht mehr verwendet), mit einem kurzlebigen Container am normalen Netz:
 
 ```bash
-docker run -d --rm --name gw-ollama-pull -e OLLAMA_NO_CLOUD=1 \
-  -v gateway-ai-ollama-models:/root/.ollama ollama/ollama:0.40.22
+docker run -d --rm --name gw-ollama-pull -e OLLAMA_NO_CLOUD=1 -e OLLAMA_MODELS=/models \
+  -v gateway-ai-ollama-models:/models ollama/ollama:0.40.22
 docker exec gw-ollama-pull ollama pull "$GATEWAY_OLLAMA_MODEL"
 docker exec gw-ollama-pull ollama list   # Spalte ID = die ersten 12 Zeichen des Digests
 docker stop gw-ollama-pull
@@ -163,17 +163,22 @@ docker stop gw-ollama-pull
 
 `ollama list` zeigt vom Digest nur die ersten 12 Zeichen: mit dem Anfang von `GATEWAY_OLLAMA_DIGEST` vergleichen. Den vollen Digest prüft das Gateway selbst (siehe unten). Weil das Volume zuerst ausserhalb von Compose entsteht, kann Compose beim nächsten Start warnen, das Volume bestehe schon; das ist erwartet.
 
-Das Gateway löst `ollama` statisch auf (`extra_hosts`) und verbindet nur zu Loopback oder zu Adressen in `GATEWAY_OLLAMA_ALLOWED_CIDRS` (Standard `10.213.89.0/28`). Läuft der Container nicht, fragt das Gateway keinen anderen Rechner: Anfragen enden mit 503 `PRIVACY_UNAVAILABLE`. Beim Start und in `/health/ready` prüft das Gateway Modell und Digest (ohne Text); `/health/ready` meldet 503, bis die Prüfung gelingt, und fragt den Klassifizierer höchstens alle 10 Sekunden.
+Nur dieser kurzlebige Ladecontainer schreibt in das Volume (er läuft wie das Image als root). Der Dienst `ollama` in Compose liest das Modell aus demselben Pfad (`OLLAMA_MODELS=/models`), bindet das Volume aber nur lesend ein (`:ro`). Er läuft als Benutzer `10001` mit schreibgeschütztem Dateisystem (beschreibbar nur `/tmp` im Arbeitsspeicher, dort auch `HOME`), ohne Capabilities, ohne Core Dumps und ohne Swap, mit dem D1-Profil aus ADR-003 (`OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_MAX_QUEUE=4`). Die Speichergrenze von 12 GiB deckt das Demo-Modell auf CPU (rund 3.4 GiB) und den Prompt-Cache des Runners (bis 8 GiB); ein grösseres Modell braucht einen höheren Wert für `mem_limit` und `memswap_limit` (beide gleich). Docker Desktop muss der virtuellen Maschine genug Arbeitsspeicher geben, sonst beendet der Kernel den Runner und das Gateway antwortet mit 503 `PRIVACY_UNAVAILABLE`. Ein Volume aus einer früheren Fassung dieser Anleitung (geladen mit `-v gateway-ai-ollama-models:/root/.ollama`) hat einen anderen Aufbau: einmal `docker compose --profile ollama down` und `docker volume rm gateway-ai-ollama-models`, dann das Modell mit den Befehlen oben neu laden. Solange der beendete Container `ollama` existiert, verweigert Docker das Löschen des Volumes («volume is in use»). Mit einem leeren oder alten Volume startet der Dienst `ollama` nicht, sondern beendet sich sofort (Abschnitt 6, Zeile «mkdir /models/blobs»).
+
+Das Gateway löst `ollama` statisch auf (`extra_hosts`) und verbindet nur zu Loopback oder zu Adressen in `GATEWAY_OLLAMA_ALLOWED_CIDRS` (Standard `10.213.89.0/28`). Läuft der Container nicht, fragt das Gateway keinen anderen Rechner: Anfragen enden mit 503 `PRIVACY_UNAVAILABLE`. Beim Start und in `/health/ready` prüft das Gateway Modell und Digest (ohne Text); `/health/ready` meldet 503, bis die Prüfung gelingt, und fragt den Klassifizierer höchstens alle 10 Sekunden. Die Kanarienprüfung von `/health/ready` (Abschnitt 6) läuft mit `ollama` nur durch die Regelprüfung, ohne Modellaufruf: Durch das Modell bräuchte ein Durchlauf bis zu acht Aufrufe (Prüfung und Egress-Recheck je Text, dazu der Recheck des Texts mit der E-Mail-Adresse vor der Ersetzung). Ob das Modell gültig klassifiziert, zeigt deshalb erst eine Anfrage; scheitert die Klassifikation, endet sie mit 503 `PRIVACY_UNAVAILABLE` (fail closed).
 
 Im Container bindet das Gateway an `0.0.0.0`. Es startet nur, weil `compose.yaml` zusätzlich `GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true` setzt, und meldet das beim Start als Warnung im Log. Der Port muss deshalb immer mit dem Präfix `127.0.0.1:` veröffentlicht sein: die Zeile `ports` nie zu `"8080:8080"` ändern, sonst gehen Passwort, Schlüssel und Texte unverschlüsselt ins Netz. Ohne Compose gilt dasselbe:
 
 ```bash
 docker build -t gateway-ai-demo:d1 .
 docker run --rm -p 127.0.0.1:8080:8080 --env-file var/demo.env \
+  --ulimit core=0 --memory 1g --memory-swap 1g \
   -e GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true -e GATEWAY_COOKIE_SECURE=false gateway-ai-demo:d1
 ```
 
 ## 6. Fehlerbehebung
+
+`curl -s http://127.0.0.1:8080/health/ready` meldet `{"status":"ok"}` nur, wenn Datenbank, Anbieterverzeichnis und Prüfung bereit sind. Dazu schickt das Gateway feste, erfundene Kanarientexte durch dieselbe Datenschutzprüfung wie eine Anfrage, mit der Standardrichtlinie: Eine E-Mail-Adresse muss durch `[EMAIL_1]` ersetzt werden, ein Text mit E-Mail-Adresse und AHV-Nummer muss erkannt und gesperrt werden, ein harmloser Satz muss unverändert durchgehen, und der Egress-Recheck muss den Text mit der E-Mail-Adresse sperren, wenn die Adresse nicht ersetzt ist. Sonst meldet `/health/ready` 503 `{"status":"unavailable"}`; so fällt zum Beispiel eine Prüfung auf, die jede Anfrage sperrt. Die Kanarie prüft damit Regelprüfung, Entscheid, Ersetzung und Egress-Recheck, beim Recheck auch, dass er nicht alles durchlässt. Vom Detektor prüft sie nur, dass er nicht ausfällt und im harmlosen Satz nichts meldet, nicht, was er selbst findet: Beide Werte erkennt schon die Regelprüfung, ein Detektor ohne Befunde fällt hier deshalb nicht auf. Das Ergebnis gilt 10 Sekunden. Die Kanarientexte erreichen keinen Anbieter, kein Protokoll, keine Nutzungszahlen und kein Log; das Log enthält nur `component_ready` oder `component_not_ready` mit der Komponente `privacy_check`.
 
 | Meldung oder Symptom | Bedeutung | Abhilfe |
 |---|---|---|
@@ -181,8 +186,10 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file var/demo.env \
 | «Fehlt: uv/npm/openssl» | Voraussetzung nicht installiert oder Pfad fehlt | Abschnitt 1, Terminal neu öffnen |
 | `GATEWAY_ADMIN_PASSWORD fehlt` | Variable nicht gesetzt (z. B. bei Start ohne Skript) | Über `./scripts/demo.sh` starten, es liest `var/demo.env` |
 | `GATEWAY_ADMIN_PASSWORD ist zu kurz` | Weniger als 12 Zeichen | Passwort in `var/demo.env` verlängern oder `var/` löschen (Abschnitt 8) |
+| `GATEWAY_ADMIN_PASSWORD ist länger als 256 Zeichen.` | Mehr als 256 Zeichen. Die Anmeldung nimmt höchstens 256 Zeichen an, mit einem längeren Passwort wäre keine Anmeldung möglich. | Passwort in `var/demo.env` kürzen oder `var/` löschen (Abschnitt 8) |
 | `GATEWAY_KEY_PEPPER fehlt oder ist zu kurz` | Pepper kürzer als 32 Zeichen oder leer | `var/demo.env` prüfen oder `var/` löschen |
 | `GATEWAY_KEY_PEPPER darf nicht gleich dem Admin-Passwort sein` | Beide Werte identisch | Werte trennen |
+| Start bricht mit `StoreError: STORE_SCHEMA_MISMATCH` ab | Die Demo-Datenbank in `var/` stammt von einem neueren Stand des Gateways (Schema-Version 2, eingeführt mit dem Protokoll der Anmeldungen). Die Erweiterung auf Version 2 geht nur in eine Richtung, ein älterer Stand startet mit dieser Datenbank bewusst nicht (fail closed). | Den neueren Stand verwenden. Für den älteren Stand das Gateway beenden und die Demo-Datenbank löschen (Abschnitt 8): `rm -rf var/`, das erzeugt auch Passwort und Pepper neu; mit Docker `docker compose down -v`. Protokoll, Richtlinien und Schlüssel der Demo gehen dabei verloren. |
 | `Gateway AI startet nicht: GATEWAY_OPENAI_MODEL hat ein ungültiges Format.` (oder `GATEWAY_ANTHROPIC_MODEL`) | Modell-ID mit unzulässigen Zeichen, zum Beispiel der Platzhalter mit spitzen Klammern. Das ganze Gateway startet nicht. | `unset GATEWAY_OPENAI_MODEL` (bzw. `GATEWAY_ANTHROPIC_MODEL`) oder die Variable mit der exakt kopierten ID neu setzen und den Rauchtest wiederholen (Abschnitt 4, Schritte 2 und 3), dann `./scripts/demo.sh` starten |
 | Bau der Oberfläche schlägt fehl (`npm ci` oder `npm run build`) | Node älter als 22.12 | `node --version` prüfen, Node 22 ab 22.12 installieren (Abschnitt 1), neues Terminal-Fenster öffnen |
 | 503 `PRIVACY_UNAVAILABLE` | Die Datenschutzprüfung ist nicht verfügbar (z. B. Klassifizierer nicht erreichbar, antwortet nicht innert `GATEWAY_OLLAMA_TIMEOUT_S` oder von einer nicht erlaubten Adresse). Das Gateway gibt dann bewusst nichts weiter (fail closed). | Mit `GATEWAY_CLASSIFIER=heuristic` (Standard) starten; bei `ollama` prüfen, ob der Dienst läuft (`docker compose --profile ollama ps`) und `curl -s http://127.0.0.1:8080/health/ready` `{"status":"ok"}` meldet; dann erneut senden |
@@ -199,6 +206,8 @@ docker run --rm -p 127.0.0.1:8080:8080 --env-file var/demo.env \
 | `Gateway AI startet nicht: GATEWAY_BIND_HOST muss 127.0.0.1, ::1 oder localhost sein.` | `GATEWAY_BIND_HOST` nennt eine Adresse ausserhalb des Rechners, zum Beispiel `0.0.0.0`. Das Demo läuft nur lokal und ohne TLS. | `unset GATEWAY_BIND_HOST`, dann `./scripts/demo.sh`. Im Container nur mit Port-Präfix `127.0.0.1:` und `GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true` (Abschnitt 5) |
 | Statt der Oberfläche erscheint nur ein Fehlertext mit `INVALID_REQUEST` (400), auch bei `/health/live` | Aufruf über einen anderen Namen als `127.0.0.1`, `localhost` oder `[::1]`, zum Beispiel über den Rechnernamen oder eine Netzwerkadresse. Das Gateway antwortet nur unter diesen Namen. | `http://127.0.0.1:8080` öffnen. Einen weiteren lokalen Namen nur über `GATEWAY_ALLOWED_HOSTS` freigeben (durch Kommas getrennt, ohne Port) |
 | `GATEWAY_ALLOWED_HOSTS enthält einen ungültigen Eintrag.` | Eintrag mit Port, Schema, Pfad oder Platzhalter (`*`) | Nur Hostnamen oder IP-Adressen eintragen, zum Beispiel `gateway.localhost` |
+| `Gateway AI startet nicht: Core Dumps lassen sich nicht abschalten (…, Startprüfung START_SWAP_COREDUMP).`, im Log `core_dumps_not_disabled` | Das Gateway setzt beim Start die Grenze für Core Dumps auf 0 und macht sich unter Linux zusätzlich nicht dumpbar (INV-20). Das braucht keine Rechte und gelingt auf macOS, Linux und im Container. Scheitert es, startet das Gateway bewusst nicht, weil ein Absturz sonst Rohtext und Schlüssel auf die Platte schreiben könnte (fail closed). Ursache ist eine ungewöhnliche Umgebung, zum Beispiel ein Seccomp-Profil, das `prctl` verbietet. | Über `./scripts/demo.sh` oder Compose aus diesem Repository starten, ohne eigenes Seccomp-Profil. Auf Windows ohne WSL gibt es diese Grenze nicht: dort erscheint nur die Warnung `core_dumps_not_limited`, und Speicherabbilder hängen von der Windows-Fehlerberichterstattung ab |
+| `Error: mkdir /models/blobs: read-only file system` in `docker compose logs ollama`, oder der Container `ollama` beendet sich gleich nach dem Start (Exit-Code 1); das Gateway antwortet mit 503 `PRIVACY_UNAVAILABLE` | Im Volume `gateway-ai-ollama-models` liegt noch kein Modell, oder das Volume stammt aus einer früheren Fassung dieser Anleitung (geladen mit `-v gateway-ai-ollama-models:/root/.ollama`). Der Dienst bindet das Volume nur lesend ein, kann den Modellordner deshalb nicht anlegen und startet bewusst nicht (fail closed). | Bei einem alten Volume zuerst `docker compose --profile ollama down` (sonst hält der beendete Container das Volume fest) und `docker volume rm gateway-ai-ollama-models`. Dann das Modell mit den Befehlen aus Abschnitt 5 laden und `docker compose --profile ollama up` erneut starten |
 
 ## 7. Browsertest (optional)
 
@@ -211,7 +220,7 @@ npm run build
 npm run e2e
 ```
 
-Erwartet ist «21 passed». Meldet der Lauf «9 skipped», fehlt im Stand der Regel-Scanner (D1-03): Der Test erkennt das selbst und überspringt die Schritte mit einer Prüfentscheidung. Dann sperrt auch das Demo-Gateway jede Vorschau und jede Anfrage (Drehbuch, Offene Punkte 4). Ist Port 8093 belegt, mit `GW_E2E_PORT=8094 npm run e2e` starten.
+Erwartet ist «24 passed». Meldet der Lauf «10 skipped», fehlt im Stand der Regel-Scanner (D1-03): Der Test erkennt das selbst und überspringt die Schritte mit einer Prüfentscheidung. Dann sperrt auch das Demo-Gateway jede Vorschau und jede Anfrage (Drehbuch, Offene Punkte 4). Ist Port 8093 belegt, mit `GW_E2E_PORT=8094 npm run e2e` starten.
 
 ## 8. Beenden und zurücksetzen
 

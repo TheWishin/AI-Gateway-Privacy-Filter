@@ -22,7 +22,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 
-SCHEMA_VERSION: Final = 1
+SCHEMA_VERSION: Final = 2
 
 metadata = MetaData()
 
@@ -116,6 +116,8 @@ admin_events = Table(
     Column("resource_type", Text, nullable=False),
     Column("resource_id", Text),  # target id
     Column("occurred_at", Text, nullable=False),
+    # Closed code of the audit catalogue (session and login events); added in version 2.
+    Column("reason", Text),
     UniqueConstraint("tenant_id", "event_id"),
     sqlite_strict=True,
 )
@@ -188,6 +190,13 @@ usage_categories_daily = Table(
     PrimaryKeyConstraint("tenant_id", "day", "route", "category"),
     sqlite_strict=True,
 )
+
+#: Statements that take a database from the version (key) to the next one, oldest first.
+#: Version 2 adds ``admin_events.reason`` (session and login events, D1-10). One-way: an older
+#: build refuses a newer database (``STORE_SCHEMA_MISMATCH``); going back needs a demo reset.
+UPGRADE_DDL: Final[dict[int, tuple[str, ...]]] = {
+    1: ("ALTER TABLE admin_events ADD COLUMN reason TEXT",),
+}
 
 #: Append-only tables: UPDATE and DELETE are rejected by triggers (SQLite has no GRANTs).
 IMMUTABLE_TABLES: Final = ("policies", "policy_activations", "request_events", "admin_events")

@@ -57,9 +57,13 @@ def test_gateway_resolves_ollama_statically_and_allows_only_that_network() -> No
 
 def test_model_volume_has_the_fixed_name_the_start_guide_pulls_into() -> None:
     """Compose would derive the name from the lower-cased project folder; the start guide loads
-    the model with a separate container and must hit the same volume."""
+    the model with a separate container and must hit the same volume, with the same layout
+    (OLLAMA_MODELS at the root of the volume, secrets-ci-ops-05)."""
     compose = _compose()
-    assert "ollama-models:/root/.ollama" in compose["services"]["ollama"]["volumes"]
+    ollama = compose["services"]["ollama"]
+    models = ollama["environment"]["OLLAMA_MODELS"]
+    assert f"ollama-models:{models}:ro" in ollama["volumes"]
     name = compose["volumes"]["ollama-models"]["name"]
     guide = (REPO_ROOT / "docs" / "runbooks" / "demo-d1-start.md").read_text()
-    assert f"-v {name}:/root/.ollama" in guide
+    assert f"-e OLLAMA_MODELS={models}" in guide
+    assert f"-v {name}:{models}" in guide

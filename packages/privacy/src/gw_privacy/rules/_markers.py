@@ -14,11 +14,11 @@ Every loop is bounded by the line or window length, so the scan stays linear.
 
 from __future__ import annotations
 
+import itertools
 import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Final
 
 from gw_privacy.normalize import normalize
@@ -214,13 +214,24 @@ class _Token:
     last: int
 
 
-@lru_cache(maxsize=4096)
+#: Code points of the static folding tables: Latin, Greek, Cyrillic and the other scripts
+#: below U+0800, and general punctuation. Other characters are folded on every call: the
+#: privacy core keeps no cache keyed by request text (INV-13, threat model LP-20).
+_TABLE_CODE_POINTS: Final = (range(0x800), range(0x2000, 0x2070))
+
+
 def _fold_marker_char(char: str) -> tuple[str, str]:
     base = "".join(
         part for part in unicodedata.normalize("NFKD", char) if not unicodedata.combining(part)
     )
     case = _UPPER if base.isupper() else _LOWER if base.islower() else _NO_CASE
     return base.casefold(), case
+
+
+#: Static table built from the Unicode data at import, never from a text.
+_MARKER_FOLDS: Final = {
+    chr(code): _fold_marker_char(chr(code)) for code in itertools.chain(*_TABLE_CODE_POINTS)
+}
 
 
 def _marker_view(view: str) -> _View:
@@ -230,7 +241,8 @@ def _marker_view(view: str) -> _View:
     cases: list[str] = []
     index: list[int] = []
     for position, char in enumerate(view):
-        folded, case = _fold_marker_char(char)
+        entry = _MARKER_FOLDS.get(char)
+        folded, case = entry if entry is not None else _fold_marker_char(char)
         for part in folded:
             chars.append(part)
             cases.append(case)
@@ -592,7 +604,6 @@ _WORD_BEFORE: Final = r"(?<![^\W_])"
 _WORD_AFTER: Final = r"(?![^\W_])"
 
 
-@lru_cache(maxsize=4096)
 def _fold_key_char(char: str) -> str:
     parts: list[str] = []
     for folded in char.casefold():
@@ -604,6 +615,12 @@ def _fold_key_char(char: str) -> str:
             if not unicodedata.category(part).startswith("M"):
                 parts.append(_KEY_FOLD.get(part, part))
     return "".join(parts)
+
+
+#: Static table built from the Unicode data at import, never from a text.
+_KEY_FOLDS: Final = {
+    chr(code): _fold_key_char(chr(code)) for code in itertools.chain(*_TABLE_CODE_POINTS)
+}
 
 
 def _key_view(view: str) -> tuple[str, list[int]]:
@@ -620,7 +637,9 @@ def _key_view(view: str) -> tuple[str, list[int]]:
             index.extend(range(run.start(), run.end()))
             continue
         for offset, char in enumerate(text):
-            folded = _fold_key_char(char)
+            folded = _KEY_FOLDS.get(char)
+            if folded is None:
+                folded = _fold_key_char(char)
             parts.append(folded)
             index.extend([run.start() + offset] * len(folded))
     return "".join(parts), index

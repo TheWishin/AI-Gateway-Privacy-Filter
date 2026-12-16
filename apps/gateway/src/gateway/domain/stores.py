@@ -16,6 +16,9 @@ DEMO_TENANT_ID: Final = "t_demo"
 #: Stable tenant UUID exposed by ``/api/v1/me`` (single tenant in D1).
 DEMO_TENANT_UUID: Final = "00000000-0000-4000-8000-000000000001"
 DEMO_ADMIN_ACTOR: Final = "act_demoadmin01"
+#: Actor of an event without a known identity (failed login, ZU-08): a fixed placeholder that
+#: stands for nobody, never derived from the request.
+ANONYMOUS_ACTOR: Final = "act_anonymous"
 #: Pre-created demo service account (UUID) for API keys.
 DEMO_SERVICE_ACCOUNT_ID: Final = "00000000-0000-4000-8000-0000000000a1"
 DEMO_SERVICE_ACCOUNT_NAME: Final = "demo-client"
@@ -123,6 +126,10 @@ class AuditRecord:
     tokens_out: int | None = None
     resource_type: str | None = None
     resource_id: str | None = None
+    #: Admin events only: closed code from the audit catalogue, never free text
+    #: (``session.revoked``: ``replaced``, ``logout``; ``auth.login_failed``:
+    #: ``invalid_credentials``).
+    reason: str | None = None
 
 
 class AuditStore(Protocol):
@@ -142,9 +149,11 @@ class AuditStore(Protocol):
         event_type: str,
         resource_type: str,
         resource_id: str | None,
+        reason: str | None = None,
     ) -> None:
         """Record a control plane mutation without content (D1-10 acceptance 4). Write it through
-        the stores of ``UnitOfWork.atomic()``, together with the change it records (INV-35)."""
+        the stores of ``UnitOfWork.atomic()``, together with the change it records (INV-35).
+        ``reason``: closed code of the catalogue (see ``AuditRecord.reason``), never free text."""
         ...
 
     def list(
