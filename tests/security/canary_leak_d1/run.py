@@ -542,7 +542,8 @@ class _Run:
 
         # Answer cut at the token limit (finish_reason length): its last word is an O-S e-mail
         # address that ends inside the domain, so no recognizer finds it any more. Only the drop
-        # of the unfinished last word (R-17-11) keeps it out of answer, logs and audit.
+        # of the unfinished last word (R-17-11) keeps it out of the answer. The same run checks
+        # that logs and audit carry no canary; they never carry text, with or without the drop.
         kept = reg.marker("O", "CL-03", places=(Place("SK-03", CHAT_BODY, required=self.ready),))
         cut = reg.email("O-S", "CL-03")
         cut_off = cut.value[: cut.value.index("@") + 4]
