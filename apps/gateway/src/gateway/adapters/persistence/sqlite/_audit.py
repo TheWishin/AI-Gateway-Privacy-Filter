@@ -67,6 +67,7 @@ def _admin_record(row: Any) -> AuditRecord:
         actor_ref=row.actor_ref,
         resource_type=row.resource_type,
         resource_id=row.resource_id,
+        reason=row.reason,
     )
 
 
@@ -146,6 +147,7 @@ class SqliteAuditStore:
         event_type: str,
         resource_type: str,
         resource_id: str | None,
+        reason: str | None = None,
     ) -> None:
         with self._db.tx() as conn:
             conn.execute(
@@ -158,6 +160,7 @@ class SqliteAuditStore:
                     resource_type=req_text(resource_type),
                     resource_id=safe_text(resource_id, optional=True),
                     occurred_at=enc(now()),
+                    reason=safe_text(reason, optional=True),
                 )
             )
 

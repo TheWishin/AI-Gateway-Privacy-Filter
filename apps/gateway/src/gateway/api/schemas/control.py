@@ -48,7 +48,9 @@ Scope = Literal[
 
 
 class LoginRequest(StrictModel):
-    password: Annotated[str, Field(min_length=1, max_length=256)]
+    #: No length bounds here: an empty or overlong password (more than 256 characters) is
+    #: answered like a wrong one, with the generic 401 (``login.password_accepted``).
+    password: str
 
 
 class LoginResponse(ResponseModel):
@@ -155,6 +157,10 @@ class PolicyActivation(ResponseModel):
 
 # --- Audit -----------------------------------------------------------------------------------
 
+#: ``session.revoked``: ``replaced`` (new login in the same browser), ``logout``;
+#: ``auth.login_failed``: failure class ``invalid_credentials``.
+AuditReason = Literal["replaced", "logout", "invalid_credentials"]
+
 
 class AuditEvent(ResponseModel):
     """Fields without a value are left out, never ``null`` (for example ``decision`` of an end
@@ -179,6 +185,8 @@ class AuditEvent(ResponseModel):
     tokens_out: Omittable[NonNegativeInt] = None
     resource_type: Omittable[str] = None
     resource_id: Omittable[str] = None
+    #: Proposal (D1-10): closed code of session and login events, admin events only.
+    reason: Omittable[AuditReason] = None
 
 
 class AuditEventList(ResponseModel):
@@ -300,6 +308,7 @@ __all__ = [
     "ApiKeyList",
     "AuditEvent",
     "AuditEventList",
+    "AuditReason",
     "CategoryCounts",
     "DecisionCounts",
     "LoginRequest",

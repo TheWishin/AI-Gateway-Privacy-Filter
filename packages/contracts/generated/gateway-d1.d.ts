@@ -381,6 +381,15 @@ export interface paths {
          *     host (`null` included) or, without `Sec-Fetch-Site`, not exactly the request's own origin
          *     give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a body not declared as
          *     `application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).
+         *
+         *     A wrong, empty or overlong password (more than 256 characters) gives the same generic
+         *     401 `UNAUTHENTICATED` and counts; a missing field, a wrong JSON type or invalid JSON gives
+         *     400 `INVALID_REQUEST`. Audit (admin stream, without content): `session.created`,
+         *     `session.revoked` with `reason: replaced` for a session presented with the login, and
+         *     `auth.login_failed` with `reason: invalid_credentials` and no actor identity. Throttled
+         *     (429) and refused requests (400, 403, 415) write no event. If the events of a successful
+         *     login cannot be written, the new session is ended again and the answer is 503 without a
+         *     cookie.
          */
         post: operations["login"];
         delete?: never;
@@ -398,7 +407,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** End the demo session (D1 proposal, ADR-010) */
+        /**
+         * End the demo session (D1 proposal, ADR-010)
+         * @description Writes `session.revoked` with `reason: logout`. If that audit event cannot be written,
+         *     the session is ended and the cookie cleared all the same (204); the failure is logged.
+         */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -500,6 +513,11 @@ export interface components {
              * @description Admin events only.
              */
             resource_id?: string;
+            /**
+             * @description Admin events only, closed list: `session.revoked` `replaced` (new login in the same browser) or `logout`; `auth.login_failed` failure class `invalid_credentials` (wrong, empty or overlong password).
+             * @enum {string}
+             */
+            reason?: "replaced" | "logout" | "invalid_credentials";
         };
         AuditEventList: {
             data: components["schemas"]["AuditEvent"][];
@@ -508,7 +526,8 @@ export interface components {
         /**
          * @description Dotted event name, for example `request.started`, `request.completed`, `request.blocked`,
          *     `request.failed`, `preview.completed`, `policy.created`, `policy.activated`, `api_key.revoked`,
-         *     `audit.read`. Open catalogue: clients must tolerate unknown values.
+         *     `audit.read`. D1 admin stream (proposal D1-10, ZU-08): `session.created`, `session.revoked`,
+         *     `auth.login_failed`. Open catalogue: clients must tolerate unknown values.
          */
         AuditEventType: string;
         /**
@@ -910,6 +929,7 @@ export interface components {
             category_counts?: components["schemas"]["CategoryCounts"];
         };
         LoginRequest: {
+            /** @description At most 256 characters are accepted. An empty or longer password is answered like a wrong one (401), not with 400. */
             password: string;
         };
         LoginResponse: {
@@ -1859,6 +1879,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     logout: {
