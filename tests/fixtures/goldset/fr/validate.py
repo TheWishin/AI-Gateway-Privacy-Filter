@@ -1,32 +1,41 @@
 #!/usr/bin/env python3
-# ruff: noqa  -- standalone stdlib helper script for fixture authors; not part of the package lint scope
 """Validator for the synthetic French gold set (tests/fixtures/goldset/fr).
 
-Adapted from tests/fixtures/goldset/de/validate.py; the checking logic is
-unchanged. Differences: lang "fr", ids "fr-<domain>-NNNN", French language tags
-(fr-CH, fr-FR) and French IBANs (FR, 27 characters) in addition to CH/LI/DE/AT.
+Derived from the German validator (tests/fixtures/goldset/de/validate.py), with
+these differences: lang "fr", ids "fr-<domain>-NNNN", French variety tags
+(fr-CH, fr-FR), French IBANs (FR, 27 characters, RIB key checked) in addition
+to CH/LI/DE/AT, AHV numbers and IBANs must be unique across all files, and
+well-known documentation IBANs are rejected.
 
 Only the Python standard library is used. Exit code 0 means every checked file
 is valid; any error leads to exit code 1. Warnings never change the exit code.
 
-Secrets in real provider formats are stored split: the example uses
+Secrets that a secret scanner would report are stored split: the example uses
 "text_parts" instead of "text", and the matching entity uses "text_parts"
 instead of "text". Both lists are joined before the offsets are checked.
+
+The value rules of the set are checked as well: AHV numbers follow the pattern
+756.0000.xxxx.xx, IBANs carry an institution identifier made of zeros, Swiss
+phone numbers contain the block 000 after the area code and French numbers lie
+in the blocks reserved for fiction, files contain no sharp s (U+00DF) and
+invisible characters only as JSON escapes.
 
 Usage:
     python3 validate.py                  # all *.jsonl files next to this script
     python3 validate.py treuhand.jsonl   # selected files
-    python3 validate.py --stats          # also print counts per type and domain
+    python3 validate.py --stats          # also print counts and the SHA-256 of the files
     python3 validate.py --no-ratio FILE  # skip size and negative-share checks
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import math
 import re
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -120,6 +129,19 @@ TEST_CARDS = {
     "4000001240000000",
 }
 IBAN_LENGTHS = {"CH": 21, "LI": 21, "DE": 22, "AT": 20, "FR": 27}
+# Length of the institution identifier that must be all zeros (CH/LI/AT clearing
+# number, DE bank code, FR code banque plus code guichet).
+IBAN_IID_LENGTHS = {"CH": 5, "LI": 5, "DE": 8, "AT": 5, "FR": 10}
+AHV_PREFIX = "7560000"  # 756.0000.xxxx.xx: valid check digit, recognisably invented
+# Number blocks that ARCEP reserves for audiovisual works (national form).
+FR_FICTION_PREFIXES = ("019900", "026191", "035301", "046571", "053649", "063998")
+SHARP_S = "\u00df"
+# Letters in a French account number count as digits for the RIB key.
+RIB_LETTERS = {
+    ch: str(value)
+    for value, group in enumerate(("AJ", "BKS", "CLT", "DMU", "ENV", "FOW", "GPX", "HQY", "IRZ"), 1)
+    for ch in group
+}
 # Example IBANs published in bank and standards documentation. Fixtures must use
 # freshly computed values instead (these count as errors wherever they appear).
 KNOWN_EXAMPLE_IBANS = {
@@ -160,14 +182,34 @@ SECRET_PATTERNS = [
         r"npm_[A-Za-z0-9]{36}",
         r"SG\.[A-Za-z0-9_-]{20,}\.",
         r"https://hooks\.slack\.com/services/T[A-Z0-9]+/",
+        r"(?i)aws_secret_access_key\s*[=:]\s*['\"]?[A-Za-z0-9/+]{40}",
+        r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}",
     )
 ]
+# Generic keyword = value secrets, modelled on the gitleaks rule generic-api-key:
+# a credential keyword, an operator and a value of at least 10 characters with
+# high entropy. Such values must be split with text_parts as well.
+GENERIC_SECRET_RE = re.compile(
+    r"(?i)(?:access|auth|api|credential|creds|key|passw(?:or)?d|secret|token)"
+    r"[ \t\w.-]{0,20}[\s'\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[`'\"\s=]{0,5}"
+    r"([\w.=-]{10,150})(?:[`'\"\s;]|\\[nr]|$)"
+)
+GENERIC_SECRET_MIN_ENTROPY = 3.5
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 ID_RE = re.compile(r"^fr-([a-z-]+)-(\d{4})$")
-INVISIBLE = "​‌‍⁠﻿­"
-AHV_CAND_RE = re.compile(r"(?<!\d)756(?:[ . ​‌‍⁠-]?\d){10}(?!\d)")
-IBAN_CAND_RE = re.compile(r"\b(CH|LI|DE|AT|FR)\d{2}(?:[  ]?[0-9A-Z]){12,30}")
+INVISIBLE = "\u200b\u200c\u200d\u2060\ufeff\u00ad"
+# Characters that must appear only as JSON escapes in the files (zero-width,
+# bidi controls, word joiners, BOM, soft hyphen, tag characters).
+INVISIBLE_RAW = frozenset(
+    [chr(c) for c in (0x00AD, 0x061C, 0x180E, 0xFEFF)]
+    + [chr(c) for c in range(0x200B, 0x2010)]
+    + [chr(c) for c in range(0x202A, 0x202F)]
+    + [chr(c) for c in range(0x2060, 0x2070)]
+    + [chr(c) for c in range(0xE0000, 0xE0080)]
+)
+AHV_CAND_RE = re.compile(r"(?<!\d)756(?:[ .\u00a0\u200b\u200c\u200d\u2060-]?\d){10}(?!\d)")
+IBAN_CAND_RE = re.compile(r"\b(CH|LI|DE|AT|FR)\d{2}(?:[ \u00a0]?[0-9A-Z]){12,30}")
 CARD_CAND_RE = re.compile(r"(?<!\d)\d(?:[ \-]?\d){12,18}(?!\d)")
 
 
@@ -194,6 +236,40 @@ def luhn_ok(num: str) -> bool:
                 n -= 9
         total += n
     return total % 10 == 0
+
+
+def entropy(s: str) -> float:
+    counts = Counter(s)
+    return -sum(n / len(s) * math.log2(n / len(s)) for n in counts.values())
+
+
+def rib_key_ok(bban: str) -> bool:
+    """French RIB key: 97 - (89 * bank + 15 * branch + 3 * account) mod 97."""
+    if not bban[:10].isdigit() or not bban[21:23].isdigit():
+        return False
+    account = "".join(RIB_LETTERS.get(ch, ch) for ch in bban[10:21])
+    if not account.isdigit():
+        return False
+    total = 89 * int(bban[:5]) + 15 * int(bban[5:10]) + 3 * int(account)
+    return 97 - total % 97 == int(bban[21:23])
+
+
+def phone_national(span: str) -> str:
+    num = digits(span)
+    if span.lstrip().startswith("+") and num[:2] in ("41", "33"):
+        return "0" + num[2:]
+    if num.startswith(("0041", "0033")):
+        return "0" + num[4:]
+    return num
+
+
+def phone_fictitious(span: str) -> bool:
+    """Swiss numbers: block 000 after the area code; French: ARCEP fiction blocks."""
+    nat = phone_national(span)
+    if nat[:6] in FR_FICTION_PREFIXES:
+        return True
+    area = 4 if nat.startswith(("08", "09")) else 3
+    return nat[area : area + 3] == "000"
 
 
 def iban_norm(s: str) -> str:
@@ -250,6 +326,20 @@ class Report:
 def check_raw_secrets(path: Path, raw: str, rep: Report) -> None:
     # Check the file as stored, including JSON escapes, so nothing slips through.
     for lineno, line in enumerate(raw.splitlines(), 1):
+        if SHARP_S in line:
+            rep.err(f"{path.name}:{lineno}", "sharp s (U+00DF) found; write 'ss'")
+        raw_invisible = sorted({f"U+{ord(ch):04X}" for ch in line if ch in INVISIBLE_RAW})
+        if raw_invisible:
+            rep.err(
+                f"{path.name}:{lineno}",
+                f"raw invisible character(s) {', '.join(raw_invisible)}; write them as JSON escapes",
+            )
+        for mm in GENERIC_SECRET_RE.finditer(line):
+            if entropy(mm.group(1)) >= GENERIC_SECRET_MIN_ENTROPY:
+                rep.err(
+                    f"{path.name}:{lineno}",
+                    f"keyword=value secret at column {mm.start(1)}; split it with text_parts",
+                )
         for pat in SECRET_PATTERNS:
             if pat.search(line):
                 rep.err(
@@ -357,6 +447,8 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
                 rep.warn(ew, "CH_AHV not machine-checkable (evasion, spelled out?)")
             elif not num.startswith("756") or not ean13_ok(num):
                 rep.err(ew, f"CH_AHV {span!r} fails prefix 756 / EAN-13")
+            elif not num.startswith(AHV_PREFIX):
+                rep.err(ew, f"CH_AHV {span!r} does not follow the pattern 756.0000.xxxx.xx")
         elif t == "IBAN":
             if (
                 any(ch.isalpha() for ch in span[2:].replace(" ", ""))
@@ -368,6 +460,12 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
                 ok, why = iban_ok(span)
                 if not ok:
                     rep.err(ew, f"IBAN {span!r}: {why}")
+                else:
+                    norm = iban_norm(span)
+                    if norm[4 : 4 + IBAN_IID_LENGTHS[norm[:2]]].strip("0"):
+                        rep.err(ew, f"IBAN {span!r}: institution identifier must be all zeros")
+                    if norm[:2] == "FR" and not rib_key_ok(norm[4:]):
+                        rep.err(ew, f"IBAN {span!r}: French RIB key is wrong")
         elif t == "CARD":
             num = digits(span)
             if len(num) < 12 and evasive:
@@ -385,6 +483,13 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         elif t == "PHONE":
             if len(digits(span)) < 9 and not evasive:
                 rep.warn(ew, f"PHONE {span!r} has fewer than 9 digits")
+            elif len(digits(span)) >= 9 and not phone_fictitious(span):
+                rep.err(
+                    ew,
+                    f"PHONE {span!r}: needs the block 000 after the area code (CH) or an ARCEP fiction block (FR)",
+                )
+            elif len(digits(span)) >= 9 and len(phone_national(span)) != 10:
+                rep.err(ew, f"PHONE {span!r} does not have 10 digits in national form")
 
     # Overlaps: only full nesting of different types is allowed.
     for a in range(len(good)):
@@ -501,6 +606,13 @@ def check_file(path: Path, rep: Report, seen_ids: dict, stats: dict, check_ratio
                 )
 
 
+def files_sha256(files: list[Path]) -> str:
+    digest = hashlib.sha256()
+    for f in sorted(files, key=lambda path: path.name):
+        digest.update(f.read_bytes())
+    return digest.hexdigest()
+
+
 def print_stats(stats: dict) -> None:
     domains = sorted(stats["examples"])
     types = list(TYPES)
@@ -552,6 +664,9 @@ def main(argv: list[str] | None = None) -> int:
         print(e)
     if args.stats:
         print_stats(stats)
+        found = [f if f.is_absolute() or f.exists() else HERE / f for f in files]
+        found = [f for f in found if f.exists()]
+        print(f"sha256 of {len(found)} .jsonl file(s) in name order: {files_sha256(found)}")
     total = sum(stats["examples"].values())
     print(
         f"{len(files)} file(s), {total} example(s), {len(rep.errors)} error(s), {len(rep.warnings)} warning(s)"
