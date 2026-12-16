@@ -377,9 +377,10 @@ export interface paths {
          * Demo administrator login (D1 proposal, ADR-010)
          * @description Every well-formed attempt counts against the login limits (per client and global, 429 with
          *     `Retry-After`). Requests that cannot be a login of the console are refused before, without
-         *     counting: `Sec-Fetch-Site` other than `same-origin` or an `Origin` that is not an allowed
-         *     host (`null` included) give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a
-         *     body not declared as `application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).
+         *     counting: `Sec-Fetch-Site` other than `same-origin`, an `Origin` that is not an allowed
+         *     host (`null` included) or, without `Sec-Fetch-Site`, not exactly the request's own origin
+         *     give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a body not declared as
+         *     `application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).
          */
         post: operations["login"];
         delete?: never;
@@ -1876,6 +1877,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
         };

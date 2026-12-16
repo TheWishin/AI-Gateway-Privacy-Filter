@@ -29,6 +29,7 @@ PASSWORD = TEST_ENV["GATEWAY_ADMIN_PASSWORD"]
 REBIND_HOST = "rebind.attacker.example:8080"
 ROUTES = [
     ("POST", "/api/v1/auth/login"),
+    ("POST", "/api/v1/auth/logout"),
     ("GET", "/api/v1/me"),
     ("GET", "/health/live"),
     ("GET", "/health/ready"),

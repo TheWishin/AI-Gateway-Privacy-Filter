@@ -15,8 +15,10 @@ info:
     Inbound rules of D1 (ADR-023 AB-2, AB-10): every path answers 400 INVALID_REQUEST before routing when the Host
     header is not an allowed host name (127.0.0.1, localhost and [::1] with any port, plus GATEWAY_ALLOWED_HOSTS).
     A request with an Authorization header and the session cookie together is answered 401 UNAUTHENTICATED (CK-03).
-    A state-changing request with the session cookie needs, besides X-CSRF-Token, Sec-Fetch-Site same-origin or
-    an Origin of an allowed host (never null); otherwise 403 FORBIDDEN with details.reason CSRF_CHECK_FAILED (CS-05).'
+    A state-changing request with the session cookie needs, besides X-CSRF-Token, Sec-Fetch-Site same-origin (an
+    Origin, if sent, of an allowed host) or, without Sec-Fetch-Site, an Origin exactly equal to the request''s own
+    origin (scheme, host and port of the Host header; never null); otherwise 403 FORBIDDEN with details.reason CSRF_CHECK_FAILED
+    (CS-05).'
 servers:
 - url: https://gateway.example.test
   description: Synthetic example host. Real hosts are deployment specific.
@@ -1318,11 +1320,13 @@ paths:
 
         `Retry-After`). Requests that cannot be a login of the console are refused before, without
 
-        counting: `Sec-Fetch-Site` other than `same-origin` or an `Origin` that is not an allowed
+        counting: `Sec-Fetch-Site` other than `same-origin`, an `Origin` that is not an allowed
 
-        host (`null` included) give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a
+        host (`null` included) or, without `Sec-Fetch-Site`, not exactly the request''s own origin
 
-        body not declared as `application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).
+        give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a body not declared as
+
+        `application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).
 
         '
       x-d1-proposal: ADR-010
@@ -1361,6 +1365,8 @@ paths:
       responses:
         '204':
           description: Session ended, cookie cleared.
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':

@@ -51,9 +51,10 @@ MODEL_ID = "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
 LOGIN_D1 = (
     "Every well-formed attempt counts against the login limits (per client and global, 429 with\n"
     "`Retry-After`). Requests that cannot be a login of the console are refused before, without\n"
-    "counting: `Sec-Fetch-Site` other than `same-origin` or an `Origin` that is not an allowed\n"
-    "host (`null` included) give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a\n"
-    "body not declared as `application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).\n"
+    "counting: `Sec-Fetch-Site` other than `same-origin`, an `Origin` that is not an allowed\n"
+    "host (`null` included) or, without `Sec-Fetch-Site`, not exactly the request's own origin\n"
+    "give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a body not declared as\n"
+    "`application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).\n"
 )
 HOST_D1 = (
     "D1 deviation (ADR-023 AB-10): a request whose `Host` header is missing, repeated or not an\n"
@@ -95,6 +96,7 @@ def _auth_paths() -> dict[str, Any]:
         "security": [{"sessionCookie": [], "csrfToken": []}],
         "responses": {
             "204": {"description": "Session ended, cookie cleared."},
+            "400": {"$ref": "#/components/responses/InvalidRequest"},
             "401": {"$ref": "#/components/responses/Unauthenticated"},
             "403": {"$ref": "#/components/responses/Forbidden"},
         },
@@ -264,8 +266,10 @@ def main() -> None:
         "localhost and [::1] with any port, plus GATEWAY_ALLOWED_HOSTS). A request with an "
         "Authorization header and the session cookie together is answered 401 "
         "UNAUTHENTICATED (CK-03). A state-changing request with the session cookie needs, "
-        "besides X-CSRF-Token, Sec-Fetch-Site same-origin or an Origin of an allowed host "
-        "(never null); otherwise 403 FORBIDDEN with details.reason CSRF_CHECK_FAILED (CS-05)."
+        "besides X-CSRF-Token, Sec-Fetch-Site same-origin (an Origin, if sent, of an allowed "
+        "host) or, without Sec-Fetch-Site, an Origin exactly equal to the request's own origin "
+        "(scheme, host and port of the Host header; never null); otherwise 403 FORBIDDEN with "
+        "details.reason CSRF_CHECK_FAILED (CS-05)."
     )
     out: dict[str, Any] = {
         "openapi": source["openapi"],
