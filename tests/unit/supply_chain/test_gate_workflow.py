@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 import shlex
 import tomllib
+from pathlib import Path
 from typing import Any
 
 import yaml  # type: ignore[import-untyped]
@@ -368,13 +369,79 @@ def check_names(workflows: dict[str, Any]) -> list[str]:
     names: list[str] = []
     for data in workflows.values():
         for key, value in (data.get("jobs") or {}).items():
-            names += sorted({str(key), str(value.get("name", key))})
+            # Compared without surrounding white space: "SAST (...) " is the same name to a
+            # reader, and may be to GitHub.
+            names += sorted({str(key).strip(), str(value.get("name", key)).strip()})
     return names
 
 
+def workflow_files(directory: Path = WORKFLOWS) -> list[Path]:
+    """Every workflow file, the extension in any letter case (other.YML too)."""
+    return sorted(
+        path
+        for path in directory.iterdir()
+        if path.is_file() and path.suffix.lower() in (".yml", ".yaml")
+    )
+
+
 def all_workflows() -> dict[str, Any]:
-    paths = sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
-    return {path.name: yaml.safe_load(path.read_text(encoding="utf-8")) for path in paths}
+    return {
+        path.name: yaml.safe_load(path.read_text(encoding="utf-8")) for path in workflow_files()
+    }
+
+
+# The token of every job may read the repository only. No job needs more: the artifact
+# upload uses the runner's own token. With checks: write (or statuses: write, write-all, or
+# a workflow without a permissions key, which gets the repository default), a job could post
+# a check run with a required name through the Checks API and stand in for a red job.
+TOKEN_PERMISSIONS = {"contents": "read"}
+
+
+def permission_problems(workflows: dict[str, Any]) -> list[str]:
+    """Workflows and jobs whose token may do more than read the contents."""
+    problems: list[str] = []
+    for name, data in workflows.items():
+        if data.get("permissions") != TOKEN_PERMISSIONS:
+            problems.append(f"{name}: permissions = {data.get('permissions')!r}")
+        for key, value in (data.get("jobs") or {}).items():
+            if "permissions" in value:
+                problems.append(f"{name}: job {key}: permissions = {value['permissions']!r}")
+    return problems
+
+
+def test_every_token_may_only_read_the_contents() -> None:
+    workflows = all_workflows()
+    assert "ci.yml" in workflows
+    assert permission_problems(workflows) == []
+
+
+def test_a_token_that_may_write_check_runs_fails() -> None:
+    # The cases of the third review of 8299e34; each left all tests green before.
+    data = workflow()
+    web = {**data["jobs"]["web"], "permissions": {"checks": "write"}}
+    report = {
+        "runs-on": "ubuntu-24.04",
+        "steps": [{"run": "gh api repos/OWNER/REPO/check-runs -f name=SAST -f head_sha=HEAD"}],
+    }
+    for workflows in (
+        {"ci.yml": {**data, "permissions": "write-all"}},
+        {"ci.yml": {**data, "jobs": {**data["jobs"], "web": web}}},
+        {"ci.yml": data, "report.yml": {"on": "push", "jobs": {"report": report}}},
+        {"ci.yml": {**data, "permissions": {"contents": "read", "statuses": "write"}}},
+    ):
+        assert permission_problems(workflows) != []
+
+
+def test_python_job_runs_only_the_pinned_mypy_plugin() -> None:
+    # Code that the python job runs before the tests can write $GITHUB_ENV, for example
+    # PYTEST_ADDOPTS=--ignore=tests/unit/supply_chain (third review of 8299e34, with a mypy
+    # plugin). The mypy plugins are pinned here, and mypy reads no other configuration
+    # file first. conftest.py, pytest plugins, import-linter contracts and build hooks
+    # stay with the review (docs section 10).
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["tool"]["mypy"]["plugins"] == ["pydantic.mypy"]
+    for name in ("mypy.ini", ".mypy.ini", "setup.cfg"):
+        assert not (REPO_ROOT / name).exists(), name
 
 
 def test_each_required_check_is_one_job_in_all_workflows() -> None:
@@ -403,6 +470,15 @@ def test_a_decoy_job_with_a_required_name_fails() -> None:
     assert check_names(workflows).count("SAST (ruff security rules, web rules)") == 2
     other = {"other.yml": {"jobs": {"sast": decoy}}}
     assert check_names({"ci.yml": data, **other}).count(decoy["name"]) == 2
+    spaced = {"other.yml": {"jobs": {"report": {**decoy, "name": f"{decoy['name']} "}}}}
+    assert check_names({"ci.yml": data, **spaced}).count(decoy["name"]) == 2
+
+
+def test_workflow_files_are_found_in_any_letter_case(tmp_path: Path) -> None:
+    for name in ("ci.yml", "other.YML", "third.Yaml", "notes.md"):
+        (tmp_path / name).write_text("jobs: {}\n", encoding="utf-8")
+    listed = [path.name for path in workflow_files(tmp_path)]
+    assert listed == ["ci.yml", "other.YML", "third.Yaml"]
 
 
 def test_pytest_configuration_cannot_deselect_the_gate_tests() -> None:
