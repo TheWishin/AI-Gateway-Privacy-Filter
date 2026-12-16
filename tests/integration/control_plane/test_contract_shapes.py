@@ -1,4 +1,4 @@
-"""Every control plane response matches gateway-d1.yaml on presence and ``null`` (D1-10).
+"""Success responses of the control plane match gateway-d1.yaml on presence and ``null`` (D1-10).
 
 The contract declares most optional properties without ``null``: without a value they are left
 out (AuditEvent, UsageRow, the count objects, ``Me.csrf_token``). Properties typed with ``null``
@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID, AuditRecord, UsageDay
 from gw_privacy.policy import default_policy_document
 
-from tests.integration.control_plane.conftest import START, AdminClient
+from tests.integration.control_plane.conftest import START, AdminClient, login
 from tests.integration.control_plane.contract import contract_problems
 from tests.integration.control_plane.fakes import FakeClock, FakeStores
 
@@ -148,6 +148,13 @@ def test_usage_rows_leave_out_missing_counts(admin: AdminClient, fake_stores: Fa
     assert "decision_counts" not in second
     assert second["category_counts"] == {"PERSON": 1}
     assert _nulls(response.json()) == []
+
+
+def test_login_response_matches_the_contract(client: TestClient) -> None:
+    response = login(client)
+    assert response.status_code == 200
+    # Checked by path only: the body holds the CSRF token.
+    assert contract_problems(response, "POST", "/api/v1/auth/login") == []
 
 
 def test_me_leaves_out_the_csrf_token_for_api_keys(admin: AdminClient, client: TestClient) -> None:
