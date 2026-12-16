@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "sast": "node sast/check.mjs",
     "e2e": "tsc -p ../../tests/e2e/tsconfig.json && playwright test --trace off",
     "gen:api": "openapi-typescript ../../packages/contracts/openapi/gateway-d1.yaml -o ../../packages/contracts/generated/gateway-d1.d.ts"
   },
