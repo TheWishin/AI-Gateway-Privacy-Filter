@@ -339,7 +339,7 @@ Ein zusätzlicher Review durch die Rolle Security Engineer ist Pflicht, wenn ein
 | Provider-Adapter, Router, Egress | Adapter- und Router-Module, HTTP-Client | Security Engineer |
 | Logging, Telemetrie, Fehlerbehandlung | Logging- und Tracing-Konfiguration, Fehlervertrag | Security Engineer |
 | Migrationen, RLS, DB-Rollen | `migrations/**` | Datenbank-Architekt, Security Engineer |
-| CI und Infrastruktur | `.github/**`, `infra/**`, `scripts/**`, Container- und Compose-Dateien; Konfiguration der Sicherheitsprüfungen ausserhalb davon: `.gitleaks.toml`, `.gitattributes`, `apps/web/sast/**` | DevOps/Platform Engineer, Security Engineer |
+| CI und Infrastruktur | `.github/**`, `infra/**`, `scripts/**`, Container- und Compose-Dateien; Konfiguration der Sicherheitsprüfungen ausserhalb davon: `.gitleaks.toml`, Abschnitt `[tool.ruff]` in `pyproject.toml` (für `CODEOWNERS` die ganze Datei), `.gitattributes`, `apps/web/sast/**` | DevOps/Platform Engineer, Security Engineer |
 | Abhängigkeiten und Modelle [V] | Manifeste, Lockfiles, Modell-Digests | Supply-Chain/Lizenz-Analyst |
 | API-Vertrag [V] | `packages/contracts/**` | API-Designer [Spec §06 «vor Implementation Review»] |
 | Policy-Defaults, Plattform-Minimum, Schwellen [V] | Policy-Definitionen | Security Engineer, Privacy Engineer |

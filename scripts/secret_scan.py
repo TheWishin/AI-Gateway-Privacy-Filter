@@ -3,31 +3,41 @@
 
 ``scan --target history`` scans every commit reachable from HEAD (on a pull request the
 merge commit, so the branch and main), merge commits included: for a merge, gitleaks sees
-what it adds beyond an automatic merge (``git log --diff-merges=remerge``). Every diff is
-text (``--text``), so neither a ``.gitattributes`` entry such as ``-diff`` or ``binary``
-nor a NUL byte hides a change. gitleaks scans patches only; the commit messages of the
-same commits are scanned in a second gitleaks run (``gitleaks stdin``).
+what it adds beyond an automatic merge (``git log --diff-merges=remerge``). git skips
+octopus merges (three or more parents) there, so a second gitleaks run scans their diff
+against each parent (``--diff-merges=separate``). Every diff is text (``--text``), so
+neither a ``.gitattributes`` entry such as ``-diff`` or ``binary`` nor a NUL byte hides a
+change. gitleaks scans patches only; the commit messages of the same commits are scanned
+in a third gitleaks run (``gitleaks stdin``).
 ``scan --target worktree`` scans the files of the checkout that can reach the repository:
 tracked files and new files that git does not ignore. Both run the pinned gitleaks binary
 with the repository configuration ``.gitleaks.toml``. Secrets are redacted, inline
 ``gitleaks:allow`` comments are ignored and a ``.gitleaksignore`` file is refused, so
 every exception is a reviewed entry in ``.gitleaks.toml``. A shallow checkout is refused
-for the history scan.
+for the history scan, and both scans refuse a ``filter`` attribute in a ``.gitattributes``
+file (Git LFS and other filters): git stores what the filter returns, a pointer file or
+ciphertext, never the content. The worktree scan checks the files it scans, the history
+scan every version of a ``.gitattributes`` file in its commits. Whatever the attributes
+say, both scans also refuse a Git LFS pointer file with content: in the working tree, or as
+any blob of the commits reachable from HEAD.
 
 The rules are the default rules of the pinned gitleaks release, vendored in
 ``.github/supply-chain/gitleaks-default-rules.toml`` without the global path allowlist of
 the embedded default, which skips lockfiles, SVG files, archives, vendored packages and
 more. Only binary image and font formats stay skipped. Before every run the script checks
 that the vendored rules file is exactly the generated one, that its upstream parts are
-embedded in the gitleaks binary it runs, that ``.gitleaks.toml`` extends that file, and
-that every exception is narrow: a few named rules for single tracked files, never a global
-or rule-wide exception.
+embedded in the gitleaks binary it runs, that ``.gitleaks.toml`` uses only the documented
+keys, spelled exactly (gitleaks matches keys regardless of case and reads a key with a dot
+as a nested key), that it extends that file without redefining one of its rules, and that
+every exception is narrow: a few named rules for single tracked files, never a global or
+rule-wide exception.
 
 ``selftest`` proves that the gate blocks: it plants fake secrets, generated at runtime,
 in the working tree and in the history of temporary git repositories (also in a lockfile,
-an SVG file, a merge commit, a path marked ``-diff`` in ``.gitattributes``, a file with a
-NUL byte and a commit message) and requires gitleaks to report each of them with the
-repository configuration. The cleaned working tree of the second repository must pass.
+an SVG file, a merge commit, an octopus merge, a path marked ``-diff`` in
+``.gitattributes``, a file with a NUL byte and a commit message) and requires gitleaks to
+report each of them with the repository configuration. The cleaned working tree of the
+second repository must pass.
 
 ``vendor-rules`` writes the vendored default rules from the upstream configuration of a
 gitleaks release (``config/gitleaks.toml``); use it when the pinned version changes.
@@ -51,7 +61,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +78,26 @@ LEAKS_EXIT_CODE = 42
 # .gitattributes marks -diff or binary and for a file with a NUL byte, and gitleaks sees
 # nothing. --no-textconv keeps a local diff driver from rewriting the patch.
 HISTORY_LOG_OPTS = "--full-history --diff-merges=remerge --text --no-textconv HEAD"
+# remerge skips octopus merges ("Skipping remerge-diff for octopus merges"); a second run
+# shows only those, each as its diff against every parent. What such a merge adds beyond
+# all its parents appears once per parent.
+OCTOPUS_LOG_OPTS = "--full-history --min-parents=3 --diff-merges=separate --text --no-textconv HEAD"
+# Every version of a .gitattributes file, at any depth, in the commits reachable from HEAD;
+# a merge is compared with each parent, so a version that only a merge adds is listed too.
+ATTRIBUTES = ".gitattributes"
+ATTRIBUTES_LOG = (
+    "log",
+    "--format=",
+    "--raw",
+    "--no-abbrev",
+    "--no-renames",
+    "--full-history",
+    "--diff-merges=separate",
+    "HEAD",
+    "--",
+    f":(glob)**/{ATTRIBUTES}",
+)
+_NO_BLOB = re.compile(r"0+")
 # The commit messages of the same commits; gitleaks reads patches only.
 MESSAGE_LOG = ("log", "-z", "--format=%H%n%B", "HEAD")
 # The "file" of a finding in a commit message.
@@ -107,6 +137,49 @@ _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # An exception covers the rules that match one false positive or one revoked secret: a
 # specific rule and the generic rules that match the same text.
 MAX_TARGET_RULES = 3
+# The keys that .gitleaks.toml may use, spelled exactly as gitleaks documents them, per
+# table. gitleaks reads the file with viper and mapstructure: they match a key regardless
+# of case (an exact spelling wins), and viper splits a key at "." into nested tables. A
+# check that reads rule["id"] or data["extend"] would miss ID = "generic-api-key" next to
+# id = "own-rule" (merged into the default rule), Paths = ['''.*'''] in an exception or a
+# top-level "extend.disabledRules" = [...], although gitleaks applies each of them.
+CONFIG_KEYS: Mapping[str, frozenset[str]] = {
+    "the top level": frozenset({"title", "extend", "rules", "allowlists"}),
+    "[extend]": frozenset({"path"}),
+    "rules": frozenset(
+        {"id", "description", "regex", "secretGroup", "entropy", "keywords", "path", "tags"}
+    ),
+    "allowlists": frozenset(
+        {
+            "description",
+            "targetRules",
+            "paths",
+            "condition",
+            "commits",
+            "regexes",
+            "regexTarget",
+            "stopwords",
+        }
+    ),
+}
+EXTEND_ONLY_PATH = (
+    "[extend] must hold only 'path' (the vendored default rules); 'useDefault' would bring "
+    "back the global allowlist of the embedded default, 'disabledRules' would switch rules off"
+)
+# A Git LFS pointer, read as git-lfs reads it (lfs/pointer.go, decodeKVData): from the
+# first 1024 bytes of a blob, white space stripped, as lines "<key> <value>". Empty lines
+# are skipped, extension lines (ext-<digit>-<name> <value>) may come before any key, and
+# the first key is "version" with one of the spec URLs below, compared exactly. The
+# content lies on the LFS server, never in git.
+LFS_POINTER_HEAD = 1024
+LFS_SPEC_URLS = frozenset(
+    {
+        "https://git-lfs.github.com/spec/v1",
+        "https://hawser.github.com/spec/v1",
+        "http://git-media.io/v/2",
+    }
+)
+_LFS_EXTENSION = re.compile(r"ext-[0-9]-[A-Za-z0-9_][^ ]* ")
 # Rules the self-test must see: one default rule and the repository's own rule.
 SELFTEST_RULES = frozenset({"github-pat", "gateway-ai-api-key"})
 SELFTEST_GIT = (
@@ -226,9 +299,7 @@ def literal_path(pattern: object) -> str | None:
     return match.group(1).replace("\\.", ".") if match else None
 
 
-def _allowlist_problem(allowlist: object, exists: FileExists) -> str | None:
-    if not isinstance(allowlist, Mapping):
-        return "is not a table"
+def _allowlist_problem(allowlist: Mapping[str, Any], exists: FileExists) -> str | None:
     problem = _scope_problem(allowlist)
     if problem is not None:
         return problem
@@ -291,37 +362,107 @@ def repository_files(repository: Path) -> FileExists:
     return exists
 
 
-def _config_problems(data: Mapping[str, Any], exists: FileExists) -> list[str]:
+def default_rule_ids(rules: Path = DEFAULT_RULES) -> frozenset[str]:
+    """The ids of the rules in the vendored default rules file."""
+    try:
+        data = tomllib.loads(rules.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise SetupError(f"vendored default rules {rules.name}: {error}") from error
+    return frozenset(
+        str(rule.get("id")) for rule in data.get("rules", []) if isinstance(rule, Mapping)
+    )
+
+
+def _table_key_problems(table: Mapping[str, Any], where: str) -> list[str]:
+    """Keys of one table that gitleaks could read differently from this script."""
+    allowed = CONFIG_KEYS[where]
+    by_case = {name.casefold(): name for name in allowed}
+    problems: list[str] = []
+    for key in table:
+        if key in allowed:
+            continue
+        if "." in key:
+            problems.append(
+                f"key {key!r} in {where} contains '.'; gitleaks would read it as a nested key"
+            )
+        elif key.casefold() in by_case:
+            problems.append(
+                f"key {key!r} in {where} differs only in case from {by_case[key.casefold()]!r}; "
+                "gitleaks would read it as that key"
+            )
+        elif where == "the top level" and key == "allowlist":
+            problems.append("a global [allowlist] table is not allowed")
+        elif where == "rules" and key in ("allowlist", "allowlists"):
+            problems.append(
+                f"rule {table.get('id', '?')} has its own allowlist; exceptions belong in "
+                "[[allowlists]] with targetRules and paths"
+            )
+        elif where == "[extend]":
+            problems.append(EXTEND_ONLY_PATH)
+        else:
+            problems.append(
+                f"unknown key {key!r} in {where}; allowed: {', '.join(sorted(allowed))}"
+            )
+    return problems
+
+
+def _key_problems(data: Mapping[str, Any]) -> list[str]:
+    """Keys and table types that the other checks rely on; checked before anything else.
+
+    Every key must be one of CONFIG_KEYS for its table, spelled exactly; ``rules`` and
+    ``allowlists`` must be arrays of tables (``[[rules]]``, ``[[allowlists]]``).
+    """
+    problems = _table_key_problems(data, "the top level")
+    extend = data.get("extend")
+    if isinstance(extend, Mapping):
+        problems += _table_key_problems(extend, "[extend]")
+    for name in ("rules", "allowlists"):
+        tables = data.get(name, [])
+        if not isinstance(tables, list) or not all(isinstance(t, Mapping) for t in tables):
+            problems.append(f"{name} must be an array of tables ([[{name}]])")
+            continue
+        for table in tables:
+            problems += _table_key_problems(table, name)
+    return problems
+
+
+def _config_problems(
+    data: Mapping[str, Any], exists: FileExists, default_ids: Collection[str]
+) -> list[str]:
     """Settings that would weaken the scan beyond narrow, reviewed exceptions.
 
-    Every exception names at most MAX_TARGET_RULES rules and single files as anchored
-    literal paths that exist in the repository; the vendored default rules are used in
-    full, with no rule switched off.
+    First the keys (``_key_problems``): only the documented keys, spelled exactly, so that
+    the checks below see what gitleaks applies. Every exception names at most
+    MAX_TARGET_RULES rules and single files as anchored literal paths that exist in the
+    repository; the vendored default rules are used in full, with no rule switched off. A
+    rule of this file must have an id of its own: gitleaks merges a rule with the id of a
+    default rule into that rule, so a single key (a higher ``entropy``, a ``path`` or a
+    ``regex`` that matches nothing) would switch the default rule off, and a second rule
+    with the same id replaces the first.
     """
-    problems: list[str] = []
+    problems = _key_problems(data)
+    if problems:
+        return problems
     extend = data.get("extend")
     if not isinstance(extend, Mapping) or set(extend) != {"path"}:
-        problems.append(
-            "[extend] must hold only 'path' (the vendored default rules); 'useDefault' would "
-            "bring back the global allowlist of the embedded default, 'disabledRules' would "
-            "switch rules off"
-        )
+        problems.append(EXTEND_ONLY_PATH)
     elif not isinstance(extend["path"], str) or Path(extend["path"]).is_absolute():
         problems.append("[extend] path must be relative to the repository root")
-    if "allowlist" in data:
-        problems.append("a global [allowlist] table is not allowed")
-    raw_allowlists = data.get("allowlists", [])
-    allowlists = raw_allowlists if isinstance(raw_allowlists, list) else [raw_allowlists]
-    for index, allowlist in enumerate(allowlists):
+    for index, allowlist in enumerate(data.get("allowlists", [])):
         problem = _allowlist_problem(allowlist, exists)
         if problem:
             problems.append(f"allowlists[{index}] {problem}")
+    seen: set[str] = set()
     for rule in data.get("rules", []):
-        if isinstance(rule, Mapping) and ("allowlist" in rule or "allowlists" in rule):
+        rule_id = str(rule.get("id", "?"))
+        if rule_id in default_ids:
             problems.append(
-                f"rule {rule.get('id', '?')} has its own allowlist; exceptions belong in "
-                "[[allowlists]] with targetRules and paths"
+                f"rule {rule_id} has the id of a vendored default rule; gitleaks would merge "
+                "both and could switch the default rule off"
             )
+        elif rule_id in seen:
+            problems.append(f"rule {rule_id} is defined twice; the second would replace the first")
+        seen.add(rule_id)
     return problems
 
 
@@ -340,7 +481,7 @@ def resolved_config(config: Path, workdir: Path, rules: Path = DEFAULT_RULES) ->
         data = tomllib.loads(text)
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise SetupError(f"configuration {config.name}: {error}") from error
-    problems = _config_problems(data, repository_files(config.parent))
+    problems = _config_problems(data, repository_files(config.parent), default_rule_ids(rules))
     if problems:
         raise SetupError(f"configuration {config.name}: {'; '.join(problems)}")
     relative = data["extend"]["path"]
@@ -376,11 +517,13 @@ def gitleaks_command(
 ) -> list[str]:
     """The single place for the gitleaks options of the CI scan and the self-test.
 
-    ``history`` and ``worktree`` scan the current directory, so reported paths are
-    relative to it; ``messages`` scans standard input (the commit messages).
+    ``history``, ``octopus`` (the octopus merges of the history) and ``worktree`` scan the
+    current directory, so reported paths are relative to it; ``messages`` scans standard
+    input (the commit messages).
     """
     modes = {
         "history": ["git", f"--log-opts={HISTORY_LOG_OPTS}"],
+        "octopus": ["git", f"--log-opts={OCTOPUS_LOG_OPTS}"],
         "worktree": ["dir"],
         "messages": ["stdin"],
     }
@@ -505,8 +648,151 @@ def scan_history(
     """Scan the patches and the messages of every commit reachable from HEAD."""
     if is_shallow(repository):
         raise SetupError("the checkout is shallow; the history scan needs fetch-depth: 0")
+    refuse_filters(history_attributes(repository))
+    refuse_lfs_pointers(history_lfs_pointers(repository))
     findings = run_gitleaks(gitleaks, "history", repository, config, quiet=quiet)
+    # An octopus merge shows once per parent: one finding per rule and place.
+    octopus = run_gitleaks(gitleaks, "octopus", repository, config, quiet=quiet)
+    findings += {describe(finding): finding for finding in octopus}.values()
     return findings + scan_messages(gitleaks, repository, config, quiet=quiet)
+
+
+def sets_filter(text: bytes) -> bool:
+    """Whether a .gitattributes text may set the ``filter`` attribute.
+
+    Any ``filter=`` on a line that is not a comment counts, also inside a pattern; git
+    splits lines at LF only and skips space, tab and CR before a comment's ``#``.
+    """
+    return any(
+        b"filter=" in line
+        for line in text.split(b"\n")
+        if not line.lstrip(b" \t\r").startswith(b"#")
+    )
+
+
+def refuse_filters(attributes: Mapping[str, bytes]) -> None:
+    """Refuse the scan if a .gitattributes file sets a filter (Git LFS and others).
+
+    git stores what the filter's clean command returns: for Git LFS a pointer file (the
+    CI checkout does not fetch LFS objects), for an encrypting filter ciphertext. The
+    scan would never see the content.
+    """
+    names = sorted(name for name, text in attributes.items() if sets_filter(text))
+    if names:
+        raise SetupError(
+            f"filter attribute in {', '.join(names)}: git stores what the filter returns (for "
+            "Git LFS a pointer file), so the scan cannot see the content; the gate allows no "
+            "filters (docs/infrastructure/lieferketten-gate.md, section 3)"
+        )
+
+
+def is_lfs_pointer(head: bytes) -> bool:
+    """Whether a file or blob that begins with ``head`` is a Git LFS pointer.
+
+    As git-lfs: in the first LFS_POINTER_HEAD bytes, leading white space stripped, empty
+    lines and extension lines (``ext-<digit>-<name> <value>``) are skipped, and the next
+    line must be ``version <spec URL>`` with one of the URLs that git-lfs accepts. This
+    holds for every pointer that git-lfs reads (except the empty file, which git-lfs reads
+    as the pointer of the empty object and which hides nothing), also one with extension
+    lines before the version line, or one followed by white space up to byte
+    LFS_POINTER_HEAD and any content after it. It is a little more: blank lines and trailing
+    white space after the URL count too, and the oid and size lines are not needed. Any
+    other first line, such as ``version 2.0: dropped git-lfs support`` at the top of a
+    changelog, is no pointer.
+    """
+    text = head[:LFS_POINTER_HEAD].decode("utf-8", errors="replace").lstrip()
+    for line in text.split("\n"):
+        if not line.strip() or _LFS_EXTENSION.match(line):
+            continue
+        key, _, value = line.partition(" ")
+        return key == "version" and value.rstrip() in LFS_SPEC_URLS
+    return False
+
+
+def refuse_lfs_pointers(names: Sequence[str]) -> None:
+    """Refuse the scan if a file or blob is a Git LFS pointer, whatever the attributes say.
+
+    The content of an LFS file lies on the LFS server, which the scan never sees. A
+    pointer committed with a local attributes file (``.git/info/attributes``,
+    ``core.attributesFile``) leaves no trace in a ``.gitattributes`` file.
+    """
+    if names:
+        raise SetupError(
+            f"Git LFS pointer in {', '.join(names)}: the content lies on the LFS server, which "
+            "the scan cannot see; the gate allows no LFS "
+            "(docs/infrastructure/lieferketten-gate.md, section 3)"
+        )
+
+
+def history_lfs_pointers(repository: Path) -> list[str]:
+    """The blobs of the commits reachable from HEAD that are Git LFS pointers."""
+    paths: dict[str, str] = {}
+    listing = _git_output(repository, "rev-list", "--objects", "HEAD")
+    for line in os.fsdecode(listing).split("\n"):
+        name, _, path = line.partition(" ")
+        # A line without an object name continues a path that holds a line feed.
+        if _COMMIT.fullmatch(name):
+            paths[name] = path
+    kinds = _git_output(
+        repository,
+        "cat-file",
+        "--batch-check=%(objectname) %(objecttype)",
+        stdin="".join(f"{name}\n" for name in paths).encode(),
+    )
+    blobs = [
+        name
+        for name, _, kind in (line.partition(" ") for line in kinds.decode().split("\n"))
+        if kind == "blob"
+    ]
+    batch = _git_output(
+        repository, "cat-file", "--batch", stdin="".join(f"{blob}\n" for blob in blobs).encode()
+    )
+    pointers: list[str] = []
+    position = 0
+    for blob in blobs:
+        end = batch.find(b"\n", position)
+        header = batch[position:end].decode(errors="replace").split()
+        if end < 0 or len(header) != 3 or header[:2] != [blob, "blob"]:
+            raise SetupError(f"unexpected git cat-file output for blob {blob[:12]}")
+        size = int(header[2])
+        start = end + 1
+        if is_lfs_pointer(batch[start : start + min(size, LFS_POINTER_HEAD)]):
+            pointers.append(f"{paths[blob]} (blob {blob[:12]})")
+        # The content is followed by a line feed.
+        position = start + size + 1
+    return pointers
+
+
+def _git_output(repository: Path, *args: str, stdin: bytes | None = None) -> bytes:
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repository), *args], input=stdin, capture_output=True, check=False
+        )
+    except OSError as error:
+        raise SetupError(f"cannot run git: {error}") from error
+    if result.returncode != 0:
+        raise SetupError(f"git {args[0]} failed in {repository}")
+    return result.stdout
+
+
+def history_attributes(repository: Path) -> dict[str, bytes]:
+    """Every version of a .gitattributes file in the history, by path and blob."""
+    blobs: dict[str, str] = {}
+    for line in os.fsdecode(_git_output(repository, *ATTRIBUTES_LOG)).splitlines():
+        if not line.startswith(":"):
+            continue
+        status, _, path = line.partition("\t")
+        fields = status.split()
+        if len(fields) != 5:
+            raise SetupError(f"unexpected git log output for {ATTRIBUTES} files")
+        # ":<old mode> <new mode> <old blob> <new blob> <status>"; a deleted file has no
+        # new blob, a submodule no file content.
+        if not _NO_BLOB.fullmatch(fields[3]) and fields[1] != "160000":
+            blobs.setdefault(fields[3], path)
+    return {
+        f"{path} (blob {blob[:12]})": _git_output(repository, "cat-file", "blob", blob)
+        for blob, path in blobs.items()
+    }
 
 
 def is_shallow(repository: Path) -> bool:
@@ -577,6 +863,15 @@ def copy_worktree(repository: Path, destination: Path) -> int:
     return copied
 
 
+def _head(path: Path) -> bytes:
+    """The first bytes of a file, as many as git-lfs reads to find a pointer."""
+    try:
+        with path.open("rb") as handle:
+            return handle.read(LFS_POINTER_HEAD)
+    except OSError as error:
+        raise SetupError(f"cannot read {path.name} for the scan: {error}") from error
+
+
 def scan_worktree(
     gitleaks: str, repository: Path, config: Path, *, quiet: bool = False
 ) -> list[Mapping[str, Any]]:
@@ -584,6 +879,20 @@ def scan_worktree(
     with tempfile.TemporaryDirectory(prefix="secret-scan-worktree-") as workdir:
         copy = Path(workdir)
         count = copy_worktree(repository, copy)
+        refuse_filters(
+            {
+                path.relative_to(copy).as_posix(): path.read_bytes()
+                for path in copy.rglob(ATTRIBUTES)
+                if path.is_file()
+            }
+        )
+        refuse_lfs_pointers(
+            [
+                path.relative_to(copy).as_posix()
+                for path in sorted(copy.rglob("*"))
+                if path.is_file() and is_lfs_pointer(_head(path))
+            ]
+        )
         if not quiet:
             print(f"Secret scan (worktree): {count} files, tracked or new and not ignored.")
         return run_gitleaks(gitleaks, "worktree", copy, config, quiet=quiet)
@@ -712,7 +1021,8 @@ def _plant_worktree(repository: Path) -> set[tuple[str, str]]:
 def _plant_history(repository: Path) -> set[tuple[str, str]]:
     """Fake secrets that later commits delete, one added by a merge commit only.
 
-    Also a secret in a path that ``.gitattributes`` later marks ``-diff`` (git log then
+    Also one added by an octopus merge only (git log --diff-merges=remerge skips such a
+    merge), a secret in a path that ``.gitattributes`` later marks ``-diff`` (git log then
     prints "Binary files differ" unless --text is given), one in a text file with a NUL
     byte (binary for git) and one in a commit message.
     """
@@ -743,6 +1053,19 @@ def _plant_history(repository: Path) -> set[tuple[str, str]]:
     _git(repository, "commit", "-q", "-m", "merge feature")
     _git(repository, "rm", "-q", "merge-notes.txt")
     _git(repository, "commit", "-q", "-m", "remove merge notes")
+    # An octopus merge (three parents) that adds a file beyond the automatic merge.
+    for branch in ("left", "right"):
+        _git(repository, "checkout", "-q", "-b", branch, "main")
+        _write(repository / f"{branch}.txt", f"Branch {branch}.\n")
+        _git(repository, "add", f"{branch}.txt")
+        _git(repository, "commit", "-q", "-m", f"add {branch}")
+    _git(repository, "checkout", "-q", "main")
+    _git(repository, "merge", "-q", "--no-commit", "left", "right")
+    _write(repository / "octopus-notes.txt", f"token: {fake_github_token()}\n")
+    _git(repository, "add", "octopus-notes.txt")
+    _git(repository, "commit", "-q", "-m", "merge left and right")
+    _git(repository, "rm", "-q", "octopus-notes.txt")
+    _git(repository, "commit", "-q", "-m", "remove octopus notes")
     _write(repository / "ops/notes.txt", f"rotation token {fake_github_token()}\n")
     (repository / "data").mkdir()
     (repository / "data/sample.dat").write_bytes(
@@ -761,6 +1084,7 @@ def _plant_history(repository: Path) -> set[tuple[str, str]]:
         ("gateway-ai-api-key", "deploy.env"),
         ("gateway-ai-api-key", "package-lock.json"),
         ("github-pat", "merge-notes.txt"),
+        ("github-pat", "octopus-notes.txt"),
         ("github-pat", "ops/notes.txt"),
         ("github-pat", "data/sample.dat"),
         ("github-pat", MESSAGE_FILE),
@@ -784,8 +1108,8 @@ def selftest(gitleaks: str, config: Path = CONFIG) -> int:
         expected = _plant_history(repository)
         findings = scan_history(gitleaks, repository, config, quiet=True)
         ok &= _expect(
-            "history (secrets removed in later commits, lockfile, merge commit, path marked "
-            "-diff in .gitattributes, file with a NUL byte, commit message)",
+            "history (secrets removed in later commits, lockfile, merge commit, octopus "
+            "merge, path marked -diff in .gitattributes, file with a NUL byte, commit message)",
             findings,
             expected,
         )
