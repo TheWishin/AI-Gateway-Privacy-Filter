@@ -12,7 +12,7 @@ VALIDATORS = sorted(GOLDSET_DIR.glob("*/validate.py"))
 
 @pytest.mark.parametrize("validator", VALIDATORS, ids=lambda path: path.parent.name)
 def test_goldset_validates(validator: Path) -> None:
-    result = subprocess.run(  # noqa: S603
+    result = subprocess.run(  # noqa: S603 - fixed interpreter and repo-owned validator path
         [sys.executable, str(validator)],
         capture_output=True,
         text=True,
