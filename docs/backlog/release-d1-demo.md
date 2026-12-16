@@ -172,7 +172,7 @@ flowchart LR
 - **Ziel:** Store-Ports I-5 mit SQLite: Richtlinienversionen, Protokoll nur Metadaten, Gateway-API-Schlüssel, Anbieter-Konfiguration, Nutzungszahlen.
 - **Bezug:** Master §05 (Tabellenentwurf, reduziert), §04 Auth und Schlüssel, Audit und Fehler; P01 (Schlüssel), P08; DB-01, AUD-01 (Teil); T09 (Teil), T27 (Vorschlag).
 - **Verzeichnisse:** `apps/gateway/src/gateway/adapters/persistence/sqlite/`, `migrations/`, `tests/integration/store/`.
-- **Schnittstellen:** I-5 für D1-08 und D1-10; Spalte `tenant_id` mit festem Wert, damit der Wechsel zu PostgreSQL mit RLS (R1/R2) ohne Modellbruch möglich ist (**Annahme**).
+- **Schnittstellen:** I-5 für D1-08 und D1-10; Spalte `tenant_id` mit festem Wert, damit der Wechsel zu PostgreSQL mit RLS (R2, ÄV-01 im Release-Plan; ADR-023 AB-1) ohne Modellbruch möglich ist (**Annahme**).
 - **Abnahme:** 1. Tabellen: `policies` (unveränderlich, `version`, `digest`), `policy_activations`, `request_events` (nur Felder der §04-Allowlist), `api_keys` (Präfix, HMAC-SHA256-Digest mit Pepper aus Konfiguration, `revoked_at`), `provider_configs` (ohne Schlüssel, nur `secret_ref`), `usage_daily`, `admin_events`. 2. Schlüssel mit mindestens 256 Bit Zufall, Geheimnis nur einmal zurückgegeben, konstantzeitlicher Vergleich, Widerruf sofort wirksam. 3. Keine Spalte für Text, Treffer oder Prompt-Hash. 4. Migration per Alembic, Start legt Standardrichtlinie Version 1 an.
 - **Tests:** Integration: Schema-Test «keine Textspalte»; Richtlinie ändern erzeugt neue Version, alte bleibt (T09 Teil); widerrufener Schlüssel wird abgelehnt; Digest ohne Pepper nicht reproduzierbar.
 - **Abhängig:** D1-01, D1-02 · **Grösse:** M (4 h) · **Branch:** `feat/d1-09-sqlite-store`
@@ -246,12 +246,12 @@ Die Kopfzeilentexte stehen bereits in `docs/ux/texte/allgemein.de.json` (Schlüs
 
 | Bereich | Nicht in D1 | Folge-Release (Vorschlag) |
 |---|---|---|
-| Laufzeit | mehrere Dienste, Hochverfügbarkeit, Kubernetes, Staging, IaC, Backups | R1/R2, OPS-01 |
+| Laufzeit | mehrere Dienste, Hochverfügbarkeit, Kubernetes, Staging, IaC, Backups | Staging, IaC, Backups: PILOT Teil A (OPS-01); übrige im Release-Plan keinem Release zugeordnet |
 | Data Plane | Streaming, Tools, Bilder, Dateien | nach MVP (P11) |
-| Identität | OIDC/SSO, MFA, mehrere Mandanten, Rollenmodell, Vier-Augen-Freigabe (INV-32), Supportzugriff (P01, P02 nur teilweise) | R1 (IAM-01), R2 |
+| Identität | OIDC/SSO, MFA, mehrere Mandanten, Rollenmodell, Vier-Augen-Freigabe (INV-32), Supportzugriff (P01, P02 nur teilweise) | R2 (IAM-01, DB-01, POL-02); Supportzugriff keinem Release zugeordnet (OP-07 im Release-Plan) |
 | Entscheidung | Freigabe von UNKNOWN-Anwendungsfällen (UNKNOWN wird in D1 immer gesperrt) | R1 (POL-01) |
 | Transformation | persistentes Mapping, Reidentifikation, Wiederherstellung der Originalwerte | nach MVP (P11; Master §11 «Nach MVP», eigene Bedrohungsanalyse) |
-| Speicher | PostgreSQL mit RLS, Retention-Jobs, Löschaufträge, Secret Store/KMS | R2 (DB-01, OPS-01) |
+| Speicher | PostgreSQL mit RLS, Retention-Jobs, Löschaufträge, Secret Store/KMS | Secret Store: R1 (ROUTE-01, ADR-007); Retention: R1 (AUD-01); PostgreSQL mit RLS: R2 (DB-01); Löschaufträge: R2 (DB-03) |
 | Erkennung | vollständige Mehrsprachigkeit, Sprach-Gate DE/EN/FR (T24), Entropieheuristik (ST-RULE-10), Base64-Prüfung (ST-RULE-12/-13), Adressen, trainierte NER, Kalibrierung, Goldset-Messung; HIGH_RISK nur mit zugeschaltetem Modell | R1 (PRIV-01) |
 | Anbieter | Azure OpenAI, Bedrock, Vertex, Mistral, Routing nach Rechtsraum, lokale generative Route | R1/R2 (ROUTE-01) |
 | Kosten | Quoten, Budgets, atomare Zähler (T11 nur Bodygrösse und Nachrichtenzahl) | R1 (COST-01) |
