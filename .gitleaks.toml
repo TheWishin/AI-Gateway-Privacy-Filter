@@ -6,8 +6,9 @@
 # font files (path patterns of the vendored rules), archives (the gate does not set
 # --max-archive-depth) and, in the working tree, files that gitleaks recognises as binary by
 # their content. The history scan prints every diff as text (git log --text), so neither
-# .gitattributes nor a NUL byte hides a change, and it scans the commit messages too. This
-# file adds one rule for Gateway AI API keys and the documented exceptions below.
+# .gitattributes nor a NUL byte hides a change, and it scans octopus merges and the commit
+# messages too. Both scans refuse a filter attribute (Git LFS and others) in .gitattributes.
+# This file adds one rule for Gateway AI API keys and the documented exceptions below.
 #
 # Exceptions live only in this file and are reviewed as a sensitive change (engineering
 # handbook 9.3); the CI passes --ignore-gitleaks-allow, so inline "gitleaks:allow" comments
@@ -16,8 +17,10 @@
 # an exception for a revoked secret in the history also names the full commit SHA, with
 # condition = "AND", and its path must exist in that commit. scripts/secret_scan.py refuses
 # to run if this file switches rules off, extends anything but the vendored default rules,
-# uses the embedded default ([extend] useDefault) or holds a broader exception; a unit test
-# (tests/unit/supply_chain/test_secret_scan.py) pins the list of exceptions.
+# uses the embedded default ([extend] useDefault), defines a rule with the id of a default
+# rule (gitleaks would merge it into the default rule) or the same id twice, or holds a
+# broader exception; a unit test (tests/unit/supply_chain/test_secret_scan.py) pins the
+# list of exceptions and the ids of the rules below.
 # Documentation: docs/infrastructure/lieferketten-gate.md, section 3.
 
 title = "Gateway AI secret scan"

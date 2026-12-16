@@ -102,6 +102,15 @@ def test_command_sets_the_gate_options() -> None:
     assert command[command.index("--gitleaks-ignore-path") + 1] == "/empty"
     assert command[command.index("--config") + 1] == "/cfg.toml"
     assert command[-1] == "."
+    # remerge skips octopus merges; a second run shows their diff against each parent.
+    octopus = scan.gitleaks_command(
+        "gitleaks", "octopus", Path("/cfg.toml"), Path("/report.json"), Path("/empty")
+    )
+    octopus_opts = (
+        "--log-opts=--full-history --min-parents=3 --diff-merges=separate --text --no-textconv HEAD"
+    )
+    assert octopus[:3] == ["gitleaks", "git", octopus_opts]
+    assert octopus[3:] == command[3:]
     worktree = scan.gitleaks_command(
         "gitleaks", "worktree", Path("/cfg.toml"), Path("/report.json"), Path("/empty")
     )
@@ -146,6 +155,127 @@ def test_commit_message_findings_name_commit_and_line(tmp_path: Path, checkout: 
     assert finding["Commit"] == starts[1][1]
     assert finding["StartLine"] == 4
     assert scan.describe(finding).startswith("rule github-pat in (commit message):4 (commit ")
+
+
+def commit_octopus_merge(checkout: Path, added: str) -> None:
+    """Merge two branches into main at once; the merge adds ``added.txt`` beyond both."""
+    scan._git(checkout, "commit", "-q", "-m", "first commit")
+    for branch in ("left", "right"):
+        scan._git(checkout, "checkout", "-q", "-b", branch, "main")
+        (checkout / f"{branch}.txt").write_text(f"Branch {branch}.\n", encoding="utf-8")
+        scan._git(checkout, "add", f"{branch}.txt")
+        scan._git(checkout, "commit", "-q", "-m", f"add {branch}")
+    scan._git(checkout, "checkout", "-q", "main")
+    scan._git(checkout, "merge", "-q", "--no-commit", "left", "right")
+    (checkout / "added.txt").write_text(f"{added}\n", encoding="utf-8")
+    scan._git(checkout, "add", "added.txt")
+    scan._git(checkout, "commit", "-q", "-m", "merge left and right")
+
+
+def test_octopus_merges_need_their_own_log_options(checkout: Path) -> None:
+    commit_octopus_merge(checkout, "added by the octopus merge only")
+
+    def patches(log_opts: str) -> str:
+        output: bytes = scan._git_output(checkout, "log", "-p", "-U0", *log_opts.split())
+        return output.decode("utf-8")
+
+    # remerge, which shows what a merge of two parents adds, skips an octopus merge.
+    assert "+added by the octopus merge only" not in patches(scan.HISTORY_LOG_OPTS)
+    octopus = patches(scan.OCTOPUS_LOG_OPTS)
+    # Only the octopus merge, once against each of its three parents.
+    assert len(re.findall(r"^commit ", octopus, re.M)) == 3
+    assert octopus.count("+added by the octopus merge only") == 3
+
+
+OCTOPUS_STAND_IN = """#!{python}
+import json
+import sys
+arguments = sys.argv[1:]
+with open({calls!r}, "a", encoding="utf-8") as handle:
+    handle.write(arguments[1] + "\\n")
+findings = []
+if "--min-parents=3" in arguments[1]:
+    # A value that an octopus merge adds, shown once per parent of the merge.
+    finding = {{"RuleID": "github-pat", "File": "notes.txt", "StartLine": 1, "Commit": "{commit}"}}
+    findings = [finding] * 3
+with open(arguments[arguments.index("--report-path") + 1], "w", encoding="utf-8") as handle:
+    handle.write(json.dumps(findings))
+sys.exit({exit_code} if findings else 0)
+"""
+
+
+def test_history_scan_runs_a_second_scan_for_octopus_merges(tmp_path: Path, checkout: Path) -> None:
+    scan._git(checkout, "commit", "-q", "-m", "first commit")
+    calls = tmp_path / "calls.txt"
+    commit = "89abcdef" * 5
+    source = OCTOPUS_STAND_IN.format(
+        python=sys.executable, calls=str(calls), commit=commit, exit_code=scan.LEAKS_EXIT_CODE
+    )
+    (finding,) = scan.scan_history(executable(tmp_path, source), checkout, scan.CONFIG, quiet=True)
+    assert scan.describe(finding) == f"rule github-pat in notes.txt:1 (commit {commit[:12]})"
+    assert calls.read_text(encoding="utf-8").splitlines() == [
+        f"--log-opts={scan.HISTORY_LOG_OPTS}",
+        f"--log-opts={scan.OCTOPUS_LOG_OPTS}",
+        "--config",  # gitleaks stdin, the commit messages
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (b"*.psd filter=lfs diff=lfs merge=lfs -text\n", True),
+        (b"[attr]large filter=lfs\n*.bin large\n", True),  # a macro
+        (b'"a b"filter=crypt\n', True),  # git needs no space after a quoted pattern
+        (b"\\#notes filter=lfs\n", True),  # an escaped hash starts a pattern
+        (b"*.txt text eol=lf\r\nops/** -diff\n", False),
+        (b"*.bin -filter\n*.dat !filter\n", False),  # unset and unspecified
+        (b" \t# filter=lfs is not used\n", False),
+    ],
+)
+def test_filter_attribute_is_recognised(text: bytes, expected: bool) -> None:
+    assert scan.sets_filter(text) is expected
+
+
+def test_worktree_scan_refuses_a_filter_attribute_at_any_depth(
+    tmp_path: Path, checkout: Path
+) -> None:
+    attributes = checkout / "web" / "public" / ".gitattributes"
+    attributes.parent.mkdir(parents=True)
+    attributes.write_text("*.woff2 filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8")
+    with pytest.raises(scan.SetupError, match=r"filter attribute in web/public/\.gitattributes:"):
+        scan.scan(str(tmp_path / "not-executed"), "worktree", source=checkout)
+
+
+def test_history_scan_refuses_a_filter_attribute_in_any_version(
+    tmp_path: Path, checkout: Path
+) -> None:
+    # Added by a merge commit only, in a subdirectory, and removed again.
+    scan._git(checkout, "commit", "-q", "-m", "first commit")
+    scan._git(checkout, "checkout", "-q", "-b", "side")
+    (checkout / "side.txt").write_text("Side branch.\n", encoding="utf-8")
+    scan._git(checkout, "add", "side.txt")
+    scan._git(checkout, "commit", "-q", "-m", "add side")
+    scan._git(checkout, "checkout", "-q", "main")
+    scan._git(checkout, "merge", "-q", "--no-commit", "side")
+    attributes = checkout / "assets" / "images" / ".gitattributes"
+    attributes.parent.mkdir(parents=True)
+    attributes.write_text("*.psd filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8")
+    scan._git(checkout, "add", "assets/images/.gitattributes")
+    scan._git(checkout, "commit", "-q", "-m", "merge side")
+    scan._git(checkout, "rm", "-q", "assets/images/.gitattributes")
+    scan._git(checkout, "commit", "-q", "-m", "remove the attributes")
+    with pytest.raises(scan.SetupError, match=r"in assets/images/\.gitattributes \(blob [0-9a-f]"):
+        scan.scan_history(str(tmp_path / "not-executed"), checkout, scan.CONFIG)
+
+
+def test_attributes_without_a_filter_pass_both_scans(tmp_path: Path, checkout: Path) -> None:
+    attributes = "*.txt text eol=lf\nops/** -diff\n# filter=lfs is not used\n"
+    (checkout / ".gitattributes").write_text(attributes, encoding="utf-8")
+    scan._git(checkout, "add", ".gitattributes")
+    scan._git(checkout, "commit", "-q", "-m", "add attributes")
+    gitleaks = stand_in(tmp_path, 0, "[]")
+    assert scan.scan_history(gitleaks, checkout, scan.CONFIG, quiet=True) == []
+    assert scan.scan_worktree(gitleaks, checkout, scan.CONFIG, quiet=True) == []
 
 
 def test_gitleaksignore_file_is_refused_before_gitleaks_runs(
@@ -407,7 +537,13 @@ targetRules = ["local-rule"]
 paths = ['''^fixtures/one\\.txt$''']
 """
 EXCEPTION_PATHS = "paths = ['''^fixtures/one\\.txt$''']"
+# The extended rules of the test configurations, with one rule.
+BASE_RULES = "title = 'base'\n\n[[rules]]\nid = 'base-rule'\nregex = '''base_[a-z]{20}'''\n"
 
+# The rules that .gitleaks.toml adds to the vendored default rules. A new rule is a
+# sensitive change and must show up here; a rule with the id of a default rule is refused,
+# because gitleaks would merge it into the default rule.
+REPOSITORY_RULES = ["gateway-ai-api-key"]
 # The exceptions of .gitleaks.toml (rules, files). A new or wider exception is a sensitive
 # change (engineering handbook 9.3) and must show up in this list.
 REPOSITORY_EXCEPTIONS = [
@@ -431,7 +567,7 @@ def write_config(tmp_path: Path, text: str = BASE_CONFIG) -> Path:
         (tmp_path / "fixtures" / "one.txt").write_text("synthetic fixture\n", encoding="utf-8")
         scan._git(tmp_path, "add", "fixtures/one.txt")
     (tmp_path / "rules").mkdir(exist_ok=True)
-    (tmp_path / "rules" / "base.toml").write_text("title = 'base'\n", encoding="utf-8")
+    (tmp_path / "rules" / "base.toml").write_text(BASE_RULES, encoding="utf-8")
     config = tmp_path / "config.toml"
     config.write_text(text, encoding="utf-8")
     return config
@@ -446,8 +582,19 @@ def resolve(config: Path, workdir: Path) -> Path:
 
 def test_repository_config_holds_only_narrow_exceptions() -> None:
     data = tomllib.loads(scan.CONFIG.read_text(encoding="utf-8"))
-    assert scan._config_problems(data, scan.repository_files(REPO_ROOT)) == []
+    problems = scan._config_problems(
+        data, scan.repository_files(REPO_ROOT), scan.default_rule_ids()
+    )
+    assert problems == []
     assert data["extend"]["path"] == scan.DEFAULT_RULES.relative_to(REPO_ROOT).as_posix()
+
+
+def test_repository_rules_are_pinned() -> None:
+    data = tomllib.loads(scan.CONFIG.read_text(encoding="utf-8"))
+    assert [rule["id"] for rule in data["rules"]] == REPOSITORY_RULES
+    defaults = scan.default_rule_ids()
+    assert {"generic-api-key", "github-pat"} <= defaults
+    assert not defaults & set(REPOSITORY_RULES)
 
 
 def test_repository_exceptions_are_pinned() -> None:
@@ -530,6 +677,23 @@ FULL_SHA = "0123456789abcdef0123456789abcdef01234567"
             "regex = '''local_[a-z]{20}'''",
             "regex = '''local_[a-z]{20}'''\n[[rules.allowlists]]\npaths = ['''x''']",
             "its own allowlist",
+        ),
+        # gitleaks merges a rule with the id of a default rule into it; each of these keys
+        # alone switches the default rule off.
+        (
+            "[[allowlists]]\n",
+            "[[rules]]\nid = 'base-rule'\nentropy = 9.0\n\n[[allowlists]]\n",
+            "rule base-rule has the id of a vendored default rule",
+        ),
+        (
+            "[[allowlists]]\n",
+            "[[rules]]\nid = 'base-rule'\npath = '''^matches/nothing$'''\n\n[[allowlists]]\n",
+            "rule base-rule has the id of a vendored default rule",
+        ),
+        (
+            "[[allowlists]]\n",
+            "[[rules]]\nid = 'local-rule'\nregex = '''never_[0-9]{99}'''\n\n[[allowlists]]\n",
+            "rule local-rule is defined twice",
         ),
     ],
 )
