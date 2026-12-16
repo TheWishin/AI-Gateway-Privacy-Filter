@@ -74,6 +74,15 @@ Lesehilfe zu den Schritten:
 
 Fail closed (§03): Jeder Fehler in den Schritten 1 bis 5 beendet die Anfrage, bevor eine Verbindung zum Anbieter geöffnet wird. Jeder Fehler in Schritt 7 oder 8 hält die Antwort zurück; der bereits erfolgte Versand ist nicht rückholbar und wird im Audit festgehalten.
 
+Eingangsprüfungen der Demo D1 (Schritt 1; ADR-023 AB-2 und AB-10; Vertrag `packages/contracts/openapi/gateway-d1.yaml`). Sie verwenden die Codes dieses Katalogs, unterscheiden die Fälle über `details.reason` und senden wie jede Fehlerantwort der Demo `X-Should-Retry: false`:
+
+| Prüfung | Antwort | Auslöser |
+|---|---|---|
+| Host-Header | 400 `INVALID_REQUEST`, `details.reason: INVALID_VALUE` | Vor dem Routing, auf jedem Pfad: `Host` fehlt, ist mehrfach gesetzt oder ist kein erlaubter Name. Erlaubt sind `127.0.0.1`, `localhost` und `[::1]` mit beliebigem Port sowie die Namen aus `GATEWAY_ALLOWED_HOSTS`. |
+| Zwei Anmeldedaten | 401 `UNAUTHENTICATED` | `Authorization` und Sitzungs-Cookie in derselben Anfrage (CK-03). |
+| Herkunft (CS-05) | 403 `FORBIDDEN`, `details.reason: CSRF_CHECK_FAILED` | Ändernde Anfrage mit Sitzungs-Cookie: `Sec-Fetch-Site` nicht `same-origin`, `Origin` nicht von einem erlaubten Host oder `null`, ohne `Sec-Fetch-Site` ein `Origin`, das nicht genau die Origin der Anfrage ist (Schema, Host und Port aus `Host`), oder beide Header fehlen. Beim Login gilt dieselbe Prüfung, dort dürfen beide Header fehlen (Client ohne Browser). |
+| Inhaltstyp beim Login | 415 `INVALID_REQUEST`, `details.reason: UNSUPPORTED_FEATURE` | Body nicht als `application/json` deklariert (CS-06). Diese Antwort und die Herkunftsprüfung kommen vor der Login-Drossel und zählen nicht als Versuch; jeder wohlgeformte Versuch zählt. |
+
 ## 4. Meldungstexte und Client-Empfehlung
 
 Muster nach Hausstil (Charter Abschnitt 12): erster Satz sagt, was passiert ist; zweiter Satz, was es bedeutet; dritter Satz, was die Person tun kann. Anrede «Sie», keine Schuldzuweisung, keine Ausrufezeichen. Die Texte sind wörtlich identisch mit `examples/errors.json`.

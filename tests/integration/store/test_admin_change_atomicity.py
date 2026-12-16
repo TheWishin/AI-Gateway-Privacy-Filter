@@ -146,6 +146,9 @@ def test_key_revocation_is_stored_only_with_its_admin_event(
 ) -> None:
     created = admin.post(KEYS_PATH, json={"expires_in_days": 30}).json()
     bearer = {"Authorization": "Bearer " + created["secret"]}
+    # An application sends the key without the console's session cookie; both together are
+    # refused with 401 whatever the key's state (CK-03).
+    application = TestClient(admin.client.app, raise_server_exceptions=False)
     before = row_counts(db_path)
     with failing_admin_events(db_path):
         response = admin.delete(f"/api/v1/keys/{created['id']}")
@@ -153,10 +156,10 @@ def test_key_revocation_is_stored_only_with_its_admin_event(
     assert row_counts(db_path) == before
     (listed,) = admin.get(KEYS_PATH).json()["data"]
     assert listed["revoked_at"] is None
-    assert admin.client.get("/v1/models", headers=bearer).status_code == 200  # still valid
+    assert application.get("/v1/models", headers=bearer).status_code == 200  # still valid
 
     assert admin.delete(f"/api/v1/keys/{created['id']}").status_code == 204
-    assert admin.client.get("/v1/models", headers=bearer).status_code == 401
+    assert application.get("/v1/models", headers=bearer).status_code == 401
     assert admin_rows(db_path) == [
         ("api_key.created", "api_key", created["id"]),
         ("api_key.revoked", "api_key", created["id"]),

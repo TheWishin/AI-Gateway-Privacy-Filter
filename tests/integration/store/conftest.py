@@ -15,6 +15,8 @@ from gateway.domain.stores import Stores
 from gateway.platform.config import Settings, load_settings
 from sqlalchemy import Engine, event
 
+from tests.conftest import TEST_HOST
+
 PEPPER = "test-only-pepper-000000000000000000000001"
 
 
@@ -24,6 +26,7 @@ def make_settings(path: Path, pepper: str = PEPPER) -> Settings:
             "GATEWAY_ADMIN_PASSWORD": "test-only-password-0001",
             "GATEWAY_KEY_PEPPER": pepper,
             "GATEWAY_DATABASE_PATH": str(path),
+            "GATEWAY_ALLOWED_HOSTS": TEST_HOST,
         }
     )
 
