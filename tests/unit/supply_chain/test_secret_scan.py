@@ -233,10 +233,23 @@ def test_history_scan_runs_a_second_scan_for_octopus_merges(tmp_path: Path, chec
         (b"*.txt text eol=lf\r\nops/** -diff\n", False),
         (b"*.bin -filter\n*.dat !filter\n", False),  # unset and unspecified
         (b" \t# filter=lfs is not used\n", False),
+        # git strips only space, tab and CR before a comment (fourth review of 67f5a4e).
+        (b"\f#x filter=lfs\n", True),
+        (b"\v#x filter=lfs\n", True),
+        (b" \t\r# filter=lfs\n", False),
     ],
 )
 def test_filter_attribute_is_recognised(text: bytes, expected: bool) -> None:
     assert scan.sets_filter(text) is expected
+
+
+def test_history_scan_refuses_a_shallow_clone(tmp_path: Path, checkout: Path) -> None:
+    scan._git(checkout, "commit", "-q", "-m", "first commit")
+    scan._git(checkout, "commit", "-q", "--allow-empty", "-m", "second commit")
+    shallow = tmp_path / "shallow"
+    scan._git(tmp_path, "clone", "-q", "--depth", "1", f"file://{checkout}", str(shallow))
+    with pytest.raises(scan.SetupError, match="shallow"):
+        scan.scan_history(stand_in(tmp_path, 0, "[]"), shallow, scan.CONFIG, quiet=True)
 
 
 def test_worktree_scan_refuses_a_filter_attribute_at_any_depth(
@@ -291,6 +304,10 @@ CHANGELOG = b"version 2.0: dropped git-lfs support\n\n- The build no longer need
 # A pointer, white space up to byte 1024 and other text: git-lfs reads the first 1024
 # bytes only and takes the blob for a pointer (smudge downloads the object, drops the rest).
 PADDED = STANDARD.ljust(1024) + b"Release notes of the design file.\n" * 51
+# The same far past any plausible size cutoff (1 MiB + 1 byte), and a pointer whose last
+# byte is byte 1024 (fourth review of 67f5a4e: a head of 900 bytes missed it).
+HUGE = STANDARD.ljust(1024) + b"x" * (1024 * 1024 + 1 - 1024)
+AT_THE_END = b" " * (1024 - len(STANDARD)) + STANDARD
 # Each head: whether the scans refuse it, and whether git-lfs 3.4.1 reads it as a pointer
 # ('git lfs pointer --check' exits 0). Every pointer of git-lfs with content is refused;
 # the scans refuse a little more (trailing white space after the URL, no oid or size).
@@ -322,6 +339,8 @@ LFS_HEADS: dict[str, tuple[bytes, bool, bool]] = {
     # git-lfs reads the first 1024 bytes of every blob and file, whatever its size.
     "pointer after 850 bytes of white space": (b" " * 850 + STANDARD, True, True),
     "pointer padded past 1024 bytes, then text": (PADDED, True, True),
+    "pointer padded past 1 MiB, then text": (HUGE, True, True),
+    "pointer ending at byte 1024": (AT_THE_END, True, True),
     "changelog": (CHANGELOG, False, False),
     "other version": (b"version 1.2.3\n", False, False),
     "other spec URL": (STANDARD.replace(b"spec/v1", b"spec/v2"), False, False),
@@ -421,7 +440,10 @@ def run_cli(target: str, tmp_path: Path, checkout: Path, monkeypatch: pytest.Mon
             "one extension first",
             "two extensions first",
             "extension first, CRLF",
+            "pointer after 850 bytes of white space",
+            "pointer ending at byte 1024",
             "pointer padded past 1024 bytes, then text",
+            "pointer padded past 1 MiB, then text",
         )
     ],
 )

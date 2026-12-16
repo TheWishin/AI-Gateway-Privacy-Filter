@@ -1,24 +1,33 @@
 #!/usr/bin/env python3
 """Suppressions of the Python security rules name a reason (SEC-01, SAST gate).
 
-ruff honours ``# noqa: S...`` on a line, ``# ruff: noqa: S...`` for a whole file, its own
-syntax ``# ruff: ignore[S...]`` for a line (on a line of its own: the next line) and the
-range comments ``# ruff: disable[S...]`` ... ``# ruff: enable[S...]`` (an unmatched
-disable lasts to the end of the file), with or without an explanation, and also the old
-codes that it redirects to a security rule (``# noqa: PGH001`` silences S307). The gate
-requires:
+ruff honours ``# noqa: S...`` on a line, ``# ruff: noqa: S...`` and ``# flake8: noqa: S...``
+for a whole file, its own syntax ``# ruff: ignore[S...]`` for a line (on a line of its own:
+the next line), ``# ruff: file-ignore[S...]`` for a whole module (at module scope, at the
+top or the bottom) and the range comments ``# ruff: disable[S...]`` ... ``# ruff:
+enable[S...]`` (an unmatched disable lasts to the end of the file), with or without an
+explanation, and also the old codes that it redirects to a security rule (``# noqa:
+PGH001`` silences S307). The gate requires:
 
 * a line suppression of a security rule (``S`` followed by digits, or a redirected code
   of one) names the rule and a reason after the codes:
   ``# noqa: S105 - recognizer id, not a secret``;
 * no blanket line suppression (``# noqa`` without rule codes); ruff reports it too (rule
   PGH004, selected in the SAST job), but this check does not depend on the configuration;
-* no file-level suppression and no suppression in ruff's own syntax (``ignore``,
-  ``disable``, ``enable``) of a protected rule, and none without rule codes; protected are
-  the security rules, their redirected codes, PGH004 (which reports a blanket ``# noqa``),
-  ``ALL`` and every prefix of one of them (``S``, ``S6``, ``PGH``). A security rule is
-  suppressed with ``# noqa`` and a reason only; a file-wide exception belongs in the
-  reviewed per-file-ignores of pyproject.toml.
+* no file-level suppression and no suppression in ruff's own syntax of a protected rule,
+  and none without rule codes; protected are the security rules, their redirected codes,
+  PGH004 (which reports a blanket ``# noqa``), ``ALL`` and every prefix of one of them
+  (``S``, ``S6``, ``PGH``). A security rule is suppressed with ``# noqa`` and a reason
+  only; a file-wide exception belongs in the reviewed per-file-ignores of pyproject.toml.
+
+The check fails closed instead of listing spellings. Every ``ruff: <keyword>`` directive
+counts, in any case and spacing; for the keywords with codes in brackets that ``ruff rule
+RUF106`` names (ignore, file-ignore, disable, enable) every item must be a plain code
+(``[A-Z]+[0-9]+``: no rule names, which ruff accepts with preview, no empty items), and an
+unknown keyword followed by a bracket or a code is refused. A code list after ``noqa:``
+(line, ``ruff:`` or ``flake8:``) must be canonical, ``CODE`` or ``CODE, CODE``: ruff also
+reads codes after an empty item, after a space or joined to the last code and honours them
+with a mere warning, so such a list is refused whatever the codes.
 
 Every directive in a comment counts: ruff honours ``# noqa: S307`` also after another
 text, such as a misplaced ``# ruff: noqa: E501``. The check reads more than ruff honours:
@@ -51,19 +60,26 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MIN_REASON_LENGTH = 10
 _CODE = r"[A-Z]+[0-9]+"
-_CODES = rf"{_CODE}(?:\s*,\s*{_CODE}|\s+{_CODE})*"
+# A canonical code list: codes separated by a comma with optional spaces. ruff also reads
+# codes after an empty item ("T201,,S307"), after a space and joined to the last code
+# ("T201S307"), and honours them with a mere warning; such a list is refused, whatever the
+# codes.
+_CODES = rf"{_CODE}(?: *, *{_CODE})*"
+_MORE_CODES = re.compile(r"[\s,]*[A-Za-z]+[0-9]")
 FILE_LEVEL = re.compile(rf"#\s*(?:ruff|flake8)\s*:\s*noqa\b(?:\s*:\s*(?P<codes>{_CODES}))?", re.I)
 LINE_LEVEL = re.compile(rf"#\s*noqa\s*:\s*(?P<codes>{_CODES})(?P<rest>.*)$", re.I)
 # Where a line suppression may begin; each one is checked. One without a list of codes
 # after it is a blanket suppression.
 _LINE_DIRECTIVE = re.compile(r"#\s*noqa", re.I)
-# The suppressions in ruff's own syntax: "ruff: disable[...]" up to "ruff: enable[...]"
-# for a range, and "ruff: ignore[...]" for its line (or, on a line of its own, the next
-# one), each after a hash. ruff 0.17.6 honours them in lower case and with full codes only;
-# any case and any token count here.
-RUFF_SUPPRESSION = re.compile(
-    r"#\s*ruff\s*:\s*(?P<kind>disable|enable|ignore)\b\s*(?:\[(?P<codes>[^\]]*))?", re.I
-)
+# Every directive in ruff's own syntax, "ruff: <keyword>", in any case and spacing and
+# after other text (fail closed): the keywords that take codes in brackets are the ones
+# that "ruff rule RUF106" names (a unit test asks ruff); "noqa" is read by FILE_LEVEL; any
+# other keyword is refused if a bracket or a code follows it.
+RUFF_DIRECTIVE = re.compile(r"#\s*ruff\s*:\s*(?P<kind>[\w-]*)", re.I)
+RUFF_CODE_DIRECTIVES = ("ignore", "file-ignore", "disable", "enable")
+_BRACKET = re.compile(r"\s*\[(?P<codes>[^\]]*)")
+_PLAIN_CODE = re.compile(_CODE)
+_ANY_CODE = re.compile(r"[A-Za-z]+[0-9]+")
 REASON = re.compile(r"^\s*[-:]\s*(?P<reason>\S.*?)\s*$")
 SECURITY_CODE = re.compile(r"S[0-9]+")
 # Old codes that ruff redirects to a security rule and honours in a noqa comment, in the
@@ -128,35 +144,76 @@ def _protected_codes(codes: str | None) -> list[str]:
     return found
 
 
+def _irregular(rest: str) -> bool:
+    """Whether ruff reads more codes after a canonical list (empty item, space, joined)."""
+    return _MORE_CODES.match(rest) is not None
+
+
+def _ruff_problem(name: str, line: int, kind: str, after: str) -> str | None:
+    """The violation of one "ruff: <kind>" directive, if any (fail closed)."""
+    bracket = _BRACKET.match(after)
+    if kind not in RUFF_CODE_DIRECTIVES:
+        if bracket is None and _ANY_CODE.search(after) is None:
+            return None
+        return (
+            f"{name}:{line}: ruff: directive with an unknown keyword and rule codes; use "
+            f'"# noqa: <code> - <reason of at least {MIN_REASON_LENGTH} characters>"'
+        )
+    codes = bracket["codes"] if bracket else ""
+    items = [item.strip() for item in codes.split(",")]
+    protected = _protected_codes(codes)
+    if protected or not codes.strip():
+        rules = ", ".join(protected) or "all rules"
+        what = f"suppression of {rules}"
+    elif any(_PLAIN_CODE.fullmatch(item) is None for item in items):
+        what = "suppression with an item that is not a plain rule code"
+    else:
+        return None
+    return (
+        f"{name}:{line}: ruff: {kind} {what}; use "
+        f'"# noqa: <code> - <reason of at least {MIN_REASON_LENGTH} characters>"'
+    )
+
+
 def _directive_problems(name: str, line: int, text: str) -> list[str]:
     """Violations in ``text``, a comment or a line of a notebook cell.
 
-    File-level, range and line suppressions are checked independently, and every line
-    suppression in the text counts (ruff honours ``# noqa: S307`` after other text).
+    File-level, ruff's own and line suppressions are checked independently, and every
+    line suppression in the text counts (ruff honours ``# noqa: S307`` after other text).
     """
     problems: list[str] = []
     for file_level in FILE_LEVEL.finditer(text):
         protected = _protected_codes(file_level["codes"])
-        if file_level["codes"] is None or protected:
+        if _irregular(text[file_level.end() :]):
+            problems.append(
+                f"{name}:{line}: file-level suppression with a code list that is not "
+                'canonical; write "CODE, CODE" (an empty item or joined codes are refused)'
+            )
+        elif file_level["codes"] is None or protected:
             rules = ", ".join(protected) or "all rules"
             problems.append(
                 f"{name}:{line}: file-level suppression of {rules}; use a line "
                 "suppression with a reason or the reviewed per-file-ignores"
             )
-    for directive in RUFF_SUPPRESSION.finditer(text):
-        protected = _protected_codes(directive["codes"])
-        if not (directive["codes"] or "").strip() or protected:
-            rules = ", ".join(protected) or "all rules"
-            problems.append(
-                f"{name}:{line}: ruff: {directive['kind'].lower()} suppression of {rules}; use "
-                f'"# noqa: <code> - <reason of at least {MIN_REASON_LENGTH} characters>"'
-            )
+    for directive in RUFF_DIRECTIVE.finditer(text):
+        kind = directive["kind"].lower()
+        if kind == "noqa":
+            continue
+        problem = _ruff_problem(name, line, kind, text[directive.end() :])
+        if problem is not None:
+            problems.append(problem)
     for start in _LINE_DIRECTIVE.finditer(text):
         line_level = LINE_LEVEL.match(text, start.start())
         if line_level is None:
             problems.append(
                 f"{name}:{line}: blanket suppression without rule codes; name the rule and "
                 f'a reason: "# noqa: <code> - <reason of at least {MIN_REASON_LENGTH} characters>"'
+            )
+            continue
+        if _irregular(line_level["rest"]):
+            problems.append(
+                f"{name}:{line}: suppression with a code list that is not canonical; write "
+                f'"# noqa: <code>, <code> - <reason of at least {MIN_REASON_LENGTH} characters>"'
             )
             continue
         security = _security_codes(line_level["codes"])

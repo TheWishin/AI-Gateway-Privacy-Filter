@@ -694,9 +694,11 @@ def is_lfs_pointer(head: bytes) -> bool:
     line must be ``version <spec URL>`` with one of the URLs that git-lfs accepts. This
     holds for every pointer that git-lfs reads (except the empty file, which git-lfs reads
     as the pointer of the empty object and which hides nothing), also one with extension
-    lines before the version line or padded with white space beyond the bytes read here. It is a little more: blank lines and trailing white space after the URL
-    count too, and the oid and size lines are not needed. Any other first line, such as
-    ``version 2.0: dropped git-lfs support`` at the top of a changelog, is no pointer.
+    lines before the version line, or one followed by white space up to byte
+    LFS_POINTER_HEAD and any content after it. It is a little more: blank lines and trailing
+    white space after the URL count too, and the oid and size lines are not needed. Any
+    other first line, such as ``version 2.0: dropped git-lfs support`` at the top of a
+    changelog, is no pointer.
     """
     text = head[:LFS_POINTER_HEAD].decode("utf-8", errors="replace").lstrip()
     for line in text.split("\n"):

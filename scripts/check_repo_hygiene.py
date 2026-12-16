@@ -6,6 +6,8 @@ The checks protect two project rules that are easy to violate by accident:
 1. Only synthetic data may live in this repository. Any e-mail address outside
    reserved test domains is rejected.
 2. Documentation uses Swiss German spelling ("ss" instead of the sharp s).
+3. No symbolic link is tracked (git mode 120000): ruff does not follow a linked
+   directory, so a link under a source root could hide code from the SAST gate.
 
 The script only reports file, line number and rule name. It never echoes the
 offending text, so a real address that slipped in is not copied into CI logs.
@@ -83,6 +85,15 @@ def tracked_files() -> list[Path]:
     return [REPO_ROOT / name for name in result.stdout.decode().split("\0") if name]
 
 
+def tracked_symlinks() -> list[str]:
+    """The tracked symbolic links (git mode 120000), as paths relative to the root."""
+    result = subprocess.run(
+        ["git", "ls-files", "-s", "-z"], cwd=REPO_ROOT, check=True, capture_output=True
+    )
+    entries = result.stdout.decode().split("\0")
+    return [entry.split("\t", 1)[1] for entry in entries if entry.startswith("120000 ")]
+
+
 def is_allowed_email(address: str, domain: str) -> bool:
     lowered = address.lower()
     domain = domain.lower()
@@ -126,9 +137,12 @@ def check_file(path: Path) -> list[str]:
 
 
 def main() -> int:
-    problems: list[str] = []
+    problems: list[str] = [
+        f"{name}: tracked symbolic link; ruff does not follow a linked directory (SAST gate)"
+        for name in tracked_symlinks()
+    ]
     for path in tracked_files():
-        if path.is_file():
+        if path.is_file() and not path.is_symlink():
             problems.extend(check_file(path))
 
     if problems:

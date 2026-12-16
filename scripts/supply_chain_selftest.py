@@ -17,7 +17,8 @@ security rules there fails), and a blanket noqa (PGH004); the suppression check 
 refuse a suppression without a reason (in a module, with a code that ruff redirects to a
 security rule, in a stub and in two notebook cells, one behind IPython syntax that Python's
 tokenizer reads as a string), a file-level one, a blanket noqa, a range of security rules
-in ruff's own syntax (disable ... enable) and an ignore comment in that syntax; the web
+in ruff's own syntax (disable ... enable), an ignore and a file-ignore comment in that
+syntax and code lists with an empty item or joined codes; the web
 rules (check.mjs) must report each of their rules in a planted component. Clean controls
 must pass.
 Needs ruff and node (22.18 or newer) and the installed web dependencies.
@@ -354,6 +355,17 @@ def selftest_sast(ruff: str, node: str) -> bool:
         ignored.write_text(
             "VALUE = eval(expression)  " + ruff_comment.format("ignore"), encoding="utf-8"
         )
+        # ruff honours a whole-module ignore in its own syntax and code lists with an empty
+        # item or joined codes (fourth review of 67f5a4e).
+        file_ignored = base / "file_ignored.py"
+        file_ignored.write_text(
+            ruff_comment.format("file-ignore") + PLANTED_PYTHON, encoding="utf-8"
+        )
+        irregular = base / "irregular.py"
+        irregular.write_text(
+            "VALUE = eval(expression)  # noqa: T201,,S307\n# ruff" + ": noqa: E501S602\n",
+            encoding="utf-8",
+        )
         blanket_noqa = base / "blanket_noqa.py"
         blanket_noqa.write_text(blanket, encoding="utf-8")
         explained = base / "explained.py"
@@ -362,7 +374,8 @@ def selftest_sast(ruff: str, node: str) -> bool:
         )
         ok &= expect(
             "Python: suppression without a reason (module, redirected code, stub, notebook "
-            "cells), file-level, blanket, range and ignore suppressions",
+            "cells), file-level, blanket, range, ignore and file-ignore suppressions, code "
+            "lists that are not canonical",
             run_script(
                 "check_sast_suppressions.py",
                 str(reasonless),
@@ -372,6 +385,8 @@ def selftest_sast(ruff: str, node: str) -> bool:
                 str(notebook),
                 str(ranged),
                 str(ignored),
+                str(file_ignored),
+                str(irregular),
                 str(blanket_noqa),
             ),
             1,
@@ -385,6 +400,9 @@ def selftest_sast(ruff: str, node: str) -> bool:
                 "ranged.py:1",
                 "ranged.py:11",
                 "ignored.py:1",
+                "file_ignored.py:1",
+                "irregular.py:1",
+                "irregular.py:2",
                 "blanket_noqa.py:5",
             ),
         )

@@ -21,6 +21,7 @@ from tests.unit.supply_chain.support import REPO_ROOT, load_script
 
 suppressions = load_script("check_sast_suppressions")
 selftest = load_script("supply_chain_selftest")
+hygiene = load_script("check_repo_hygiene")
 
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -81,7 +82,7 @@ class TestLineSuppressions:
             "# noqa: S324: cache key only, no security use",
             "# NOQA:S324 - cache key only, no security use",
             "# noqa: E501, S324 - cache key only, no security use",
-            "# noqa: S105 S106 - recognizer ids, not secrets",
+            "# noqa: S105,S106 - recognizer ids, not secrets",
             "# type: ignore[misc]  # noqa: S324 - cache key only, no security use",
         ],
     )
@@ -96,7 +97,7 @@ class TestLineSuppressions:
             "# noqa: S324 - md5",
             "# noqa: S324 cache key only, no security use",
             "# noqa: E501, S324",
-            "# noqa: S105 S106",
+            "# noqa: S105, S106",
         ],
     )
     def test_security_suppression_without_reason_fails(self, comment: str) -> None:
@@ -174,6 +175,49 @@ class TestFileSuppressions:
         assert problems(f"{comment}\nvalue = 1\n") == []
 
 
+# Code lists that ruff 0.17.6 reads past an empty item, a space or a joined code and honours
+# with a mere warning (fourth review of 67f5a4e); refused whatever the codes.
+IRREGULAR_LISTS = [
+    "T201,,S307",
+    "T201S307",
+    "E501S602",
+    "E501 , , S307",
+    "E501,\t,S307",
+    "E501, ,S307",
+    "E501 S307",
+    "E501,,",
+]
+
+
+class TestIrregularCodeLists:
+    @pytest.mark.parametrize("codes", IRREGULAR_LISTS[:-1])
+    def test_line_level_list_that_is_not_canonical_fails(self, codes: str) -> None:
+        for comment in (f"# noqa: {codes}", f"# noqa: {codes} - literal from the test table"):
+            (problem,) = problems(f"value = eval(command)  {comment}\n")
+            assert problem.startswith("probe.py:1: suppression with a code list that is not")
+
+    @pytest.mark.parametrize("codes", IRREGULAR_LISTS[:-1])
+    @pytest.mark.parametrize("tool", ["ruff", "flake8", "RUFF"])
+    def test_file_level_list_that_is_not_canonical_fails(self, codes: str, tool: str) -> None:
+        (problem,) = problems(f"# {tool}: noqa: {codes}\nvalue = 1\n")
+        assert problem.startswith("probe.py:1: file-level suppression with a code list that")
+
+    def test_list_in_a_notebook_cell_fails(self) -> None:
+        text = notebook(
+            ("code", ["value = eval(expression)  # noqa: E501,,S307\n"]),
+            ("code", ["# ruff: noqa: E501S602\n", "run(command, shell=True)\n"]),
+            ("code", ["# flake8: noqa: E501,,S307\n"]),
+        )
+        assert [
+            problem.split(": ", 1)[0] for problem in suppressions.check_file("n.ipynb", text)
+        ] == ["n.ipynb[code cell 1]:1", "n.ipynb[code cell 2]:1", "n.ipynb[code cell 3]:1"]
+
+    @pytest.mark.parametrize("comment", ["# noqa: E501, F401", "# noqa: E501 ,F401", "# noqa:E501"])
+    def test_canonical_list_of_other_rules_passes(self, comment: str) -> None:
+        assert problems(f"value = compute(data)  {comment}\n") == []
+        assert problems(f"{comment.replace('noqa', 'ruff: noqa')}\nvalue = 1\n") == []
+
+
 # The suppressions in ruff's own syntax, as ruff 0.17.6 honours them (checked with the
 # locked ruff, 16.12.2026): a range from a disable comment to an enable comment (an
 # unmatched disable lasts to the end of the file), and an ignore comment for its line or,
@@ -245,11 +289,64 @@ class TestRuffSuppressions:
         assert ": ruff: ignore suppression of " in problem
 
     @pytest.mark.parametrize(
+        ("source", "line"),
+        [
+            # The probe of the fourth review of 67f5a4e: a whole module without S602 and
+            # S307, from the top or the bottom of the module.
+            (f"{ruff_comment('file-ignore', 'S602, S307')}\nvalue = eval(command)\n", 1),
+            (f"value = eval(command)\n{ruff_comment('file-ignore', 'S602, S307')}\n", 2),
+            ("#ruff" + ":file-ignore[S307]\nvalue = eval(command)\n", 1),
+            (f"{ruff_comment('file-ignore', 'PGH001')}\nvalue = eval(command)\n", 1),
+            ("# RUFF" + ": FILE-IGNORE[S307]\nvalue = eval(command)\n", 1),
+        ],
+    )
+    def test_file_ignore_of_a_security_rule_fails(self, source: str, line: int) -> None:
+        (problem,) = problems(source)
+        assert problem.startswith(f"probe.py:{line}: ruff: file-ignore suppression of ")
+
+    @pytest.mark.parametrize(
+        "codes",
+        ["suspicious-eval-usage", "E501, suspicious-eval-usage", "E501,,E502", "E501 E502", "x"],
+    )
+    @pytest.mark.parametrize("kind", ["ignore", "file-ignore", "disable", "enable"])
+    def test_item_that_is_not_a_plain_code_fails(self, kind: str, codes: str) -> None:
+        # Rule names (ruff honours them with preview), empty items and junk: fail closed.
+        (problem,) = problems(f"{ruff_comment(kind, codes)}\nvalue = compute(data)\n")
+        assert f"ruff: {kind} suppression with an item that is not a plain rule code;" in problem
+
+    @pytest.mark.parametrize(
+        "comment",
+        [
+            ruff_comment("file_ignore", "S307"),
+            ruff_comment("ignore-file", "E501"),
+            ruff_comment("", "S307"),
+            "# ruff" + ": exempt S307",
+            "# ruff" + ": silence: E501",
+        ],
+    )
+    def test_unknown_keyword_with_codes_fails(self, comment: str) -> None:
+        (problem,) = problems(f"{comment}\nvalue = compute(data)\n")
+        assert problem.startswith("probe.py:1: ruff: directive with an unknown keyword")
+
+    @pytest.mark.parametrize("comment", ["# ruff" + ": isort: skip_file", "# ruff" + ": see docs"])
+    def test_unknown_keyword_without_codes_passes(self, comment: str) -> None:
+        assert problems(f"{comment}\nvalue = compute(data)\n") == []
+
+    def test_the_check_knows_every_directive_of_ruff(self) -> None:
+        # RUF106 names ruff's directives with codes in brackets; a ruff update that adds
+        # one fails here until the check reads it.
+        text = run_ruff("rule", "RUF106")
+        named = set(re.findall(r"`ruff: ([a-z-]+)`", text))
+        assert named == {"ignore", "file-ignore", "disable", "enable"}
+        assert named <= set(suppressions.RUFF_CODE_DIRECTIVES)
+
+    @pytest.mark.parametrize(
         "comment",
         [
             ruff_comment("disable", "E501"),
             ruff_comment("enable", "E501, SIM102"),
             ruff_comment("ignore", "PLR0913"),
+            ruff_comment("file-ignore", "E501, SIM102"),
         ],
     )
     def test_ruff_suppression_of_other_rules_passes(self, comment: str) -> None:
@@ -264,11 +361,12 @@ class TestRuffSuppressions:
                     "value = eval(expression)\n",
                     ruff_comment("enable", "S307") + "\n",
                 ],
-            )
+            ),
+            ("code", ["value = eval(expression)\n", ruff_comment("file-ignore", "S307")]),
         )
         assert [
             problem.split(": ", 1)[0] for problem in suppressions.check_file("n.ipynb", text)
-        ] == ["n.ipynb[code cell 1]:1", "n.ipynb[code cell 1]:3"]
+        ] == ["n.ipynb[code cell 1]:1", "n.ipynb[code cell 1]:3", "n.ipynb[code cell 2]:2"]
 
     def test_ruff_honours_the_range_and_ignore_comments(self, tmp_path: Path) -> None:
         # The premise of the tests above, asked from the locked ruff.
@@ -277,7 +375,16 @@ class TestRuffSuppressions:
             "plain.py": planted,
             "range.py": f"{ruff_comment('disable', 'S602')}\n{planted}",
             "ignore.py": planted.replace("True)", f"True)  {ruff_comment('ignore', 'S602')}"),
+            "file_top.py": f"{ruff_comment('file-ignore', 'S602')}\n{planted}",
+            "file_bottom.py": f"{planted}{ruff_comment('file-ignore', 'S602')}\n",
+            "file_tight.py": "#ruff" + f":file-ignore[S602]\n{planted}",
         }
+        # The irregular lists, on the line, for the file (ruff and flake8 spelling).
+        for number, codes in enumerate(IRREGULAR_LISTS[:-2]):
+            listed = codes.replace("S307", "S602").replace("T201S", "E501S")
+            sources[f"line_{number}.py"] = planted.replace("True)", f"True)  # noqa: {listed}")
+            sources[f"file_{number}.py"] = f"# ruff: noqa: {listed}\n{planted}"
+            sources[f"flake8_{number}.py"] = f"# flake8: noqa: {listed}\n{planted}"
         for name, source in sources.items():
             (tmp_path / name).write_text(source, encoding="utf-8")
         command = [sys.executable, "-m", "ruff", "check", "--isolated", "--select", "S602"]
@@ -816,6 +923,23 @@ class TestRuffConfiguration:
         ]
         skipped = [name for name in python if name not in checked]
         assert [name for name in skipped if not documented_exclusion(name)] == []
+
+    def test_tracked_symlinks_are_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # ruff does not follow a linked directory: a link under a source root to spikes/
+        # would make that code importable without any S check (fourth review of 67f5a4e).
+        monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+        git = ["git", "-C", str(tmp_path)]
+        subprocess.run([*git, "init", "-q"], check=True)  # noqa: S603 - fixed git command, no shell
+        (tmp_path / "pkg").mkdir()
+        (tmp_path / "pkg" / "evil").symlink_to("../spikes")
+        subprocess.run([*git, "add", "pkg/evil"], check=True)  # noqa: S603 - fixed git command, no shell
+        monkeypatch.setattr(hygiene, "REPO_ROOT", tmp_path)
+        assert hygiene.tracked_symlinks() == ["pkg/evil"]
+        assert hygiene.main() == 1
+        monkeypatch.setattr(hygiene, "REPO_ROOT", REPO_ROOT)
+        assert hygiene.tracked_symlinks() == []
 
     def test_pyproject_is_the_only_ruff_configuration(self) -> None:
         # ruff uses the closest configuration of each file: a ruff.toml, a .ruff.toml or a
