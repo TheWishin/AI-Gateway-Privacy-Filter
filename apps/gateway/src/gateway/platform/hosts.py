@@ -7,6 +7,10 @@ DNS rebinding from turning a foreign web page into a same-origin client of the g
 
 Names are compared in canonical form: lower case, without a trailing dot, IPv6 without brackets
 in compressed notation. Header values never appear in errors or logs.
+
+``Origin`` (CS-05): with ``Sec-Fetch-Site: same-origin`` any allowed host with any port is enough
+(``origin_allowed``); without Fetch Metadata the origin must be exactly the request's own
+(``is_request_origin``).
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ _PORT: Final = re.compile(r"[0-9]{1,5}")
 #: One DNS label; ``_`` is tolerated because container service names may contain it.
 _LABEL: Final = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
 _MAX_NAME_LENGTH: Final = 253
-_WEB_SCHEMES: Final = frozenset({"http", "https"})
+_DEFAULT_PORTS: Final = {"http": 80, "https": 443}
 
 
 class Authority(NamedTuple):
@@ -96,16 +100,35 @@ def host_allowed(host_header: str, allowed: frozenset[str]) -> bool:
     return authority is not None and authority.host in allowed
 
 
-def origin_allowed(origin: str, allowed: frozenset[str]) -> bool:
-    """Is ``origin`` an origin the gateway serves: ``http`` or ``https``, an allowed host, any
-    port? ``null`` and anything with credentials, path, query or fragment are not.
-
-    Any port, as for the ``Host`` header: the Vite dev server (another port) proxies to the
-    gateway, and a container port can be published under another number. Pages on other local
-    ports are kept out by ``Sec-Fetch-Site`` and the CSRF token, not by this check (ADR-023
-    AB-2)."""
+def _origin(origin: str) -> tuple[str, Authority] | None:
+    """Scheme and authority of a serialized origin; ``None`` for ``null``, other schemes and
+    anything with credentials, path, query or fragment."""
     scheme, separator, authority = origin.partition("://")
-    if separator != "://" or scheme not in _WEB_SCHEMES:
-        return False
+    if separator != "://" or scheme not in _DEFAULT_PORTS:
+        return None
     parsed = parse_authority(authority)
-    return parsed is not None and parsed.host in allowed
+    return None if parsed is None else (scheme, parsed)
+
+
+def origin_allowed(origin: str, allowed: frozenset[str]) -> bool:
+    """Does ``origin`` name a host the gateway serves: ``http`` or ``https``, an allowed host, any
+    port? ``null`` and anything with credentials, path, query or fragment do not.
+
+    Any port is enough only together with ``Sec-Fetch-Site: same-origin``, which the browser
+    sets when page and request share one origin: the Vite dev server (another port) proxies to
+    the gateway and rewrites ``Host``, while ``Origin`` keeps its own port (ADR-023 AB-2)."""
+    parsed = _origin(origin)
+    return parsed is not None and parsed[1].host in allowed
+
+
+def is_request_origin(origin: str, host_header: str, scheme: str) -> bool:
+    """Is ``origin`` exactly the origin of the request: its ``scheme`` and the host and port of
+    its ``Host`` header (a missing port is the scheme's default port)? CS-05 for browsers
+    without Fetch Metadata, where no ``Sec-Fetch-Site`` vouches for the origin."""
+    parsed = _origin(origin)
+    host = parse_authority(host_header)
+    if parsed is None or host is None or parsed[0] != scheme:
+        return False
+    default = _DEFAULT_PORTS[scheme]
+    authority = parsed[1]
+    return authority.host == host.host and (authority.port or default) == (host.port or default)

@@ -8,6 +8,7 @@ from gateway.platform.hosts import (
     Authority,
     canonical_host,
     host_allowed,
+    is_request_origin,
     origin_allowed,
     parse_authority,
 )
@@ -133,6 +134,45 @@ def test_allowed_origins(origin: str) -> None:
 )
 def test_foreign_or_malformed_origins_are_refused(origin: str) -> None:
     assert not origin_allowed(origin, ALLOWED)
+
+
+@pytest.mark.parametrize(
+    ("origin", "host", "scheme"),
+    [
+        ("http://127.0.0.1:8080", "127.0.0.1:8080", "http"),
+        ("http://localhost:8080", "LOCALHOST:8080", "http"),
+        ("http://localhost.:8080", "localhost:8080", "http"),
+        ("http://[::1]:8080", "[0:0:0:0:0:0:0:1]:8080", "http"),
+        ("http://127.0.0.1:9090", "127.0.0.1:9090", "http"),  # container port published as 9090
+        ("http://testserver", "testserver", "http"),
+        ("http://127.0.0.1", "127.0.0.1:80", "http"),  # default port written out or not
+        ("https://gateway.localhost", "gateway.localhost:443", "https"),
+    ],
+)
+def test_request_origin_is_exactly_the_own_origin(origin: str, host: str, scheme: str) -> None:
+    assert is_request_origin(origin, host, scheme)
+
+
+@pytest.mark.parametrize(
+    ("origin", "host", "scheme"),
+    [
+        ("http://127.0.0.1:3000", "127.0.0.1:8080", "http"),  # page of another local service
+        ("http://127.0.0.1:5173", "127.0.0.1:8080", "http"),  # Vite proxy, no Fetch Metadata
+        ("http://127.0.0.1", "127.0.0.1:8080", "http"),
+        ("http://localhost:8080", "127.0.0.1:8080", "http"),  # another name is another origin
+        ("https://127.0.0.1:8080", "127.0.0.1:8080", "http"),  # another scheme
+        ("https://127.0.0.1", "127.0.0.1", "http"),  # page on 443, gateway on 80
+        ("http://rebind.attacker.example:8080", "127.0.0.1:8080", "http"),
+        ("null", "127.0.0.1:8080", "http"),
+        ("http://127.0.0.1:8080/", "127.0.0.1:8080", "http"),
+        ("http://user@127.0.0.1:8080", "127.0.0.1:8080", "http"),
+        ("http://127.0.0.1:8080", "", "http"),
+        ("http://127.0.0.1:8080", "127.0.0.1:8080, evil.example", "http"),
+        ("ws://127.0.0.1:8080", "127.0.0.1:8080", "ws"),
+    ],
+)
+def test_other_origins_are_not_the_request_origin(origin: str, host: str, scheme: str) -> None:
+    assert not is_request_origin(origin, host, scheme)
 
 
 @pytest.mark.parametrize(

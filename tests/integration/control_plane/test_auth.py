@@ -213,9 +213,19 @@ def test_every_login_gets_a_new_session_and_revokes_the_presented_one(
             "Origin": "http://127.0.0.1:5173",
             "Sec-Fetch-Site": "same-origin",
         },
+        # Browser without Fetch Metadata on a container port published under another number:
+        # Host and Origin carry the same port.
+        {"Host": "127.0.0.1:9090", "Origin": "http://127.0.0.1:9090"},
         {},  # no browser: curl, scripts
     ],
-    ids=["browser", "fetch-metadata-only", "origin-only", "vite-dev-proxy", "no-browser"],
+    ids=[
+        "browser",
+        "fetch-metadata-only",
+        "origin-only",
+        "vite-dev-proxy",
+        "published-port-origin-only",
+        "no-browser",
+    ],
 )
 def test_login_from_the_console_or_without_browser_is_accepted(
     client: TestClient, headers: dict[str, str]
@@ -253,6 +263,9 @@ def test_cross_site_text_posts_do_not_lock_the_admin_out(client: TestClient) -> 
         ("multipart/form-data; boundary=x", {"Origin": "https://evil.example"}, 403),
         ("application/json", {"Origin": "http://127.0.0.1.attacker.example:8080"}, 403),
         ("application/json", {"Origin": "null"}, 403),
+        # Page of another local service in a browser without Fetch Metadata (CS-05).
+        ("text/plain", {"Origin": "http://testserver:3000"}, 403),
+        ("application/json", {"Host": "127.0.0.1:8080", "Origin": "http://127.0.0.1:3000"}, 403),
         ("text/plain", {}, 415),  # no browser, wrong type
         ("application/x-www-form-urlencoded", SAME_ORIGIN_HEADERS, 415),
     ],
@@ -477,6 +490,12 @@ def test_cross_site_fetch_metadata_is_403(admin: AdminClient) -> None:
         {"Origin": "https://evil.example"},
         {"Origin": "http://127.0.0.1.attacker.example:8080"},
         {"Sec-Fetch-Site": "same-origin", "Origin": "https://evil.example"},
+        # Without Fetch Metadata the Origin must be exactly the request's own (CS-05).
+        {"Origin": "http://testserver:3000"},
+        {"Host": "127.0.0.1:8080", "Origin": "http://127.0.0.1:3000"},
+        {"Host": "127.0.0.1:8080", "Origin": "http://127.0.0.1:5173"},
+        {"Host": "127.0.0.1:8080", "Origin": "http://localhost:8080"},
+        {"Origin": "https://testserver"},
         {},
     ],
     ids=[
@@ -487,6 +506,11 @@ def test_cross_site_fetch_metadata_is_403(admin: AdminClient) -> None:
         "foreign-origin",
         "lookalike-origin",
         "same-origin-but-foreign-origin",
+        "other-port-without-fetch-metadata",
+        "other-local-service-without-fetch-metadata",
+        "vite-dev-proxy-without-fetch-metadata",
+        "other-name-without-fetch-metadata",
+        "other-scheme-without-fetch-metadata",
         "neither-header",
     ],
 )
@@ -527,8 +551,19 @@ def test_ol_t15_mutation_with_valid_token_is_refused(
         {"Origin": "http://testserver"},  # browser without Fetch Metadata
         SAME_ORIGIN_HEADERS,
         {"Sec-Fetch-Site": "same-origin", "Origin": "http://127.0.0.1:5173"},  # Vite dev proxy
+        {"Host": "127.0.0.1:8080", "Origin": "http://127.0.0.1:8080"},
+        {"Host": "127.0.0.1:9090", "Origin": "http://127.0.0.1:9090"},  # published port
+        {"Host": "[::1]:8080", "Origin": "http://[0:0:0:0:0:0:0:1]:8080"},
     ],
-    ids=["fetch-metadata", "origin", "both", "vite-dev-proxy"],
+    ids=[
+        "fetch-metadata",
+        "origin",
+        "both",
+        "vite-dev-proxy",
+        "loopback-origin-only",
+        "published-port-origin-only",
+        "ipv6-origin-only",
+    ],
 )
 def test_same_origin_mutation_with_valid_token_passes(
     admin: AdminClient, headers: dict[str, str]

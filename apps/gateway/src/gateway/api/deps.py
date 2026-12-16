@@ -29,7 +29,7 @@ from gateway.application.services import Services
 from gateway.domain.auth import Principal
 from gateway.domain.stores import StoreError
 from gateway.platform.errors import ErrorCode, ErrorReason, GatewayError
-from gateway.platform.hosts import origin_allowed
+from gateway.platform.hosts import is_request_origin, origin_allowed
 
 #: Cookie name with ``Secure``; the ``__Host-`` prefix pins Path=/ and forbids Domain.
 SECURE_SESSION_COOKIE: Final = "__Host-gw_session"
@@ -95,10 +95,17 @@ def _session(request: Request, services: Services) -> AdminSession:
     return session
 
 
+def _is_request_origin(request: Request, origin: str) -> bool:
+    hosts = request.headers.getlist("host")
+    return len(hosts) == 1 and is_request_origin(origin, hosts[0], request.url.scheme)
+
+
 def check_request_origin(request: Request, services: Services, *, required: bool) -> None:
     """Fetch Metadata and ``Origin`` (CS-05). ``Sec-Fetch-Site``, when sent, must be
-    ``same-origin``; ``Origin``, when sent, must be an origin the gateway serves (http or
-    https, allowed host, any port), never ``null``. With ``required`` (every cookie-based
+    ``same-origin``. ``Origin``, when sent, is never ``null`` and must name an allowed host
+    (http or https). With ``Sec-Fetch-Site: same-origin`` any port is enough (the Vite dev
+    server proxies from its own port); without it ``Origin`` must be exactly the request's own
+    origin: scheme, host and port of the ``Host`` header. With ``required`` (every cookie-based
     mutation) a request with neither header is refused as well; the login leaves it out
     because a client without a browser sends neither. Raises 403 ``CSRF_CHECK_FAILED``.
     Header values never appear in errors or logs."""
@@ -109,6 +116,8 @@ def check_request_origin(request: Request, services: Services, *, required: bool
     if fetch_site and fetch_site[0] != "same-origin":
         raise _csrf_failed()
     if origin and not origin_allowed(origin[0], services.settings.allowed_hosts):
+        raise _csrf_failed()
+    if origin and not fetch_site and not _is_request_origin(request, origin[0]):
         raise _csrf_failed()
     if required and not fetch_site and not origin:
         raise _csrf_failed()
