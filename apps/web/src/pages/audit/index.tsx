@@ -116,6 +116,9 @@ export default function AuditPage() {
   const events = page?.events ?? [];
   const filtered = stream === "request" ? filter !== "" : eventFilter !== "";
   function changeStream(next: Stream) {
+    // Drop the rows of the other stream at once, so that they never show in the new layout.
+    setPage(null);
+    setLoading(true);
     setFilter("");
     setEventFilter("");
     setStream(next);
