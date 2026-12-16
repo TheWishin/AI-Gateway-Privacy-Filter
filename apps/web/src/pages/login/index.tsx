@@ -1,13 +1,17 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError } from "../../api/client";
+import { LoginFooter } from "../../components/About";
 import { DemoBanner } from "../../components/DemoBanner";
 import { AppMark } from "../../components/Icon";
 import { useSession } from "../../session";
 import { de } from "../../texts/de";
 import { plural } from "../../texts/format";
 
-/** Login: small native sign-in panel (D1-15). Local demo access, no SSO. */
+/**
+ * Login: small native sign-in panel (D1-15). Local demo access, no SSO. The footer line names
+ * the maker and links to lelu.one.
+ */
 export default function LoginPage() {
   const { signIn, signedOutReason } = useSession();
   const [password, setPassword] = useState("");
@@ -99,6 +103,7 @@ export default function LoginPage() {
           <p>{de.login.aboutCoverage}</p>
         </details>
       </main>
+      <LoginFooter />
     </div>
   );
 }

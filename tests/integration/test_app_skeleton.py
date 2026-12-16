@@ -18,6 +18,7 @@ def test_security_headers_on_every_response(bare_client: TestClient) -> None:
         assert response.headers["x-content-type-options"] == "nosniff"
         assert response.headers["referrer-policy"] == "no-referrer"
         assert response.headers["cache-control"] == "no-store"
+        assert response.headers["x-dns-prefetch-control"] == "off"
         assert response.headers["x-request-id"].startswith("req_")
         assert "server" not in response.headers
 
