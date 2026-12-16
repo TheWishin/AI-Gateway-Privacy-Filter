@@ -30,6 +30,10 @@ OLLAMA_INTERNAL_HOSTS: Final = frozenset({"ollama"})
 #: Internal network of the classifier in compose.yaml (network ``classifier``). Besides loopback,
 #: which is always allowed, the classifier adapter connects only to addresses in these networks.
 DEFAULT_OLLAMA_ALLOWED_CIDRS: Final = ("10.213.89.0/28",)
+#: Upper bound of ``GATEWAY_OLLAMA_MAX_PARALLEL``. The classifier gate admits twice as many
+#: calls (running plus waiting, so at most 16), and each holds one of the 40 worker threads that
+#: Starlette shares with ``/health/live`` and the admin routes (review of PR #47, F2).
+MAX_OLLAMA_PARALLEL: Final = 8
 
 ClassifierKind = Literal["heuristic", "ollama"]
 
@@ -90,6 +94,13 @@ class Settings:
     ollama_timeout_s: float = 20.0
     #: Networks (CIDR) besides loopback whose addresses may serve the classifier.
     ollama_allowed_cidrs: tuple[str, ...] = DEFAULT_OLLAMA_ALLOWED_CIDRS
+    #: Classifier calls at a time (the runtime's ``OLLAMA_NUM_PARALLEL``); as many may wait,
+    #: any further call gets 503 at once (security review dos-limits-02). At most
+    #: ``MAX_OLLAMA_PARALLEL``.
+    ollama_max_parallel: int = 1
+    #: Time budget for all classifier calls of one request, waiting included (ADR-003 start
+    #: value 10 s, INV-LAI-10, dos-limits-02). Only with ``classifier`` ``ollama``.
+    classifier_deadline_s: float = 10.0
     #: ``Secure`` flag on cookies. Off only when bound to a loopback address (ADR-023 AB-2).
     cookie_secure: bool = True
     #: Canonical host names the gateway answers under, each with any port (ADR-023 AB-10).
@@ -138,6 +149,27 @@ def _float(environ: Mapping[str, str], name: str, default: float, low: float, hi
     if not low <= value <= high:
         raise ConfigError(f"{name} muss zwischen {low:g} und {high:g} liegen.")
     return value
+
+
+_MAX_INT_DIGITS: Final = 9
+
+
+def _int(
+    environ: Mapping[str, str], name: str, default: int, low: int, high: int, *, why: str = ""
+) -> int:
+    raw = environ.get(name)
+    if raw is None or raw == "":
+        return default
+    value = raw.strip()
+    # At most 9 digits: int() of a very long digit string raises a plain ValueError (Python's
+    # limit on int-string conversion) instead of the refusal below.
+    if (
+        not (value.isascii() and value.isdigit())
+        or len(value) > _MAX_INT_DIGITS
+        or not low <= int(value) <= high
+    ):
+        raise ConfigError(f"{name} muss eine ganze Zahl zwischen {low} und {high} sein.{why}")
+    return int(value)
 
 
 def _allowed_hosts(environ: Mapping[str, str], bind_host: str) -> frozenset[str]:
@@ -252,7 +284,13 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
 
     bind_host = env.get("GATEWAY_BIND_HOST", "127.0.0.1").strip() or "127.0.0.1"
     port_raw = env.get("GATEWAY_PORT", "8080")
-    if not port_raw.isdigit() or not 1 <= int(port_raw) <= 65535:
+    # ASCII digits only and at most 5 of them: str.isdigit() also accepts superscripts and
+    # other scripts, and int() of a very long digit string raises a plain ValueError.
+    if (
+        not (port_raw.isascii() and port_raw.isdigit())
+        or len(port_raw) > 5
+        or not 1 <= int(port_raw) <= 65535
+    ):
         raise ConfigError("GATEWAY_PORT muss eine Portnummer zwischen 1 und 65535 sein.")
 
     classifier = env.get("GATEWAY_CLASSIFIER", "heuristic").strip() or "heuristic"
@@ -318,6 +356,18 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         ollama_digest=ollama_digest,
         ollama_timeout_s=_float(env, "GATEWAY_OLLAMA_TIMEOUT_S", 20.0, 1.0, 120.0),
         ollama_allowed_cidrs=ollama_allowed_cidrs,
+        ollama_max_parallel=_int(
+            env,
+            "GATEWAY_OLLAMA_MAX_PARALLEL",
+            1,
+            1,
+            MAX_OLLAMA_PARALLEL,
+            why=(
+                " Laufende und wartende Klassifiziereraufrufe (zusammen bis doppelt so viele) "
+                "belegen je einen Worker-Thread, den auch /health/live und die Konsole brauchen."
+            ),
+        ),
+        classifier_deadline_s=_float(env, "GATEWAY_CLASSIFIER_DEADLINE_S", 10.0, 1.0, 120.0),
         cookie_secure=cookie_secure,
         allowed_hosts=_allowed_hosts(env, bind_host),
         published_on_loopback_only=loopback_published,

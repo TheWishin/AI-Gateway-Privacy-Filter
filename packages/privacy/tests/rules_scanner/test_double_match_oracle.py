@@ -11,11 +11,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from unittest import mock
 
-from gw_privacy import rules
+from gw_privacy import pipeline, rules
+from gw_privacy import policy as policy_engine
+from gw_privacy.heuristics import HeuristicDetector
 from gw_privacy.normalize import normalize
+from gw_privacy.policy.defaults import default_policy_document
 from gw_privacy.rules._common import Candidate, ean13_valid, match_view
-from gw_privacy.rules._numbers import _AHV, _AHV_LOOSE, RECOGNIZER_AHV, find_ahv
-from gw_privacy.types import Certainty, EntityType
+from gw_privacy.rules._numbers import _AHV, _AHV_LOOSE, RECOGNIZER_AHV, RECOGNIZER_IBAN, find_ahv
+from gw_privacy.types import Action, BlockReason, Certainty, EntityType
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
@@ -215,3 +218,57 @@ def test_ahv_digits_inside_a_valid_iban_stay_one_iban_finding() -> None:
         (EntityType.IBAN, grouped(CH_IBAN_WITH_AHV)),
         (EntityType.CH_AHV, f"{AHV_COMPACT[:4]} {AHV_COMPACT[4:]}"),
     ]
+
+
+# --------------------------------------------------------------------------------------
+# Regression cases for two mutants the oracle tests above let pass (review of the change)
+# --------------------------------------------------------------------------------------
+
+
+def _iban_with_dotted_ahv(value: str) -> str:
+    """A Swiss IBAN written with the AHV number of its account part in the dotted AHV form:
+    the AHV recognizer finds it inside the IBAN span."""
+    assert value[8:] == AHV_COMPACT
+    return f"{value[:4]} {value[4:8]} {ahv_dotted(value[8:])}"
+
+
+def test_valid_ahv_inside_a_heuristic_iban_stays_an_ahv_finding_and_blocks() -> None:
+    """Only a valid IBAN swallows the AHV digits of its account part. With wrong check digits
+    the IBAN is a heuristic finding and the valid AHV number stays a finding of its own, so
+    the request is blocked. Kills the mutant that lets every IBAN candidate swallow AHV
+    matches (without ``item.certainty is Certainty.CONFIRMED``), which weakens detection."""
+    broken = _iban_with_dotted_ahv(broken_iban("CH", "0000" + AHV_COMPACT))
+    valid = _iban_with_dotted_ahv(CH_IBAN_WITH_AHV)
+    policy = policy_engine.parse_policy(
+        default_policy_document(), policy_id="pol-oracle", version=1
+    )
+    detector = HeuristicDetector()
+
+    text = f"Konto {broken} bitte prüfen"
+    findings = [(f.entity, f.certainty, text[f.start : f.end]) for f in rules.scan(text)]
+    assert findings == [
+        (EntityType.IBAN, Certainty.HEURISTIC, broken),
+        (EntityType.CH_AHV, Certainty.CONFIRMED, ahv_dotted(AHV_COMPACT)),
+    ]
+    result = pipeline.inspect([text], policy, detector)
+    assert result.decision is Action.BLOCK
+    assert result.block_reason is BlockReason.POLICY
+
+    # Control: the same digits inside the valid IBAN stay one IBAN finding, no block.
+    text = f"Konto {valid} bitte prüfen"
+    findings = [(f.entity, f.certainty, text[f.start : f.end]) for f in rules.scan(text)]
+    assert findings == [(EntityType.IBAN, Certainty.CONFIRMED, valid)]
+    assert pipeline.inspect([text], policy, detector).decision is not Action.BLOCK
+
+
+def test_ahv_inside_the_outer_of_two_nested_valid_ibans_is_dropped() -> None:
+    """Containment uses the running maximum of the IBAN ends: the later-starting inner IBAN
+    ends before the AHV match ends, the outer IBAN still contains it. Kills the mutant that
+    compares with the end of the last IBAN starting at or before the AHV match only."""
+    outer = Candidate(0, 40, EntityType.IBAN, Certainty.CONFIRMED, RECOGNIZER_IBAN)
+    inner = Candidate(5, 20, EntityType.IBAN, Certainty.CONFIRMED, RECOGNIZER_IBAN)
+    inside = Candidate(10, 30, EntityType.CH_AHV, Certainty.CONFIRMED, RECOGNIZER_AHV)
+    for candidates in ([outer, inner, inside], [inside, inner, outer]):
+        result = rules._without_double_matches(list(candidates), 50)
+        assert sorted(result, key=lambda item: item.start) == [outer, inner]
+        assert set(result) == set(_oracle_without_double_matches(list(candidates), 50))
