@@ -35,14 +35,19 @@ from urllib.request import Request
 import httpx
 from gw_inference.transport import CallBudget, DeadlineTransport, deadline_scope
 
-from gateway.domain.providers import CanonicalRequest, ProviderError, ProviderReason
+from gateway.domain.providers import (
+    MAX_TOKEN_COUNT,
+    CanonicalRequest,
+    ProviderError,
+    ProviderReason,
+)
 from gateway.domain.stores import ProviderSecretStore
 
 MAX_RESPONSE_BYTES: Final = 1024 * 1024
 MAX_REQUEST_BYTES: Final = 1024 * 1024
-#: Upper bound for the answer text (A-CAN-06) and plausibility bound for token counts (A-CAN-07).
+#: Upper bound for the answer text (A-CAN-06). The plausibility bound for token counts
+#: (A-CAN-07) is ``MAX_TOKEN_COUNT`` of the domain, which the data path checks as well.
 MAX_RESPONSE_CHARS: Final = 65_536
-MAX_TOKEN_COUNT: Final = 10_000_000
 #: Output token limit of the data plane (Master section 06).
 MAX_OUTPUT_TOKENS: Final = 2048
 MAX_JSON_DEPTH: Final = 32

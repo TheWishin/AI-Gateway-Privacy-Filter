@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import pytest
-from gateway.platform.config import ConfigError, load_settings
+from gateway.application.control.login import password_accepted
+from gateway.platform.config import MAX_ADMIN_PASSWORD_LENGTH, ConfigError, load_settings
 from gateway.platform.hosts import LOOPBACK_HOSTS
 
 from tests.conftest import TEST_ENV
@@ -50,6 +51,27 @@ def test_invalid_settings_abort(change: dict[str, str], fragment: str) -> None:
         load_settings(env)
     assert fragment in str(info.value)
     assert "test-only" not in str(info.value)
+
+
+def test_admin_password_longer_than_the_login_accepts_aborts_without_the_value() -> None:
+    """The login accepts 1 to 256 characters: a longer configured password could never log in,
+    so the start refuses it with a fixed message."""
+    overlong = "test-only-" + "p" * MAX_ADMIN_PASSWORD_LENGTH
+    with pytest.raises(ConfigError) as info:
+        load_settings(dict(TEST_ENV, GATEWAY_ADMIN_PASSWORD=overlong))
+    assert str(info.value) == (
+        "GATEWAY_ADMIN_PASSWORD ist länger als 256 Zeichen. Die Anmeldung nimmt höchstens "
+        "256 Zeichen an. Setzen Sie ein kürzeres Passwort."
+    )
+    assert "test-only" not in str(info.value)
+    assert "p" * 20 not in str(info.value)
+
+
+def test_admin_password_of_the_maximum_length_starts_and_can_log_in() -> None:
+    value = "test-only-" + "p" * (MAX_ADMIN_PASSWORD_LENGTH - len("test-only-"))
+    assert len(value) == MAX_ADMIN_PASSWORD_LENGTH
+    settings = load_settings(dict(TEST_ENV, GATEWAY_ADMIN_PASSWORD=value))
+    assert password_accepted(value, settings.admin_password)
 
 
 def test_non_loopback_bind_needs_the_loopback_publication_flag() -> None:

@@ -11,7 +11,11 @@ from collections.abc import Callable
 
 from fastapi import FastAPI
 
-from gateway.adapters.detection import build_classifier_probe, build_detector
+from gateway.adapters.detection import (
+    build_classifier_probe,
+    build_detector,
+    build_privacy_canary,
+)
 from gateway.adapters.persistence.sqlite import build_stores
 from gateway.adapters.providers import build_provider_registry
 from gateway.adapters.providers.registry import REAL_PROVIDERS
@@ -88,6 +92,10 @@ def build_services(settings: Settings) -> Services:
         # does not stop the start (compose starts both services together); /health/ready stays
         # 503 and every request fails closed until the check passes.
         classifier_ready()
+    privacy_ready = build_privacy_canary(detector)
+    if privacy_ready is not None:
+        # Same at start: a broken check logs component_not_ready (event name only) right away.
+        privacy_ready()
     return Services(
         settings=settings,
         secrets=secrets,
@@ -95,6 +103,7 @@ def build_services(settings: Settings) -> Services:
         providers=providers,
         detector=detector,
         classifier_ready=classifier_ready,
+        privacy_ready=privacy_ready,
     )
 
 
