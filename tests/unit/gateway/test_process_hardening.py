@@ -2,7 +2,8 @@
 
 The policy is tested with fakes for the platform, the ``resource`` module and ``prctl``; the
 pytest process itself is never changed. One test starts ``gateway.main.run`` in a child process
-with an unlimited core limit, as Docker hands it over, and reads limit and flag back.
+with an unlimited core limit, as Docker hands it over, reads limit and flag back and checks that
+the web stack was not imported before the hardening ran.
 """
 
 from __future__ import annotations
@@ -137,20 +138,46 @@ def test_refusal_names_control_and_start_check_only() -> None:
     assert "START_SWAP_COREDUMP" in text
 
 
+#: Loaded only after the hardening: the web stack takes about half a second to import and loads
+#: native extensions while the environment already holds admin password, pepper and provider
+#: keys (review of secrets-ci-ops-01).
+LOADED_AFTER_HARDENING = (
+    "gateway.bootstrap",
+    "uvicorn",
+    "fastapi",
+    "starlette",
+    "sqlalchemy",
+    "pydantic",
+    "pydantic_core",
+    "httpx",
+    "gw_privacy",
+    "gw_inference",
+    "_ssl",
+    "_sqlite3",
+)
+
 #: Runs in a child process: raise the inherited soft limit to the hard limit (Docker hands
-#: containers an unlimited one), start ``gateway.main.run`` and report the state at the moment
-#: uvicorn would open the port. Nothing binds.
+#: containers an unlimited one), start ``gateway.main.run``, note which of the modules above
+#: are loaded when the hardening starts, and report the state at the moment uvicorn would open
+#: the port. Nothing binds.
 CHILD = """
 import ctypes, json, resource, sys
 _, hard = resource.getrlimit(resource.RLIMIT_CORE)
 resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
 from gateway import main
+state = {}
+harden = main.disable_core_dumps
 def report(app, **kwargs):
-    state = {"limit": list(resource.getrlimit(resource.RLIMIT_CORE))}
+    state["limit"] = list(resource.getrlimit(resource.RLIMIT_CORE))
     if sys.platform.startswith("linux"):
         state["dumpable"] = ctypes.CDLL(None, use_errno=True).prctl(3, 0, 0, 0, 0)
     print(json.dumps(state))
-main.uvicorn.run = report
+def harden_and_watch():
+    state["loaded"] = sorted(name for name in MODULES if name in sys.modules)
+    harden()
+    import uvicorn
+    uvicorn.run = report
+main.disable_core_dumps = harden_and_watch
 main.run()
 """
 
@@ -159,8 +186,9 @@ main.run()
 def test_started_gateway_has_core_limit_zero_and_is_not_dumpable(tmp_path: Path) -> None:
     env = {key: value for key, value in os.environ.items() if not key.startswith("GATEWAY_")}
     env.update(TEST_ENV, GATEWAY_DATABASE_PATH=str(tmp_path / "gateway.sqlite3"))
+    script = f"MODULES = {LOADED_AFTER_HARDENING!r}\n{CHILD}"
     result = subprocess.run(  # noqa: S603 - the test interpreter with a fixed script
-        [sys.executable, "-c", CHILD],
+        [sys.executable, "-c", script],
         env=env,
         capture_output=True,
         text=True,
@@ -169,6 +197,7 @@ def test_started_gateway_has_core_limit_zero_and_is_not_dumpable(tmp_path: Path)
     )
     assert result.returncode == 0, result.stderr
     state = json.loads(result.stdout.strip().splitlines()[-1])
+    assert state["loaded"] == []
     assert state["limit"] == [0, 0]
     if sys.platform.startswith("linux"):
         assert state["dumpable"] == 0

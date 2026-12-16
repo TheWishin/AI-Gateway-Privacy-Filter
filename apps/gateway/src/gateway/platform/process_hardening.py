@@ -2,8 +2,11 @@
 
 A core dump holds the whole process memory: raw text from before pseudonymisation, provider
 keys, the admin password and the key pepper. ``gateway.main.run`` calls ``disable_core_dumps``
-first, before the configuration is loaded and before a port is open, so no request text can
-exist yet.
+first, before the web stack is imported, before the configuration is loaded and before a port
+is open, so no request text can exist yet. Before it run only the interpreter start and the
+import of ``gateway.main``, which needs the standard library only; the environment already holds
+the secrets then, and in the container ``ulimits core: 0`` from compose.yaml covers this window.
+This module therefore imports nothing outside the standard library.
 
 - Linux: ``RLIMIT_CORE`` soft and hard 0 and ``prctl(PR_SET_DUMPABLE, 0)``, both read back. The
   kernel writes no core for a process that is not dumpable, not even to a pipe handler such as

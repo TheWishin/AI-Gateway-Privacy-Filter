@@ -19,7 +19,8 @@ import pytest
 from tests.conftest import REPO_ROOT
 
 #: Git-ignored files that hold secrets or local data, at the root and inside the folders that
-#: the Dockerfile copies whole (apps/gateway, packages/*, tools/fake_provider, apps/web).
+#: the Dockerfile copies whole (apps/gateway, packages/*, tools/fake_provider, apps/web). Editor
+#: folders count: run configurations there can hold provider keys as environment settings.
 SECRET_AND_DATA_PATHS = (
     ".env",
     "apps/gateway/.env",
@@ -36,6 +37,9 @@ SECRET_AND_DATA_PATHS = (
     "packages/privacy/secrets/token.txt",
     "data/local/sample.jsonl",
     "packages/inference/models/classifier.gguf",
+    "packages/inference/models/pytorch_model.bin",
+    "packages/inference/models/blobs/sha256-synthetic",
+    "models/manifests/registry/library/demo/latest",
     "packages/inference/weights.safetensors",
     "packages/inference/model.onnx",
     "apps/gateway/server.log",
@@ -44,6 +48,16 @@ SECRET_AND_DATA_PATHS = (
     "infra/.terraform/state.json",
     "infra/terraform.tfstate",
     "infra/terraform.tfstate.backup",
+    "apps/gateway/.idea/workspace.xml",
+    "apps/gateway/.vscode/launch.json",
+    "apps/web/.vscode/settings.json",
+    "packages/privacy/.venv/pyvenv.cfg",
+    "tools/fake_provider/venv/pyvenv.cfg",
+    "packages/privacy/.hypothesis/examples/sample",
+    "apps/gateway/.pytest_cache/v/cache/lastfailed",
+    "apps/gateway/.coverage",
+    "packages/privacy/.coverage.host.1234",
+    "apps/gateway/htmlcov/index.html",
 )
 
 #: SQLite files next to a database (write-ahead log, journal): not covered by ``*.sqlite3`` in

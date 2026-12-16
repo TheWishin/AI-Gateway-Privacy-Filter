@@ -1,7 +1,8 @@
 """Start of ``gateway-demo`` beyond loopback (auth-web-06): refused without the container flag,
 a warning without secrets with it. Core dumps are switched off first, and a failure there stops
-the start (secrets-ci-ops-01). Nothing binds: uvicorn is replaced, and the hardening of the real
-process is replaced too (tests/unit/gateway/test_process_hardening.py runs it in a child)."""
+the start (secrets-ci-ops-01). Nothing binds: ``uvicorn.run`` is replaced (``run`` imports
+uvicorn only after the hardening), and the hardening of the real process is replaced too
+(tests/unit/gateway/test_process_hardening.py runs it in a child)."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ import os
 from typing import Any
 
 import pytest
+import uvicorn
 from gateway import main
 from gateway.platform.config import load_settings
 from gateway.platform.process_hardening import ProcessHardeningError
@@ -51,7 +53,7 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 @pytest.fixture
 def served(environment: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
-    environment.setattr(main.uvicorn, "run", lambda app, **kwargs: calls.append(kwargs))
+    environment.setattr(uvicorn, "run", lambda app, **kwargs: calls.append(kwargs))
     return calls
 
 
