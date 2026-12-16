@@ -175,8 +175,9 @@ class TestFileSuppressions:
         assert problems(f"{comment}\nvalue = 1\n") == []
 
 
-# Code lists that ruff 0.17.6 reads past an empty item, a space or a joined code and honours
-# with a mere warning (fourth review of 67f5a4e); refused whatever the codes.
+# Code lists that ruff 0.17.6 reads past a space (a plain delimiter, no warning), an empty
+# item or a joined code (the last two with a mere warning) and honours (fourth review of
+# 67f5a4e); refused whatever the codes.
 IRREGULAR_LISTS = [
     "T201,,S307",
     "T201S307",

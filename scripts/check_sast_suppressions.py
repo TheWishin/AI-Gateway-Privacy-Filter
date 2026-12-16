@@ -28,8 +28,9 @@ unknown keyword followed by a bracket or a code is refused. A code list after ``
 (line, ``ruff:`` or ``flake8:``) must be canonical, ``CODE`` or ``CODE, CODE``: ruff also
 reads codes after a space (a plain delimiter for ruff, no warning), after an empty item or
 joined to the last code (with a mere warning) and honours them, so such a list is refused
-whatever the codes. The check is stricter than ruff here: it also refuses a word of letters
-and a digit right after the codes, such as ``py3``, which ruff does not read as a code.
+whatever the codes. The check is stricter than ruff here: it also refuses a word that starts
+with letters followed by a digit right after the codes, such as ``py3`` or ``md5``, which
+ruff does not read as a code.
 
 Every directive in a comment counts: ruff honours ``# noqa: S307`` also after another
 text, such as a misplaced ``# ruff: noqa: E501``. The check reads more than ruff honours:
@@ -66,7 +67,8 @@ _CODE = r"[A-Z]+[0-9]+"
 # codes after a space ("E501 S307", no warning), after an empty item ("T201,,S307") and
 # joined to the last code ("T201S307"), the last two with a mere warning, and honours them;
 # such a list is refused, whatever the codes. _MORE_CODES is stricter than ruff: it also
-# refuses a word of letters and a digit after the codes, such as "py3".
+# refuses a word that starts with letters followed by a digit right after the codes, such
+# as "py3" or "md5".
 _CODES = rf"{_CODE}(?: *, *{_CODE})*"
 _MORE_CODES = re.compile(r"[\s,]*[A-Za-z]+[0-9]")
 FILE_LEVEL = re.compile(rf"#\s*(?:ruff|flake8)\s*:\s*noqa\b(?:\s*:\s*(?P<codes>{_CODES}))?", re.I)
