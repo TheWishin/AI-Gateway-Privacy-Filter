@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from typing import Any
 
 import gw_privacy.rules as rules_module
 import pytest
 from gw_privacy.normalize import CONTENT_REFUSALS
+from gw_privacy.normalize._readings import SCAN_BUDGET
 from gw_privacy.rules import NotAnalyzableError, ScanError, scan
 from gw_privacy.types import (
     PLACEHOLDER_LABEL,
@@ -36,6 +38,8 @@ from ._support import (
 ZWSP = "\N{ZERO WIDTH SPACE}"
 CH_IBAN_COMPACT = iban("CH", "00762011623852957")
 CH_IBAN = grouped(CH_IBAN_COMPACT)
+#: The same IBAN with one group per line: a value over several lines.
+IBAN_LINES = CH_IBAN.replace(" ", "\n") + "\n"
 
 #: Rule findings per demo scenario: (entity, matched original text, certainty). Scenario texts
 #: with a key format are assembled from parts, so their expectation is built the same way.
@@ -371,9 +375,21 @@ def test_finding_outside_the_view_fails_closed(monkeypatch: pytest.MonkeyPatch) 
 # --------------------------------------------------------------------------------------
 
 
+def _small_capitals(word: str) -> str:
+    """The letters of ``word`` as Latin small capitals, which NFKC keeps (review finding 12)."""
+    return "".join(
+        unicodedata.lookup(f"LATIN LETTER SMALL CAPITAL {char.upper()}") if char.isalpha() else char
+        for char in word
+    )
+
+
 @pytest.mark.parametrize(
     ("text", "entity"),
     [
+        (f"{_small_capitals('passwort')}: Sommer2026!", EntityType.SECRET),
+        ("\u1d18\u1d00ss\u1d21\u1d0f\u0280\u1d05: Sommer2026!", EntityType.SECRET),
+        (f"IBAN {_small_capitals('ch')}93 0076 2011 6238 5295 7", EntityType.IBAN),
+        (f"{_small_capitals('vertraulich')}: Plan", EntityType.CONFIDENTIAL),
         (f"Mail anna{ZWSP}.muster@example.com", EntityType.EMAIL),
         ("\N{FULLWIDTH LATIN SMALL LETTER A}nna@example.com", EntityType.EMAIL),
         (f"IBAN C{ZWSP}H93 0076 2011 6238 5295 7", EntityType.IBAN),
@@ -546,6 +562,45 @@ def test_line_separator_ends_a_value(separator: str) -> None:
         (EntityType.SECRET, "Sommer2026!")
     ]
     assert _found(separator.join(["Jahre", "2023", "2024", "2025", "2026"])) == []
+
+
+def test_scan_reads_a_bounded_amount_of_text_whatever_the_separators(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mixed roles on 16 KB and a value at the edge of the excerpts around them: without
+    ``SCAN_BUDGET`` each periodic reading would rescan the whole text (12 times its length)."""
+    head = "x\n" + IBAN_LINES
+    words = "1\x01a\x0bB\x1f2\x85" * 2000 + "\n"
+    filler = "Bitte fasse den Bericht zusammen.\n"
+    text = head + words + filler * ((65_536 - len(head) - len(words)) // len(filler))
+    read: list[int] = []
+    original = rules_module._reading_findings
+
+    def counting(normalized: Any, reading: str, *args: Any, **options: Any) -> Any:
+        read.append(len(reading))
+        return original(normalized, reading, *args, **options)
+
+    monkeypatch.setattr(rules_module, "_reading_findings", counting)
+    assert EntityType.IBAN in {finding.entity for finding in scan(text)}
+    # The text itself, the first scans of the further readings (the periodic ones only if they
+    # fit into the budget) and one rescan each of the joined, blank and case readings.
+    assert sum(read) <= len(text) + SCAN_BUDGET + 3 * len(text)
+
+
+def test_periodic_reading_keeps_its_findings_when_rescans_fill_the_scan_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A value over several lines at the edge of the excerpts makes each reading that shows
+    values rescan the whole text. Only a periodic reading reads the password (``Pass`` joined
+    to ``Wort``, ``lautet`` split from the value); it is still scanned in its excerpts, and its
+    findings count when the budget no longer covers its rescan."""
+    filler = "Bitte fasse den Bericht zusammen.\n"
+    head = filler * 40 + IBAN_LINES + "ab\x01cd Das Pass\x01Wort lautet\x01sommer2026!\n"
+    text = head + filler * ((48_000 - len(head)) // len(filler))
+    assert (EntityType.SECRET, "sommer2026!") in _found(text)
+    original = rules_module.readings
+    monkeypatch.setattr(rules_module, "readings", lambda value: original(value, periodic=False))
+    assert EntityType.SECRET not in {entity for entity, _ in _found(text)}
 
 
 @pytest.mark.parametrize(

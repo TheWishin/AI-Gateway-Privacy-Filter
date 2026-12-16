@@ -12,7 +12,7 @@ from typing import Final
 
 from gw_privacy.normalize import CONTENT_REFUSALS, NormalizationError, NormalizedText, normalize
 from gw_privacy.normalize._chars import is_removable
-from gw_privacy.normalize._readings import Excerpt, Reading, SpanIndex, excerpts, readings
+from gw_privacy.normalize._readings import Excerpt, Reading, ScanBudget, SpanIndex, readings
 from gw_privacy.rules._chains import find_chain_candidates
 from gw_privacy.rules._common import Candidate, match_view
 from gw_privacy.rules._contact import find_ch_phones, find_emails, find_international_phones
@@ -101,7 +101,11 @@ def scan(text: str, *, custom_terms: Sequence[str] = ()) -> list[Finding]:
     variant joined or read as a blank, or if it spans such a separator across which no word
     continues and the text itself already has a finding of the same type there. A variant is
     scanned only in the lines around the separators it changed, unless they make up most of
-    the text or a finding reaches the edge of such an excerpt.
+    the text or a finding reaches the edge of such an excerpt. The periodic variants, which
+    read mixed roles beyond the case of the letters, exist only if their excerpts fit into a
+    fixed budget (``SCAN_BUDGET``) and are scanned again in whole only within it; beyond it,
+    the findings of their excerpts count, the cut ones included. So the cost of a scan stays
+    bounded.
 
     Raises ``NotAnalyzableError`` if the content cannot be analysed (``CONTENT_REFUSALS``) and
     ``ScanError`` if the analysis view cannot be mapped back (ST-RULE-03) or the scan fails.
@@ -129,8 +133,9 @@ def _scan(text: str, custom_terms: Sequence[str]) -> list[Finding]:
     findings = _reading_findings(normalized, first.text, text, keys, placeholders)
     if variants:
         first_findings = SpanIndex((item.entity, item.start, item.end) for item in findings)
+        budget = ScanBudget(variants)
         for reading in variants:
-            found = _variant_findings(reading, text, keys, placeholders)
+            found = _variant_findings(reading, text, keys, placeholders, budget)
             findings |= {
                 finding for finding in found if not _ends_at_break(finding, reading, first_findings)
             }
@@ -141,15 +146,22 @@ def _scan(text: str, custom_terms: Sequence[str]) -> list[Finding]:
 
 
 def _variant_findings(
-    reading: Reading, text: str, keys: Sequence[str], placeholders: list[tuple[int, int]]
+    reading: Reading,
+    text: str,
+    keys: Sequence[str],
+    placeholders: list[tuple[int, int]],
+    budget: ScanBudget,
 ) -> set[Finding]:
     """Findings of a further reading; it has the length of ``text``, so its offsets are
-    original offsets."""
-    parts = excerpts(text, reading)
+    original offsets. If a finding reaches the edge of an excerpt and the scan budget does not
+    cover a rescan of the whole reading, the findings of the excerpts count as they are."""
+    rescan = budget.start(reading)
+    parts = reading.parts
     if parts is not None:
-        found = _excerpt_findings(reading, parts, text, keys, placeholders)
+        found = _excerpt_findings(reading, parts, text, keys, placeholders, cut=not rescan)
         if found is not None:
             return found
+        budget.rescan(reading)
     return _reading_findings(
         normalize(reading.text),
         reading.text,
@@ -166,8 +178,11 @@ def _excerpt_findings(
     text: str,
     keys: Sequence[str],
     placeholders: list[tuple[int, int]],
+    *,
+    cut: bool = False,
 ) -> set[Finding] | None:
-    """Findings of ``reading`` in its excerpts; ``None`` if one may continue outside them."""
+    """Findings of ``reading`` in its excerpts; ``None`` if one may continue outside them,
+    unless ``cut``: then such a finding counts as the excerpt shows it (fail closed)."""
     found: set[Finding] = set()
     for part in parts:
         excerpt = reading.text[part.start : part.end]
@@ -182,7 +197,7 @@ def _excerpt_findings(
         ):
             if not part.reports(finding.start, finding.end):
                 continue
-            if part.touches_edge(finding.start, finding.end, len(text)):
+            if not cut and part.touches_edge(finding.start, finding.end, len(text)):
                 return None
             found.add(finding)
     return found

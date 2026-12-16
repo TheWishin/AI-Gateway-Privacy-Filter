@@ -21,14 +21,16 @@ split anything; there it is always removed.
   join or split the k-th such site by bit ``k mod 3`` of the pattern, so that every combination
   for any three consecutive such sites is read once, whatever their case (``Pass|Wort`` joined,
   ``lautet|sommer`` split). The other sites keep their ``CASE`` role. Only if the lines around
-  these sites hold at most ``PERIODIC_BUDGET`` characters (bounded cost); otherwise only
-  ``CASE`` handles mixed roles.
+  these sites hold at most ``PERIODIC_BUDGET`` characters and the excerpts of all further
+  readings together fit into ``SCAN_BUDGET`` (bounded cost); otherwise only ``CASE`` handles
+  mixed roles.
 
 Variants with the same text are read once. A finding of a later variant that spans a white
 space separator which the variant joined or read as a blank is filtered by the caller
 (``Reading.joined_breaks``, ``Reading.separating_breaks``): the original shows a line break
-there. Callers scan a later variant only around the sites it changed (``excerpts``): elsewhere
-it equals the text itself.
+there. Callers scan a later variant only around the sites it changed (``Reading.parts``):
+elsewhere it equals the text itself. ``ScanBudget`` decides whether a ``PERIODIC`` reading is
+scanned again in whole when a finding reaches the edge of such an excerpt.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from __future__ import annotations
 import bisect
 import re
 from collections.abc import Hashable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import IntEnum
 from typing import Final, NamedTuple
 
@@ -52,11 +54,12 @@ __all__ = [
     "JOINED",
     "PERIODIC",
     "PERIODIC_BUDGET",
+    "SCAN_BUDGET",
     "TEXT",
     "Excerpt",
     "Reading",
+    "ScanBudget",
     "SpanIndex",
-    "excerpts",
     "readings",
 ]
 
@@ -70,21 +73,46 @@ PERIODIC: Final = "periodic"
 _JOINED_SPACE: Final = "\x01"
 #: Consecutive sites whose join and split combinations the periodic patterns cover completely.
 _PERIOD: Final = 3
-#: Most characters of excerpts (or of a text) that the periodic readings scan: eight readings
-#: of at most 16 KiB each cost about two scans of a 64 KiB text.
+#: Most characters of excerpts (or of a text) that one periodic reading scans.
 PERIODIC_BUDGET: Final = 16_384
+#: Most characters that the further readings of a text scan together (their parts, or whole
+#: readings): three scans of a text at the body limit of 64 KiB. ``JOINED``, ``BLANK`` and
+#: ``CASE`` are always scanned, with a rescan if needed; ``PERIODIC`` readings exist only if
+#: their parts fit into this budget beside the others, and are rescanned only within it, so
+#: that the cost of a scan stays bounded whatever the separators.
+SCAN_BUDGET: Final = 3 * 65_536
 #: Lines around a changed site whose findings an excerpt reports (``Excerpt.core_*``) and lines
 #: of context around them. Recognizers look at most one line back (closing, keyword) and three
 #: lines ahead (value on the next line, disclaimer after a marker).
 _CORE_LINES: Final = 2
 _CONTEXT_LINES: Final = 4
 _LINE_FEED: Final = re.compile("\n")
+_ONLY_PERIODIC: Final = frozenset({PERIODIC})
 
 
 class _Role(IntEnum):
     JOIN = 0  # every separator removed
     SPLIT = 1  # invisible separators read as blanks, white space ones kept
     BLANK = 2  # every separator read as a blank
+
+
+@dataclass(frozen=True, slots=True)
+class Excerpt:
+    """Part ``[start, end)`` of a reading to scan; only findings that overlap
+    ``[core_start, core_end)`` count. Both are whole lines of the text."""
+
+    start: int
+    end: int
+    core_start: int
+    core_end: int
+
+    def reports(self, start: int, end: int) -> bool:
+        """True if a finding at ``[start, end)`` (original offsets) belongs to this excerpt."""
+        return start < self.core_end and self.core_start < end
+
+    def touches_edge(self, start: int, end: int, size: int) -> bool:
+        """True if a finding reaches a cut of the excerpt: it may continue outside."""
+        return (start <= self.start and self.start > 0) or (end >= self.end and self.end < size)
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,8 +137,11 @@ class Reading:
     #: show no value with a fixed format that the text itself does not show, because a value
     #: that spans a joined break is dropped and joining elsewhere only removes boundaries.
     shows_values: bool = True
-    #: Offsets at which the lines of the text start (shared by its readings, for ``excerpts``).
-    line_starts: tuple[int, ...] = field(default=(0,), compare=False, repr=False)
+    #: The parts of this reading that can hold findings the text itself (or, for ``PERIODIC``,
+    #: the ``CASE`` reading) does not have: the lines around the ``changed`` sites, with
+    #: context. ``None`` if the whole reading is scanned: always for the text itself, and when
+    #: the parts would make up more than half of the text (long lines).
+    parts: tuple[Excerpt, ...] | None = field(default=None, compare=False, repr=False)
 
     def spans_joined_break(self, start: int, end: int) -> bool:
         """True if ``[start, end)`` holds one of the ``joined_breaks``."""
@@ -120,24 +151,41 @@ class Reading:
         """True if ``[start, end)`` holds one of the ``separating_breaks``."""
         return _holds(self.separating_breaks, start, end)
 
+    def scan_size(self) -> int:
+        """Characters that a scan of this reading reads: its ``parts`` or the whole text."""
+        if self.parts is None:
+            return len(self.text)
+        return sum(part.end - part.start for part in self.parts)
 
-@dataclass(frozen=True, slots=True)
-class Excerpt:
-    """Part ``[start, end)`` of a reading to scan; only findings that overlap
-    ``[core_start, core_end)`` count. Both are whole lines of the text."""
 
-    start: int
-    end: int
-    core_start: int
-    core_end: int
+class ScanBudget:
+    """What the further readings of one text may still scan (``SCAN_BUDGET``). Each of them is
+    scanned once in its ``parts`` (or whole): ``readings`` adds ``PERIODIC`` readings only if
+    their parts fit into the budget beside those of the others. A rescan of a whole reading, after
+    a finding at the edge of a part, is always covered for ``JOINED``, ``BLANK`` and ``CASE``, and
+    for a reading that is only ``PERIODIC`` only if the budget still holds it beside the parts
+    of the periodic readings that are not scanned yet."""
 
-    def reports(self, start: int, end: int) -> bool:
-        """True if a finding at ``[start, end)`` (original offsets) belongs to this excerpt."""
-        return start < self.core_end and self.core_start < end
+    __slots__ = ("_left", "_reserved")
 
-    def touches_edge(self, start: int, end: int, size: int) -> bool:
-        """True if a finding reaches a cut of the excerpt: it may continue outside."""
-        return (start <= self.start and self.start > 0) or (end >= self.end and self.end < size)
+    def __init__(self, variants: Iterable[Reading]) -> None:
+        self._left = SCAN_BUDGET
+        self._reserved = sum(
+            reading.scan_size() for reading in variants if reading.kinds == _ONLY_PERIODIC
+        )
+
+    def start(self, reading: Reading) -> bool:
+        """Spend the first scan of ``reading``; True if a rescan of it would be covered."""
+        size = reading.scan_size()
+        self._left -= size
+        if reading.kinds == _ONLY_PERIODIC:
+            self._reserved -= size
+            return len(reading.text) <= self._left - self._reserved
+        return True
+
+    def rescan(self, reading: Reading) -> None:
+        """Spend a rescan of the whole ``reading`` (after ``start`` returned True)."""
+        self._left -= len(reading.text)
 
 
 def _holds(positions: tuple[int, ...], start: int, end: int) -> bool:
@@ -188,78 +236,92 @@ class _Form(NamedTuple):
     splits_invisible: bool  # an invisible separator reads as a blank
 
 
-def readings(text: str) -> tuple[Reading, ...]:
-    """The readings of ``text``; the first one is ``text`` itself (see module docstring)."""
+@dataclass(frozen=True, slots=True)
+class _Layout:
+    """The sites of a text and what stays the same in all of its readings."""
+
+    text: str
+    sites: list[_Site]
+    forms: list[tuple[_Form, ...]]  # per site, how it reads in each role (indexed by role)
+    gaps: list[str]  # the text before, between and after the sites
+    line_starts: tuple[int, ...]
+
+
+def readings(text: str, *, periodic: bool = True) -> tuple[Reading, ...]:
+    """The readings of ``text``; the first one is ``text`` itself (see module docstring).
+    Without ``periodic``, the ``PERIODIC`` readings are left out."""
     sites = _sites(text)
     if not sites:
         return (Reading(text),)
-    line_starts = _line_starts(text)
-    forms = _site_forms(sites)
+    layout = _Layout(
+        text=text,
+        sites=sites,
+        forms=_site_forms(sites),
+        gaps=_gaps(text, sites),
+        line_starts=_line_starts(text),
+    )
     case_aware = [_Role.JOIN if site.joins else _Role.SPLIT for site in sites]
-    role_sets = [
+    result = [Reading(text)]
+    position = {text: 0}
+    for kind, roles in (
         (JOINED, [_Role.JOIN] * len(sites)),
         (BLANK, [_Role.BLANK] * len(sites)),
         (CASE, case_aware),
-    ]
-    ambiguous = [index for index, site in enumerate(sites) if site.ambiguous]
-    if len(ambiguous) >= 2 and _periodic_size(text, line_starts, [sites[i] for i in ambiguous]) <= (
-        PERIODIC_BUDGET
     ):
+        _add(result, position, _apply(layout, roles, kind=kind, base=None))
+    ambiguous = [index for index, site in enumerate(sites) if site.ambiguous]
+    if periodic and _periodic_fits(layout, ambiguous, result):
         for pattern in range(2**_PERIOD):
             roles = list(case_aware)
             for rank, index in enumerate(ambiguous):
                 split = pattern >> (rank % _PERIOD) & 1
                 roles[index] = _Role.SPLIT if split else _Role.JOIN
-            role_sets.append((PERIODIC, roles))
-    result = [Reading(text, line_starts=line_starts)]
-    position = {text: 0}
-    for kind, roles in role_sets:
-        base = case_aware if kind == PERIODIC else None
-        reading = _apply(text, sites, forms, roles, kind=kind, base=base, line_starts=line_starts)
-        known = position.get(reading.text)
-        if known is None:
-            position[reading.text] = len(result)
-            result.append(reading)
-        else:
-            merged = result[known]
-            result[known] = Reading(
-                text=merged.text,
-                kinds=merged.kinds | reading.kinds,
-                joined_breaks=merged.joined_breaks,
-                separating_breaks=merged.separating_breaks,
-                changed=merged.changed,
-                shows_values=merged.shows_values or reading.shows_values,
-                line_starts=line_starts,
-            )
+            _add(result, position, _apply(layout, roles, kind=PERIODIC, base=case_aware))
     return tuple(result)
 
 
-def excerpts(text: str, reading: Reading) -> tuple[Excerpt, ...] | None:
-    """The parts of ``reading`` that can hold findings the text itself (or, for ``PERIODIC``,
-    the ``CASE`` reading) does not have: the lines around the sites it changed, with context.
-    ``None`` if they make up more than half of the text (long lines): then the whole reading
-    is scanned."""
-    return _excerpts(text, reading.line_starts, reading.changed, limit=len(text) // 2)
+def _add(result: list[Reading], position: dict[str, int], reading: Reading) -> None:
+    """Append ``reading``, or merge its kinds into the earlier reading with the same text."""
+    known = position.get(reading.text)
+    if known is None:
+        position[reading.text] = len(result)
+        result.append(reading)
+        return
+    merged = result[known]
+    result[known] = replace(
+        merged,
+        kinds=merged.kinds | reading.kinds,
+        shows_values=merged.shows_values or reading.shows_values,
+    )
+
+
+def _periodic_fits(layout: _Layout, ambiguous: list[int], result: list[Reading]) -> bool:
+    """True if each periodic reading stays within ``PERIODIC_BUDGET`` and all of them, with
+    the readings in ``result``, within ``SCAN_BUDGET``."""
+    if len(ambiguous) < 2:
+        return False
+    size = _periodic_size(layout, [layout.sites[index] for index in ambiguous])
+    spent = sum(reading.scan_size() for reading in result[1:])
+    return size <= PERIODIC_BUDGET and spent + 2**_PERIOD * size <= SCAN_BUDGET
 
 
 def _line_starts(text: str) -> tuple[int, ...]:
     return (0, *(match.end() for match in _LINE_FEED.finditer(text)))
 
 
-def _periodic_size(text: str, line_starts: tuple[int, ...], sites: list[_Site]) -> int:
-    """Characters that the periodic readings scan per reading."""
-    if len(text) <= PERIODIC_BUDGET:
-        return len(text)
-    spans = tuple((site.start, site.end) for site in sites)
-    parts = _excerpts(text, line_starts, spans, limit=len(text) // 2)
-    return len(text) if parts is None else sum(part.end - part.start for part in parts)
+def _periodic_size(layout: _Layout, sites: list[_Site]) -> int:
+    """Characters that a periodic reading scans at most: the lines around ``sites``."""
+    size = len(layout.text)
+    if size <= PERIODIC_BUDGET:
+        return size
+    parts = _excerpts(layout, tuple((site.start, site.end) for site in sites))
+    return size if parts is None else sum(part.end - part.start for part in parts)
 
 
-def _excerpts(
-    text: str, line_starts: tuple[int, ...], changed: tuple[tuple[int, int], ...], limit: int
-) -> tuple[Excerpt, ...] | None:
-    """Excerpts around ``changed``; ``None`` as soon as they hold more than ``limit``
-    characters."""
+def _excerpts(layout: _Layout, changed: tuple[tuple[int, int], ...]) -> tuple[Excerpt, ...] | None:
+    """Excerpts around ``changed``; ``None`` as soon as they hold more than half of the text."""
+    text, line_starts = layout.text, layout.line_starts
+    limit = len(text) // 2
     last_line = len(line_starts) - 1
 
     def offset(line: int) -> int:
@@ -268,9 +330,13 @@ def _excerpts(
     parts: list[Excerpt] = []
     done = 0  # characters of the finished parts
     current: list[int] = []  # start, end, core start and core end of the open part
+    covered = 0  # end of the last line with a site so far: a site before it changes nothing
     for start, end in changed:
+        if end <= covered:
+            continue
         first = bisect.bisect_right(line_starts, start) - 1
         last = bisect.bisect_right(line_starts, end - 1) - 1
+        covered = offset(last + 1)
         part_end = offset(last + _CORE_LINES + _CONTEXT_LINES + 1)
         core_end = offset(last + _CORE_LINES + 1)
         part_start = offset(first - _CORE_LINES - _CONTEXT_LINES)
@@ -307,6 +373,13 @@ def _sites(text: str) -> list[_Site]:
     return sites
 
 
+def _gaps(text: str, sites: list[_Site]) -> list[str]:
+    """The text before the first site, between consecutive sites and after the last one."""
+    ends = [0, *(site.end for site in sites)]
+    starts = [*(site.start for site in sites), len(text)]
+    return [text[end:start] for end, start in zip(ends, starts, strict=True)]
+
+
 def _site_forms(sites: list[_Site]) -> list[tuple[_Form, ...]]:
     """For each site, how it reads in each role (indexed by ``_Role``)."""
     known: dict[tuple[str, bool], tuple[_Form, ...]] = {}
@@ -335,51 +408,42 @@ def _form(run: str, role: _Role, loose: bool) -> _Form:
     return _Form(read, tuple(breaks), splits_invisible)
 
 
-def _apply(
-    text: str,
-    sites: list[_Site],
-    forms: list[tuple[_Form, ...]],
-    roles: list[_Role],
-    *,
-    kind: str,
-    base: list[_Role] | None,
-    line_starts: tuple[int, ...],
-) -> Reading:
+def _apply(layout: _Layout, roles: list[_Role], *, kind: str, base: list[_Role] | None) -> Reading:
     """The reading with ``roles``; ``changed`` relative to the reading with ``base`` roles (the
     text itself if ``None``)."""
-    parts: list[str] = []
-    joined_breaks: list[int] = []
-    separating_breaks: list[int] = []
-    changed: list[tuple[int, int]] = []
-    splits_invisible = False
-    previous = 0
-    for index, (site, site_forms, role) in enumerate(zip(sites, forms, roles, strict=True)):
-        form = site_forms[role]
-        parts.append(text[previous : site.start])
-        parts.append(form.text)
-        reference = site.run if base is None else site_forms[base[index]].text
-        if form.text != reference:
-            changed.append((site.start, site.end))
-        if form.breaks:
-            offsets = [site.start + offset for offset in form.breaks]
-            joined_breaks.extend(offsets)
-            if not site.joins:
-                separating_breaks.extend(offsets)
-        if form.splits_invisible:
-            splits_invisible = True
-        previous = site.end
-    parts.append(text[previous:])
-    reading = "".join(parts)
-    if len(reading) != len(text):
+    sites, forms = layout.sites, layout.forms
+    chosen = [site_forms[role] for site_forms, role in zip(forms, roles, strict=True)]
+    pieces = [""] * (2 * len(sites) + 1)
+    pieces[0::2] = layout.gaps
+    pieces[1::2] = [form.text for form in chosen]
+    reading = "".join(pieces)
+    if len(reading) != len(layout.text):
         raise ValueError("READING_LENGTH")
+    if base is None:
+        references = [site.run for site in sites]
+    else:
+        references = [site_forms[role].text for site_forms, role in zip(forms, base, strict=True)]
+    changed = tuple(
+        (site.start, site.end)
+        for site, form, reference in zip(sites, chosen, references, strict=True)
+        if form.text != reference
+    )
+    breaking = [(site, form) for site, form in zip(sites, chosen, strict=True) if form.breaks]
     return Reading(
         text=reading,
         kinds=frozenset({kind}),
-        joined_breaks=tuple(joined_breaks),
-        separating_breaks=tuple(separating_breaks),
-        changed=tuple(changed),
-        shows_values=kind == BLANK or splits_invisible,
-        line_starts=line_starts,
+        joined_breaks=tuple(
+            site.start + offset for site, form in breaking for offset in form.breaks
+        ),
+        separating_breaks=tuple(
+            site.start + offset
+            for site, form in breaking
+            if not site.joins
+            for offset in form.breaks
+        ),
+        changed=changed,
+        shows_values=kind == BLANK or any(form.splits_invisible for form in chosen),
+        parts=_excerpts(layout, changed),
     )
 
 

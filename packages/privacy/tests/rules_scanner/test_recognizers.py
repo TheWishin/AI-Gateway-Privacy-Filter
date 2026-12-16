@@ -1143,6 +1143,12 @@ def test_confidentiality_marker_negative(text: str) -> None:
         ("Hashtag #KolibriNord", ("Kolibri Nord",), "KolibriNord"),  # separators optional (M3)
         ("Die Baerenklau Logistik AG", ("Bärenklau Logistik",), "Baerenklau Logistik"),
         ("Kolibri Nord", ("Kolibri", "Kolibri Nord"), "Kolibri Nord"),  # longest wins (M6)
+        # Latin small capitals are folded like homoglyphs
+        (
+            "Projekt \u1d0b\u1d0f\u029f\u026a\u0299\u0280\u026a startet",
+            ("Kolibri",),
+            "\u1d0b\u1d0f\u029f\u026a\u0299\u0280\u026a",
+        ),
     ],
 )
 def test_custom_terms(text: str, terms: tuple[str, ...], value: str) -> None:

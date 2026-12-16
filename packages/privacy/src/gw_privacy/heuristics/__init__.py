@@ -49,7 +49,6 @@ from gw_privacy.normalize._readings import (
     Excerpt,
     Reading,
     SpanIndex,
-    excerpts,
     readings,
 )
 from gw_privacy.types import (
@@ -309,7 +308,7 @@ class HeuristicDetector:
 
 
 def _detect(text: str) -> tuple[Finding, ...]:
-    first, *others = readings(text)
+    first, *others = readings(text, periodic=False)
     findings = _detect_reading(first.text)
     variants = [reading for reading in others if reading.kinds & _NAME_READINGS]
     if not variants:
@@ -331,7 +330,7 @@ def _detect(text: str) -> tuple[Finding, ...]:
 def _variant_names(reading: Reading, text: str) -> tuple[Finding, ...]:
     """Names of a further reading; it has the length of ``text``, so its offsets are original
     offsets. Scanned in the lines around the separators it changed where possible."""
-    parts = excerpts(text, reading)
+    parts = reading.parts
     if parts is not None:
         found = _excerpt_names(reading, parts, len(text))
         if found is not None:

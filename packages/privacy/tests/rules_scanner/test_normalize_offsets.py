@@ -23,10 +23,12 @@ from gw_privacy.normalize._readings import (
     JOINED,
     PERIODIC,
     PERIODIC_BUDGET,
+    SCAN_BUDGET,
     TEXT,
     Excerpt,
+    Reading,
+    ScanBudget,
     SpanIndex,
-    excerpts,
     readings,
 )
 from hypothesis import assume, given, settings
@@ -297,6 +299,50 @@ def test_periodic_readings_stay_within_the_budget() -> None:
     assert len(dense) > PERIODIC_BUDGET
     kinds = set().union(*(reading.kinds for reading in readings(dense)))
     assert kinds == {TEXT, JOINED, BLANK, CASE}
+    without = readings(near, periodic=False)
+    assert [reading.text for reading in without] == [
+        reading.text for reading in readings(near) if reading.kinds - {PERIODIC}
+    ]
+    assert all(PERIODIC not in reading.kinds for reading in without)
+
+
+def test_periodic_readings_are_left_out_when_the_other_readings_fill_the_scan_budget() -> None:
+    """The sites between words lie in one line of 16 KB, but separators next to punctuation
+    on every other line make the joined, blank and case readings scan the whole text."""
+    words = "1\x01a\x0bB\x1f2\x85" * 2000 + "\n"
+    noise = ("1\x0b.\x01" * 15 + "\n") * ((65_536 - len(words)) // 61)
+    kinds = set().union(*(reading.kinds for reading in readings(words + noise)))
+    assert kinds == {TEXT, JOINED, BLANK, CASE}
+    assert PERIODIC in set().union(*(reading.kinds for reading in readings(words)))
+
+
+def test_scan_budget_keeps_the_parts_of_periodic_readings_and_rescans_them_within_it() -> None:
+    size = SCAN_BUDGET // 4
+
+    def reading(kinds: set[str], part: int, length: int = size) -> Reading:
+        return Reading("a" * length, kinds=frozenset(kinds), parts=(Excerpt(0, part, 0, part),))
+
+    joined, blank, case = (reading({kind}, 100) for kind in (JOINED, BLANK, CASE))
+    first, second = reading({PERIODIC}, 100), reading({PERIODIC}, 300)
+    budget = ScanBudget([joined, blank, case, first, second])
+    for main in (joined, blank):
+        assert budget.start(main)
+        budget.rescan(main)
+    assert budget.start(case)
+    # 2 * size - 400 left after the parts of ``first``, 300 of them kept for ``second``.
+    assert budget.start(first)
+    budget.rescan(first)
+    assert not budget.start(second)  # its parts are scanned all the same, but no rescan
+    # The joined, blank and case readings are always rescanned if needed, also beyond the
+    # budget; a periodic reading then keeps the findings of its parts.
+    huge = reading({BLANK}, 100, SCAN_BUDGET)
+    budget = ScanBudget([huge, case, first])
+    assert budget.start(huge)
+    budget.rescan(huge)
+    assert budget.start(case)
+    assert not budget.start(first)
+    # A reading that is also a main one is never limited.
+    assert budget.start(reading({BLANK, PERIODIC}, 100))
 
 
 def test_invisible_separator_next_to_white_space_is_only_removed() -> None:
@@ -318,7 +364,7 @@ def test_excerpts_hold_the_lines_around_changed_sites() -> None:
     lines[20] = "Pass\x01wort: Sommer2026!"
     text = "\n".join(lines)
     (_, split) = readings(text)
-    (part,) = excerpts(text, split) or ()
+    (part,) = split.parts or ()
     start_of = [0]
     for line in lines:
         start_of.append(start_of[-1] + len(line) + 1)
@@ -331,8 +377,10 @@ def test_excerpts_hold_the_lines_around_changed_sites() -> None:
     assert part.touches_edge(start_of[14], start_of[15], len(text))
     assert not part.touches_edge(start_of[19], start_of[21], len(text))
     # Sites on more than half of the text: the whole reading is scanned.
+    assert split.scan_size() == part.end - part.start
     dense = "\n".join(["Pass\x01wort"] * 40)
-    assert all(excerpts(dense, reading) is None for reading in readings(dense)[1:])
+    assert all(reading.parts is None for reading in readings(dense))
+    assert all(reading.scan_size() == len(dense) for reading in readings(dense))
 
 
 def test_span_index_finds_overlaps_by_key() -> None:
