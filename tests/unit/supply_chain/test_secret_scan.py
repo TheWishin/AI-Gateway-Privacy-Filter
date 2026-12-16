@@ -463,6 +463,34 @@ def test_cli_refuses_the_pointer_layouts_of_git_lfs(
     assert "Git LFS pointer in design.psd" in capsys.readouterr().out
 
 
+def test_the_pointer_check_reads_the_first_1024_bytes_of_every_blob_and_file(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A spy on is_lfs_pointer (fourth review of 67f5a4e): one call per blob and per file,
+    # each with a head of exactly min(size, 1024) bytes, compared with the literal 1024.
+    contents = {"README.txt": (checkout / "README.txt").read_bytes()}
+    for size in (0, 1, 1023, 1024, 1025, 5000, 1024 * 1024 + 1):
+        contents[f"blob_{size}.bin"] = (f"{size}-".encode() * (size + 1))[:size]
+        (checkout / f"blob_{size}.bin").write_bytes(contents[f"blob_{size}.bin"])
+    scan._git(checkout, "add", ".")
+    scan._git(checkout, "commit", "-q", "-m", "add blobs of every size")
+    heads: list[bytes] = []
+    real = scan.is_lfs_pointer
+
+    def spy(head: bytes) -> bool:
+        heads.append(bytes(head))
+        return real(head)
+
+    monkeypatch.setattr(scan, "is_lfs_pointer", spy)
+    monkeypatch.setattr(scan, "run_gitleaks", lambda *args, **kwargs: [])
+    expected = sorted(content[:1024] for content in contents.values())
+    assert scan.history_lfs_pointers(checkout) == []
+    assert sorted(heads) == expected
+    heads.clear()
+    assert scan.scan_worktree("not-executed", checkout, scan.CONFIG, quiet=True) == []
+    assert sorted(heads) == expected
+
+
 @pytest.mark.parametrize("target", ["history", "worktree"])
 def test_cli_passes_a_changelog_that_names_git_lfs(
     target: str, tmp_path: Path, checkout: Path, monkeypatch: pytest.MonkeyPatch
