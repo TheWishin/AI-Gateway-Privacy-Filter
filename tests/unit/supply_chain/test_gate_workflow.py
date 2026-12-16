@@ -3,7 +3,9 @@
 The self-tests use the defaults of the scripts, so a weaker argument in the workflow (a
 higher npm threshold, an SBOM left out of the licence check or moved to the dev scope, a
 narrower ruff selection) would leave them green. This test pins every command of the four
-gate jobs; a change to one is a change to this test and a sensitive change (engineering
+gate jobs and the keys that decide whether and how a command runs: step conditions, the
+actions and their inputs, and no shell, environment, job condition or job dependency of
+its own. A change to one is a change to this test and a sensitive change (engineering
 handbook 9.3, 10.1 no. 5). The test runs in the python job, which must be a required check
 too (docs/infrastructure/lieferketten-gate.md, section 10).
 """
@@ -134,6 +136,59 @@ GATE_JOBS: dict[str, tuple[str, list[Command]]] = {
 }
 # The ruff selection of the SAST job (completed below from the self-test's constant).
 GATE_JOBS["sast"][1][0][1].extend([load_script("supply_chain_selftest").RUFF_SELECT, "."])
+# The only script of several lines in the gate jobs: it installs gitleaks. Pinned as a
+# whole, because a line such as 'echo ... >> "$GITHUB_PATH"' could replace the commands of
+# the later steps.
+INSTALL_GITLEAKS = """\
+dir="$RUNNER_TEMP/gitleaks"
+mkdir -p "$dir"
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \\
+  --output "$dir/gitleaks.tar.gz" \\
+  "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+echo "${GITLEAKS_SHA256}  $dir/gitleaks.tar.gz" | sha256sum --check --strict
+tar -xzf "$dir/gitleaks.tar.gz" -C "$dir" gitleaks
+"$dir/gitleaks" version
+"""
+
+# The keys a gate job may have. Not among them: if (skips the job), needs (a skipped or
+# failed dependency skips the job, and a skipped required check counts as passed),
+# continue-on-error, defaults (a shell for every step), container and services (another
+# environment for the commands), strategy, uses (a reusable workflow instead of the steps).
+JOB_KEYS = {"name", "runs-on", "timeout-minutes", "env", "steps"}
+# The only job environment: the pinned gitleaks release.
+JOB_ENV = {"secret-scan": {"GITLEAKS_VERSION", "GITLEAKS_SHA256"}}
+# The keys a gate step may have. Not among them: shell (a template such as 'true {0}' would
+# run instead of the command), env (BASH_ENV or PATH could replace the command too),
+# continue-on-error.
+STEP_KEYS = {"name", "id", "uses", "with", "run", "if", "working-directory"}
+# The condition of each gate step, in order (None: the step always runs). A later check
+# still runs after an earlier one failed, never after a cancel. The whole condition is
+# pinned: behind the prefix '${{ !cancelled()' a condition could still skip the step.
+NOT_CANCELLED = "${{ !cancelled() }}"
+GITLEAKS_INSTALLED = "${{ !cancelled() && steps.gitleaks.outcome == 'success' }}"
+TOOLS_INSTALLED = "${{ !cancelled() && steps.tools.outcome == 'success' }}"
+SBOMS_WRITTEN = "${{ !cancelled() && steps.sbom.outcome == 'success' }}"
+STEP_CONDITIONS: dict[str, list[str | None]] = {
+    "secret-scan": [None, None, GITLEAKS_INSTALLED, GITLEAKS_INSTALLED, GITLEAKS_INSTALLED],
+    "dependency-audit": [None, None, None, None, TOOLS_INSTALLED, NOT_CANCELLED, TOOLS_INSTALLED],
+    "sbom-licenses": [None, None, None, None, None, SBOMS_WRITTEN, SBOMS_WRITTEN, NOT_CANCELLED],
+    "sast": [None, None, None, None, NOT_CANCELLED, NOT_CANCELLED, NOT_CANCELLED, NOT_CANCELLED],
+}
+# The actions of the gate jobs (pinned by commit SHA) and their inputs: the checkout of the
+# commit under test (no ref, repository, path or sparse checkout), uv and Node.js in the
+# pinned versions without cache. Another action, or another source for uv, could replace
+# the tools that the later steps run.
+ACTION_INPUTS: dict[str, dict[str, object]] = {
+    "actions/checkout": {"persist-credentials": False},
+    "astral-sh/setup-uv": {"version": "0.11.32", "enable-cache": False},
+    "actions/setup-node": {"node-version": "22.23.5", "package-manager-cache": False},
+    "actions/upload-artifact": {
+        "name": "sbom",
+        "path": "${{ runner.temp }}/sbom/",
+        "if-no-files-found": "error",
+        "retention-days": 90,
+    },
+}
 
 
 def workflow() -> dict[str, Any]:
@@ -163,18 +218,39 @@ def test_gate_jobs_run_the_pinned_commands() -> None:
         gate = job(name)
         assert gate["name"] == check
         assert commands(gate["steps"]) == expected, name
+        scripts = [step["run"] for step in gate["steps"] if "\n" in step.get("run", "").strip()]
+        assert scripts == ([INSTALL_GITLEAKS] if name == "secret-scan" else []), name
 
 
 def test_gate_jobs_cannot_pass_by_skipping_or_ignoring_a_failure() -> None:
     for name in GATE_JOBS:
         gate = job(name)
-        assert "if" not in gate, name
-        assert "continue-on-error" not in gate, name
+        assert set(gate) <= JOB_KEYS, (name, sorted(set(gate) - JOB_KEYS))
+        assert gate["runs-on"] == "ubuntu-24.04", name
+        assert set(gate.get("env", {})) == JOB_ENV.get(name, set()), name
         for step in gate["steps"]:
-            assert "continue-on-error" not in step, (name, step.get("name"))
-            # A later check still runs after an earlier one failed, never after a cancel.
-            condition = step.get("if")
-            assert condition is None or condition.startswith("${{ !cancelled()"), condition
+            assert set(step) <= STEP_KEYS, (name, step.get("name"), sorted(set(step) - STEP_KEYS))
+        assert [step.get("if") for step in gate["steps"]] == STEP_CONDITIONS[name], name
+
+
+def test_workflow_sets_no_shell_or_environment_for_all_jobs() -> None:
+    # defaults (run.shell) or env at the top level would apply to the gate jobs as well.
+    # PyYAML reads the key "on" as True.
+    assert set(workflow()) == {"name", True, "permissions", "concurrency", "jobs"}
+
+
+def test_gate_jobs_use_pinned_actions_with_pinned_inputs() -> None:
+    for name in GATE_JOBS:
+        for step in job(name)["steps"]:
+            if "uses" not in step:
+                continue
+            action, _, revision = str(step["uses"]).partition("@")
+            assert action in ACTION_INPUTS, (name, step["uses"])
+            assert re.fullmatch(r"[0-9a-f]{40}", revision), (name, step["uses"])
+            expected = ACTION_INPUTS[action]
+            if (name, action) == ("secret-scan", "actions/checkout"):
+                expected = {**expected, "fetch-depth": 0}
+            assert step.get("with") == expected, (name, action)
 
 
 def test_node_is_pinned_without_cache_in_the_gate_jobs() -> None:
@@ -197,6 +273,7 @@ def test_secret_scan_runs_the_release_of_the_vendored_rules_with_full_history() 
     assert str(checkout["uses"]).startswith("actions/checkout@")
     assert checkout["with"]["fetch-depth"] == 0
     (install,) = [step for step in gate["steps"] if "\n" in str(step.get("run", "")).strip()]
+    assert install["id"] == "gitleaks"
     assert "sha256sum --check --strict" in install["run"]
 
 
