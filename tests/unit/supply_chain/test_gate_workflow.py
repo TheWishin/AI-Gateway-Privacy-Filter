@@ -203,6 +203,51 @@ ACTION_INPUTS: dict[str, dict[str, object]] = {
 }
 
 
+# The commit of each action; every job uses the same one.
+ACTION_REVISIONS = {
+    "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "astral-sh/setup-uv": "11f9893b081a58869d3b5fccaea48c9e9e46f990",
+    "actions/setup-node": "949feb2413d6458794dcd2491c4babbbce0c15c1",
+    "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+}
+# The steps of the python job up to and including the tests, exactly. The job runs the
+# pins of the gate (tests/unit/supply_chain): a checkout of another revision ('ref: main'),
+# another action, a line that writes PYTEST_ADDOPTS to $GITHUB_ENV, a step that deletes
+# tests or a ruff run that cannot fail would let a weaker gate pass.
+PYTHON_STEPS: list[dict[str, Any]] = [
+    {
+        "name": "Check out repository",
+        "uses": f"actions/checkout@{ACTION_REVISIONS['actions/checkout']}",
+        "with": ACTION_INPUTS["actions/checkout"],
+    },
+    {
+        "name": "Install uv",
+        "uses": f"astral-sh/setup-uv@{ACTION_REVISIONS['astral-sh/setup-uv']}",
+        "with": ACTION_INPUTS["astral-sh/setup-uv"],
+    },
+    {"name": "Install locked dependencies", "run": "uv sync --locked"},
+    {"name": "Ruff lint", "run": "uv run --locked ruff check ."},
+    {"name": "Ruff format", "run": "uv run --locked ruff format --check ."},
+    {"name": "mypy (strict)", "run": "uv run --locked mypy"},
+    {"name": "Architecture contracts (import-linter)", "run": "uv run --locked lint-imports"},
+    {"name": "Tests", "run": "uv run --locked pytest"},
+]
+# The required checks (branch protection, docs/infrastructure/lieferketten-gate.md,
+# section 10). Each name belongs to one job in all workflows: a second job of that name,
+# for example one that always passes after the real one, could stand in for it.
+REQUIRED_CHECKS = (
+    "repo hygiene",
+    "python (ruff, mypy, import-linter, pytest)",
+    "web (typecheck, test, build)",
+    "e2e (browser, demo flow)",
+    "secret scan (gitleaks)",
+    "dependency audit (pip-audit, npm audit)",
+    "SBOM and licence check",
+    "SAST (ruff security rules, web rules)",
+)
+WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+
+
 def workflow() -> dict[str, Any]:
     data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     assert isinstance(data, dict)
@@ -264,7 +309,7 @@ def test_gate_jobs_use_pinned_actions_with_pinned_inputs() -> None:
                 continue
             action, _, revision = str(step["uses"]).partition("@")
             assert action in ACTION_INPUTS, (name, step["uses"])
-            assert re.fullmatch(r"[0-9a-f]{40}", revision), (name, step["uses"])
+            assert revision == ACTION_REVISIONS[action], (name, step["uses"])
             expected = ACTION_INPUTS[action]
             if (name, action) == ("secret-scan", "actions/checkout"):
                 expected = {**expected, "fetch-depth": 0}
@@ -305,6 +350,59 @@ def test_python_job_runs_the_tests_without_condition_or_ignored_failure() -> Non
         assert set(step) <= STEP_KEYS - {"if"}, (step.get("name"), sorted(step))
     (tests,) = [step for step in python["steps"] if step.get("name") == "Tests"]
     assert tests == {"name": "Tests", "run": "uv run --locked pytest"}
+
+
+def test_python_job_runs_the_pinned_steps_up_to_the_tests() -> None:
+    steps = job("python")["steps"]
+    index = [step.get("name") for step in steps].index("Tests")
+    assert steps[: index + 1] == PYTHON_STEPS
+    # The steps after the tests use no action.
+    assert [step for step in steps[index + 1 :] if "uses" in step] == []
+
+
+def check_names(workflows: dict[str, Any]) -> list[str]:
+    """The names of the checks of every job in ``workflows`` (file name: content).
+
+    A job is named by its key and its name; a job without a name is a check of its key.
+    """
+    names: list[str] = []
+    for data in workflows.values():
+        for key, value in (data.get("jobs") or {}).items():
+            names += sorted({str(key), str(value.get("name", key))})
+    return names
+
+
+def all_workflows() -> dict[str, Any]:
+    paths = sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
+    return {path.name: yaml.safe_load(path.read_text(encoding="utf-8")) for path in paths}
+
+
+def test_each_required_check_is_one_job_in_all_workflows() -> None:
+    workflows = all_workflows()
+    names = check_names(workflows)
+    for check in REQUIRED_CHECKS:
+        assert names.count(check) == 1, (check, names.count(check))
+    # A name with an expression, or a matrix (which adds its values to the name), could
+    # still produce a required name at run time.
+    for data in workflows.values():
+        for key, value in (data.get("jobs") or {}).items():
+            assert "${{" not in str(value.get("name", "")), key
+            assert "strategy" not in value, key
+
+
+def test_a_decoy_job_with_a_required_name_fails() -> None:
+    decoy = {
+        "name": "SAST (ruff security rules, web rules)",
+        "needs": "sast",
+        "if": "${{ always() }}",
+        "runs-on": "ubuntu-24.04",
+        "steps": [{"run": "true"}],
+    }
+    data = workflow()
+    workflows = {"ci.yml": {**data, "jobs": {**data["jobs"], "sast-fast": decoy}}}
+    assert check_names(workflows).count("SAST (ruff security rules, web rules)") == 2
+    other = {"other.yml": {"jobs": {"sast": decoy}}}
+    assert check_names({"ci.yml": data, **other}).count(decoy["name"]) == 2
 
 
 def test_pytest_configuration_cannot_deselect_the_gate_tests() -> None:
