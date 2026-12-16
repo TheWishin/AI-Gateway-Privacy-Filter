@@ -7,6 +7,7 @@ is full; with the default heuristic nothing changes. Synthetic values only.
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 import inspect as pyinspect
 import re
@@ -382,13 +383,44 @@ def test_readiness_does_not_use_the_classifier_gate() -> None:
     assert runtime.chat_calls() == 2
 
 
+def _contract_codes() -> set[str]:
+    """String constants in the first argument of ``_Rejected(...)`` and ``*.incomplete(...)``
+    in ``gw_privacy.classifier_contract``, conditional expressions included."""
+    from gw_privacy import classifier_contract
+
+    tree = ast.parse(pyinspect.getsource(classifier_contract))
+    codes: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        func = node.func
+        name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+        if name not in {"_Rejected", "incomplete"}:
+            continue
+        for part in ast.walk(node.args[0]):
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                codes.add(part.value)
+    return codes
+
+
 def test_reason_code_set_covers_every_adapter_code() -> None:
-    """Every reason code of the Ollama adapter and the heuristic is logged as itself."""
+    """Every reason code of the Ollama adapter, of the output contract it applies and of the
+    heuristic is logged as itself (review of PR #47 after a42f5c0: contract codes such as
+    STATUS_NOT_COMPLETE were logged as OTHER)."""
     from gw_inference import ollama
     from gw_privacy import heuristics
 
     codes = set(re.findall(r'_Incomplete\("([A-Z_]+)"\)', pyinspect.getsource(ollama)))
     codes |= set(re.findall(r'incomplete\("([A-Z_]+)"', pyinspect.getsource(heuristics)))
+    contract = _contract_codes()
+    assert {
+        "STATUS_NOT_COMPLETE",
+        "JSON_INVALID",
+        "JSON_TRUNCATED",
+        "UNRESOLVABLE_SPAN",
+    } <= contract
+    assert {"VALIDATOR_FAULT"} <= contract
+    codes |= contract
     assert {"CLASSIFIER_BUSY", "TIMEOUT", "HEURISTIC_FAULT"} <= codes
     assert codes <= common.DETECTION_REASON_CODES
     assert {"BUDGET_EXHAUSTED", "SKIPPED"} <= common.DETECTION_REASON_CODES

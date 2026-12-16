@@ -153,8 +153,12 @@ def test_request_budget_must_be_in_range(raw: str) -> None:
         load_settings(_ollama_env(GATEWAY_CLASSIFIER_DEADLINE_S=raw))
 
 
-@pytest.mark.parametrize("raw", ["0", "9", "33", "-1", "1.5", "zwei", "²"])
+@pytest.mark.parametrize(
+    "raw", ["0", "9", "33", "-1", "1.5", "zwei", "²", "0000000001", "1" + "0" * 5000]
+)
 def test_gate_size_must_be_a_small_whole_number(raw: str) -> None:
+    """More than 9 digits is refused before int(): Python refuses to convert strings of more
+    than 4300 digits with a plain ValueError, which would end the start with a traceback."""
     with pytest.raises(ConfigError, match="GATEWAY_OLLAMA_MAX_PARALLEL"):
         load_settings(_ollama_env(GATEWAY_OLLAMA_MAX_PARALLEL=raw))
 

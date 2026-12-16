@@ -36,7 +36,9 @@ _DATA_CLASS_NAMES: Final = frozenset(item.value for item in DataClass)
 
 #: Reason codes of an incomplete detector result that may reach a log line (review of PR #47,
 #: F6): those of the classifier budget (``gw_privacy.budget``), of the Ollama adapter
-#: (``gw_inference.ollama``) and of the heuristic. Any other code is logged as ``OTHER``.
+#: (``gw_inference.ollama``), of the output contract the adapter applies to the model answer
+#: (``gw_privacy.classifier_contract``) and of the heuristic. All are fixed identifiers; no
+#: model output reaches a code. Any other code is logged as ``OTHER``.
 DETECTION_REASON_CODES: Final = frozenset(
     {
         BUDGET_EXHAUSTED,
@@ -56,6 +58,34 @@ DETECTION_REASON_CODES: Final = frozenset(
         "FINISH_REASON_UNKNOWN",
         "ADAPTER_FAULT",
         "HEURISTIC_FAULT",
+        # gw_privacy.classifier_contract
+        "VALIDATOR_FAULT",
+        "OUTPUT_EMPTY",
+        "ENCODING_INVALID",
+        "OUTPUT_TOO_LARGE",
+        "DEPTH_EXCEEDED",
+        "JSON_TRUNCATED",
+        "JSON_INVALID",
+        "ROOT_NOT_OBJECT",
+        "SCHEMA_VERSION_MISMATCH",
+        "STATUS_INVALID",
+        "STATUS_NOT_COMPLETE",
+        "DUPLICATE_KEY",
+        "FIELD_UNKNOWN",
+        "FIELD_MISSING",
+        "FLAGS_INVALID",
+        "LIMIT_EXCEEDED",
+        "FLAG_UNKNOWN",
+        "FLAG_DUPLICATE",
+        "ENTITIES_INVALID",
+        "ENTITY_INVALID",
+        "TYPE_UNKNOWN",
+        "QUOTE_INVALID",
+        "LIMIT_SATURATED",
+        "ENTITY_DUPLICATE",
+        "ENTITY_CONFLICT",
+        "UNRESOLVABLE_SPAN",
+        "TOO_MANY_OCCURRENCES",
     }
 )
 #: Logged instead of a reason code outside ``DETECTION_REASON_CODES``.

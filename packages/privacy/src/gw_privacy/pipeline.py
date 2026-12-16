@@ -87,7 +87,9 @@ def _inspect(
         analyses.append(analysis)
         if isinstance(detector, BudgetedClassifier) and _blocks_anyway(analysis, policy):
             # dos-limits-02: the request blocks whatever the other texts contain. They still get
-            # the rule scan (same decision and block reason), but no further classifier call.
+            # the rule scan and the decision stays BLOCK, but no further classifier call. The
+            # block reason stays POLICY only when a BLOCK finding or flag caused the stop; after
+            # an incomplete result it can become DETECTION_INCOMPLETE (403 becomes 503).
             detector.stop()
 
     resolved = [finding for analysis in analyses for finding in analysis.resolved]

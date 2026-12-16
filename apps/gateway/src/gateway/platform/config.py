@@ -151,6 +151,9 @@ def _float(environ: Mapping[str, str], name: str, default: float, low: float, hi
     return value
 
 
+_MAX_INT_DIGITS: Final = 9
+
+
 def _int(
     environ: Mapping[str, str], name: str, default: int, low: int, high: int, *, why: str = ""
 ) -> int:
@@ -158,7 +161,13 @@ def _int(
     if raw is None or raw == "":
         return default
     value = raw.strip()
-    if not (value.isascii() and value.isdigit()) or not low <= int(value) <= high:
+    # At most 9 digits: int() of a very long digit string raises a plain ValueError (Python's
+    # limit on int-string conversion) instead of the refusal below.
+    if (
+        not (value.isascii() and value.isdigit())
+        or len(value) > _MAX_INT_DIGITS
+        or not low <= int(value) <= high
+    ):
         raise ConfigError(f"{name} muss eine ganze Zahl zwischen {low} und {high} sein.{why}")
     return int(value)
 
