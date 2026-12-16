@@ -255,7 +255,7 @@ Annahme A3: `reason_code` und `send_state` im Audit sind eine Verfeinerung des F
 
 Technische Vorkehrungen, die R-1 durchsetzen:
 
-1. `ProviderError` nimmt nur einen Wert aus der geschlossenen Liste `REASON_CODES` und eine optionale Ganzzahl an. Freitext wird beim Erzeugen abgewiesen.
+1. `ProviderError` nimmt nur einen Wert aus der geschlossenen Liste `REASON_CODES` und eine optionale Ganzzahl an. Freitext wird beim Erzeugen abgewiesen. Stand D1: Zusätzlich trägt sie optional die Tokenzahlen (`usage`) einer gelesenen, aber verworfenen Antwort, weil der Anbieter sie verrechnet; nur Zahlen, nie Text.
 2. Ausnahmen der HTTP-Bibliothek werden nicht verkettet (P-14). Der zentrale Fehlerhandler protokolliert für `ProviderError` keinen Stacktrace mit lokalen Variablen.
 3. Automatische HTTP-Instrumentierung für den ausgehenden Client bleibt abgeschaltet oder wird auf die Felder aus R-2 beschränkt (§08 «Trace baggage/HTTP auto-instrumentation prüfen»).
 4. Die Protokollstufe der HTTP-Bibliothek wird fest auf eine Stufe gesetzt, die weder Adressen noch Header ausgibt.
