@@ -328,6 +328,9 @@ export interface paths {
         /**
          * Liveness probe (internal network only).
          * @description Not routed through the public ingress. Exposes no configuration or dependency details.
+         *
+         *     D1 deviation (ADR-023 AB-10): a request whose `Host` header is missing, repeated or not an
+         *     allowed host name is answered 400 `INVALID_REQUEST` before routing, on every path.
          */
         get: operations["getLiveness"];
         put?: never;
@@ -348,6 +351,9 @@ export interface paths {
         /**
          * Readiness probe (internal network only).
          * @description Not routed through the public ingress. Exposes no configuration or dependency details.
+         *
+         *     D1 deviation (ADR-023 AB-10): a request whose `Host` header is missing, repeated or not an
+         *     allowed host name is answered 400 `INVALID_REQUEST` before routing, on every path.
          */
         get: operations["getReadiness"];
         put?: never;
@@ -367,7 +373,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Demo administrator login (D1 proposal, ADR-010) */
+        /**
+         * Demo administrator login (D1 proposal, ADR-010)
+         * @description Every well-formed attempt counts against the login limits (per client and global, 429 with
+         *     `Retry-After`). Requests that cannot be a login of the console are refused before, without
+         *     counting: `Sec-Fetch-Site` other than `same-origin` or an `Origin` that is not an allowed
+         *     host (`null` included) give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a
+         *     body not declared as `application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).
+         */
         post: operations["login"];
         delete?: never;
         options?: never;
@@ -1783,6 +1796,7 @@ export interface operations {
                     "application/json": components["schemas"]["HealthStatus"];
                 };
             };
+            400: components["responses"]["InvalidRequest"];
         };
     };
     getReadiness: {
@@ -1804,6 +1818,7 @@ export interface operations {
                     "application/json": components["schemas"]["HealthStatus"];
                 };
             };
+            400: components["responses"]["InvalidRequest"];
             /** @description Instance cannot accept traffic. */
             503: {
                 headers: {
@@ -1840,6 +1855,8 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["RateLimited"];
         };
     };

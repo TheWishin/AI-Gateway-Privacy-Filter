@@ -9,7 +9,14 @@ info:
     Subset of gateway-v1.yaml except the parts marked x-d1-proposal: login and logout routes and csrf_token on Me
     (ADR-010), policy definition schema_version 2 with IP_ADDRESS and custom_terms (AEV-02), model and model_alias
     on provider configs, detector on the preview response. Error codes are reduced to the ten codes of Master v0.2
-    section 06.'
+    section 06.
+
+
+    Inbound rules of D1 (ADR-023 AB-2, AB-10): every path answers 400 INVALID_REQUEST before routing when the Host
+    header is not an allowed host name (127.0.0.1, localhost and [::1] with any port, plus GATEWAY_ALLOWED_HOSTS).
+    A request with an Authorization header and the session cookie together is answered 401 UNAUTHENTICATED (CK-03).
+    A state-changing request with the session cookie needs, besides X-CSRF-Token, Sec-Fetch-Site same-origin or
+    an Origin of an allowed host (never null); otherwise 403 FORBIDDEN with details.reason CSRF_CHECK_FAILED (CS-05).'
 servers:
 - url: https://gateway.example.test
   description: Synthetic example host. Real hosts are deployment specific.
@@ -1224,7 +1231,15 @@ paths:
       - health
       operationId: getLiveness
       summary: Liveness probe (internal network only).
-      description: Not routed through the public ingress. Exposes no configuration or dependency details.
+      description: 'Not routed through the public ingress. Exposes no configuration or dependency details.
+
+
+        D1 deviation (ADR-023 AB-10): a request whose `Host` header is missing, repeated or not an
+
+        allowed host name is answered 400 `INVALID_REQUEST` before routing, on every path.
+
+        '
+      x-d1-proposal: D1
       x-plane: ops
       x-exposure: internal
       x-required-scopes: []
@@ -1244,13 +1259,23 @@ paths:
                 ok:
                   value:
                     status: ok
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
   /health/ready:
     get:
       tags:
       - health
       operationId: getReadiness
       summary: Readiness probe (internal network only).
-      description: Not routed through the public ingress. Exposes no configuration or dependency details.
+      description: 'Not routed through the public ingress. Exposes no configuration or dependency details.
+
+
+        D1 deviation (ADR-023 AB-10): a request whose `Host` header is missing, repeated or not an
+
+        allowed host name is answered 400 `INVALID_REQUEST` before routing, on every path.
+
+        '
+      x-d1-proposal: D1
       x-plane: ops
       x-exposure: internal
       x-required-scopes: []
@@ -1270,6 +1295,8 @@ paths:
                 ok:
                   value:
                     status: ok
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
         '503':
           description: Instance cannot accept traffic.
           headers:
@@ -1287,6 +1314,17 @@ paths:
     post:
       operationId: login
       summary: Demo administrator login (D1 proposal, ADR-010)
+      description: 'Every well-formed attempt counts against the login limits (per client and global, 429 with
+
+        `Retry-After`). Requests that cannot be a login of the console are refused before, without
+
+        counting: `Sec-Fetch-Site` other than `same-origin` or an `Origin` that is not an allowed
+
+        host (`null` included) give 403 `FORBIDDEN` with `details.reason: CSRF_CHECK_FAILED`; a
+
+        body not declared as `application/json` gives 415 (CS-05, CS-06, ADR-023 AB-2).
+
+        '
       x-d1-proposal: ADR-010
       security: []
       requestBody:
@@ -1306,6 +1344,10 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '429':
           $ref: '#/components/responses/RateLimited'
   /api/v1/auth/logout:

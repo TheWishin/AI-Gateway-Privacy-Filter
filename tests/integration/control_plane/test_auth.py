@@ -1,4 +1,7 @@
-"""Demo admin login, session cookie, CSRF and access rules of the control plane (D1-10)."""
+"""Demo admin login, session cookie, CSRF and access rules of the control plane (D1-10),
+with the Fetch Metadata and Origin rules of CS-05 (OL-T15), the refusal of a key together with
+the session cookie (CK-03, OL-T24) and the uncounted refusal of cross-site login posts
+(auth-web-03)."""
 
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ from gateway.platform.config import Settings, load_settings
 from gateway.platform.errors import MESSAGES, ErrorCode
 from gateway.platform.ratelimit import SlidingWindowLimiter
 
-from tests.conftest import TEST_ENV
+from tests.conftest import SAME_ORIGIN_HEADERS, TEST_ENV
 from tests.integration.control_plane.conftest import (
     PASSWORD,
     AdminClient,
@@ -26,6 +29,9 @@ from tests.integration.control_plane.conftest import (
 from tests.integration.control_plane.fakes import FakeClock, FakeStores
 
 UUID_X = "00000000-0000-4000-8000-0000000000ff"
+KEYS_PATH = f"/api/v1/service-accounts/{DEMO_SERVICE_ACCOUNT_ID}/keys"
+#: A simple post from a foreign web page as a current browser sends it (no preflight).
+CROSS_SITE = {"Sec-Fetch-Site": "cross-site", "Origin": "https://ads.example"}
 
 #: Every control plane route with method and path (session-only).
 ADMIN_READS = [
@@ -166,7 +172,9 @@ def test_password_never_appears_in_responses_logs_or_repr(
     ]
     csrf = responses[-1].json()["csrf_token"]
     responses.append(client.get("/api/v1/me"))
-    responses.append(client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf}))
+    responses.append(
+        client.post("/api/v1/auth/logout", headers={**SAME_ORIGIN_HEADERS, "X-CSRF-Token": csrf})
+    )
     for response in responses:
         assert PASSWORD not in response.text
         assert PASSWORD not in str(response.headers)
@@ -191,6 +199,95 @@ def test_every_login_gets_a_new_session_and_revokes_the_presented_one(
     assert services.control.sessions.count() == 1
     client.cookies.set("gw_session", str(first_id))
     assert client.get("/api/v1/me").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        SAME_ORIGIN_HEADERS,
+        {"Sec-Fetch-Site": "same-origin"},
+        {"Origin": "http://testserver"},
+        # Vite dev server: the proxy rewrites Host to the gateway, Origin keeps its own port.
+        {
+            "Host": "127.0.0.1:8080",
+            "Origin": "http://127.0.0.1:5173",
+            "Sec-Fetch-Site": "same-origin",
+        },
+        {},  # no browser: curl, scripts
+    ],
+    ids=["browser", "fetch-metadata-only", "origin-only", "vite-dev-proxy", "no-browser"],
+)
+def test_login_from_the_console_or_without_browser_is_accepted(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    response = client.post("/api/v1/auth/login", json={"password": PASSWORD}, headers=headers)
+    assert response.status_code == 200
+
+
+# --- Login: refusals before the throttle (auth-web-03) --------------------------------------------
+
+
+def test_cross_site_text_posts_do_not_lock_the_admin_out(client: TestClient) -> None:
+    """Regression auth-web-03: ten cross-site text/plain posts (a full per-client window)
+    from a page in the admin's browser, then the admin's own login succeeds."""
+    for _ in range(10):
+        response = client.post(
+            "/api/v1/auth/login",
+            content=b"x",
+            headers={"Content-Type": "text/plain", **CROSS_SITE},
+        )
+        assert response.status_code == 403
+        assert _error(response.json())["details"] == {"reason": "CSRF_CHECK_FAILED"}
+    response = login(client)
+    assert response.status_code == 200
+    assert "set-cookie" in response.headers
+
+
+@pytest.mark.parametrize(
+    ("content_type", "headers", "status"),
+    [
+        ("text/plain", {"Sec-Fetch-Site": "cross-site"}, 403),
+        ("text/plain", {"Sec-Fetch-Site": "same-site"}, 403),  # page on another local port
+        ("text/plain", {"Sec-Fetch-Site": "none"}, 403),
+        ("application/x-www-form-urlencoded", {"Origin": "null"}, 403),
+        ("multipart/form-data; boundary=x", {"Origin": "https://evil.example"}, 403),
+        ("application/json", {"Origin": "http://127.0.0.1.attacker.example:8080"}, 403),
+        ("application/json", {"Origin": "null"}, 403),
+        ("text/plain", {}, 415),  # no browser, wrong type
+        ("application/x-www-form-urlencoded", SAME_ORIGIN_HEADERS, 415),
+    ],
+)
+def test_requests_that_cannot_be_logins_are_refused_without_counting(
+    client: TestClient, content_type: str, headers: dict[str, str], status: int
+) -> None:
+    body = b'{"password": "' + PASSWORD.encode() + b'"}'
+    for _ in range(12):
+        response = client.post(
+            "/api/v1/auth/login", content=body, headers={"Content-Type": content_type, **headers}
+        )
+        assert response.status_code == status
+        assert "set-cookie" not in response.headers
+        if status == 403:
+            assert _error(response.json())["details"] == {"reason": "CSRF_CHECK_FAILED"}
+    assert login(client).status_code == 200
+
+
+def test_well_formed_attempts_still_count(settings: Settings, services: Services) -> None:
+    monotonic = MonotonicClock()
+    client = _limited_client(settings, services, monotonic, per_client=3, total=100)
+    wrong = {"password": "wrong-password-0000"}
+    assert client.post("/api/v1/auth/login", json=wrong).status_code == 401
+    assert (
+        client.post("/api/v1/auth/login", json=wrong, headers=SAME_ORIGIN_HEADERS).status_code
+        == 401
+    )
+    malformed = client.post(
+        "/api/v1/auth/login", content=b"{", headers={"Content-Type": "application/json"}
+    )
+    assert malformed.status_code == 400
+    limited = login(client)
+    assert limited.status_code == 429
+    assert "set-cookie" not in limited.headers
 
 
 # --- Rate limit -----------------------------------------------------------------------------------
@@ -293,7 +390,7 @@ def test_logout_invalidates_session_and_clears_cookie(admin: AdminClient) -> Non
 
 
 def test_logout_needs_csrf(admin: AdminClient) -> None:
-    response = admin.client.post("/api/v1/auth/logout")
+    response = admin.client.post("/api/v1/auth/logout", headers=SAME_ORIGIN_HEADERS)
     assert response.status_code == 403
     assert _error(response.json())["details"] == {"reason": "CSRF_CHECK_FAILED"}
     assert admin.get("/api/v1/me").status_code == 200
@@ -317,7 +414,7 @@ def test_mutations_without_session_are_401(client: TestClient, method: str, path
 
 @pytest.mark.parametrize(("method", "path"), ADMIN_MUTATIONS)
 def test_mutations_without_csrf_are_403(admin: AdminClient, method: str, path: str) -> None:
-    response = admin.client.request(method, path, json={})
+    response = admin.client.request(method, path, json={}, headers=SAME_ORIGIN_HEADERS)
     assert response.status_code == 403
     assert _error(response.json())["details"] == {"reason": "CSRF_CHECK_FAILED"}
 
@@ -331,7 +428,9 @@ def test_mutations_without_csrf_are_403(admin: AdminClient, method: str, path: s
     ],
 )
 def test_wrong_csrf_is_403(admin: AdminClient, headers: dict[str, str]) -> None:
-    response = admin.client.post("/api/v1/policies", json={}, headers=headers)
+    response = admin.client.post(
+        "/api/v1/policies", json={}, headers={**SAME_ORIGIN_HEADERS, **headers}
+    )
     assert response.status_code == 403
     assert _error(response.json())["details"] == {"reason": "CSRF_CHECK_FAILED"}
 
@@ -340,14 +439,20 @@ def test_csrf_of_another_session_is_403(settings: Settings, services: Services) 
     app = build_app(settings, services)
     first = AdminClient(TestClient(app, raise_server_exceptions=False))
     second = AdminClient(TestClient(app, raise_server_exceptions=False))
-    response = first.client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": second.csrf})
+    response = first.client.post(
+        "/api/v1/auth/logout", headers={**SAME_ORIGIN_HEADERS, "X-CSRF-Token": second.csrf}
+    )
     assert response.status_code == 403
 
 
 def test_repeated_csrf_header_is_403(admin: AdminClient) -> None:
     response = admin.client.post(
         "/api/v1/auth/logout",
-        headers=[("X-CSRF-Token", admin.csrf), ("X-CSRF-Token", admin.csrf)],
+        headers=[
+            *SAME_ORIGIN_HEADERS.items(),
+            ("X-CSRF-Token", admin.csrf),
+            ("X-CSRF-Token", admin.csrf),
+        ],
     )
     assert response.status_code == 403
 
@@ -357,6 +462,120 @@ def test_cross_site_fetch_metadata_is_403(admin: AdminClient) -> None:
     assert response.status_code == 403
     same_origin = admin.post("/api/v1/auth/logout", headers={"Sec-Fetch-Site": "same-origin"})
     assert same_origin.status_code == 204
+
+
+# --- CS-05: Fetch Metadata and Origin with a valid token (OL-T15) --------------------------------
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Sec-Fetch-Site": "same-site"},
+        {"Sec-Fetch-Site": "none"},
+        {"Origin": "null"},
+        {"Origin": "https://evil.example"},
+        {"Origin": "http://127.0.0.1.attacker.example:8080"},
+        {"Sec-Fetch-Site": "same-origin", "Origin": "https://evil.example"},
+        {},
+    ],
+    ids=[
+        "cross-site",
+        "same-site",
+        "fetch-site-none",
+        "origin-null",
+        "foreign-origin",
+        "lookalike-origin",
+        "same-origin-but-foreign-origin",
+        "neither-header",
+    ],
+)
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", KEYS_PATH),
+        ("POST", "/api/v1/auth/logout"),
+        ("POST", "/__probe__"),  # data plane with the session (preview, chat)
+    ],
+)
+def test_ol_t15_mutation_with_valid_token_is_refused(
+    admin: AdminClient,
+    fake_stores: FakeStores,
+    method: str,
+    path: str,
+    headers: dict[str, str],
+) -> None:
+    before = len(fake_stores.audit.admin_events())
+    response = admin.client.request(
+        method,
+        path,
+        json={"expires_in_days": 7},
+        headers={"X-CSRF-Token": admin.csrf, **headers},
+    )
+    assert response.status_code == 403
+    assert _error(response.json())["details"] == {"reason": "CSRF_CHECK_FAILED"}
+    # No state change: no key, no admin event, the session is still alive.
+    assert len(fake_stores.audit.admin_events()) == before
+    assert admin.get(KEYS_PATH).json()["data"] == []
+    assert admin.get("/api/v1/me").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Sec-Fetch-Site": "same-origin"},
+        {"Origin": "http://testserver"},  # browser without Fetch Metadata
+        SAME_ORIGIN_HEADERS,
+        {"Sec-Fetch-Site": "same-origin", "Origin": "http://127.0.0.1:5173"},  # Vite dev proxy
+    ],
+    ids=["fetch-metadata", "origin", "both", "vite-dev-proxy"],
+)
+def test_same_origin_mutation_with_valid_token_passes(
+    admin: AdminClient, headers: dict[str, str]
+) -> None:
+    response = admin.client.post(
+        KEYS_PATH, json={"expires_in_days": 7}, headers={"X-CSRF-Token": admin.csrf, **headers}
+    )
+    assert response.status_code == 201
+
+
+# --- CK-03: gateway key and session cookie together (OL-T24) -------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/v1/me"),
+        ("GET", "/__probe__"),
+        ("POST", "/__probe__"),
+        ("POST", "/api/v1/privacy/preview"),
+        ("POST", "/v1/chat/completions"),
+        ("GET", "/v1/models"),
+    ],
+)
+def test_ol_t24_key_and_session_cookie_together_are_401(
+    admin: AdminClient, method: str, path: str
+) -> None:
+    secret = admin.post(KEYS_PATH, json={"expires_in_days": 7}).json()["secret"]
+    response = admin.client.request(
+        method,
+        path,
+        json={"model": "demo", "text": "Hallo"},
+        headers={
+            **SAME_ORIGIN_HEADERS,
+            "X-CSRF-Token": admin.csrf,
+            "Authorization": f"Bearer {secret}",
+        },
+    )
+    assert response.status_code == 401
+    assert _error(response.json())["code"] == "UNAUTHENTICATED"
+    assert response.headers["www-authenticate"] == "Bearer"
+    assert secret not in response.text
+    # Each credential alone still works.
+    bare = TestClient(admin.client.app, raise_server_exceptions=False)
+    as_key = bare.get("/api/v1/me", headers={"Authorization": f"Bearer {secret}"})
+    assert as_key.json()["actor_type"] == "service_account"
+    assert admin.get("/api/v1/me").json()["actor_type"] == "user"
 
 
 @pytest.mark.parametrize("path", ADMIN_READS)

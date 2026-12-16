@@ -27,6 +27,8 @@ COPY tools/fake_provider/ tools/fake_provider/
 RUN uv sync --locked --no-dev --python /usr/local/bin/python3.12 \
     && mkdir -p /app/var && chown gateway:gateway /app/var
 COPY --from=web /build/apps/web/dist /app/web
+# 0.0.0.0 inside the container only. The gateway refuses this bind unless the operator sets
+# GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true and publishes the port as 127.0.0.1:8080:8080 (compose.yaml).
 ENV GATEWAY_WEB_DIST=/app/web GATEWAY_DATABASE_PATH=/app/var/gateway-demo.sqlite3 \
     GATEWAY_BIND_HOST=0.0.0.0 PATH=/app/.venv/bin:$PATH
 USER 10001:10001

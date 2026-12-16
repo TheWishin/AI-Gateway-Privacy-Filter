@@ -44,7 +44,7 @@ Was das Skript tut (so im Skript nachlesbar):
 1. Es prüft, dass `uv`, `npm` und `openssl` vorhanden sind, sonst bricht es mit «Fehlt: ...» ab.
 2. Es legt `var/` an (Rechte 700). Beim ersten Start erzeugt es `var/demo.env` mit `GATEWAY_ADMIN_PASSWORD` und `GATEWAY_KEY_PEPPER` und zeigt das neue Passwort einmal an. Beim nächsten Start wird die Datei wiederverwendet.
 3. Es installiert Python-Abhängigkeiten (`uv sync --locked --no-dev`) und baut die Oberfläche (`npm ci`, `npm run build`).
-4. Es startet das Gateway auf `http://127.0.0.1:8080` (Standard; änderbar mit `GATEWAY_PORT` und `GATEWAY_BIND_HOST`). Beenden mit Ctrl+C.
+4. Es startet das Gateway auf `http://127.0.0.1:8080` (Standard; Port änderbar mit `GATEWAY_PORT`, `GATEWAY_BIND_HOST` nimmt nur Loopback-Adressen wie `127.0.0.1`, `::1` oder `localhost`). Beenden mit Ctrl+C.
 
 Das erste Starten dauert wegen der Installation einige Minuten. Das Passwort steht auch später in `var/demo.env` in der Zeile `GATEWAY_ADMIN_PASSWORD`. Diese Datei nie weitergeben, nie in Chats oder Tickets einfügen und nie ins Repository legen (`var/` ist nicht für Commits gedacht).
 
@@ -54,6 +54,8 @@ Das erste Starten dauert wegen der Installation einige Minuten. Das Passwort ste
 2. Mit dem Demo-Passwort aus `var/demo.env` anmelden (lokaler Demo-Zugang, kein Single Sign-on). Die Oberfläche öffnet «Ausprobieren», im Feld «Modell» steht «Demo-Anbieter».
 3. Den Text aus Szenario `person-und-email` in `tests/fixtures/demo/scenarios.json` in «Ihre Nachricht» einfügen: «Bitte schreibe an Frau Anna Beispiel (anna.beispiel@example.com).» und «Vorschau anzeigen» wählen. Die Vorschau zeigt die Entscheidung «Ersetzt» und `Bitte schreibe an Frau [PERSON_1] ([EMAIL_1]).`
 4. «Senden» wählen. Der **Demo-Anbieter** antwortet ohne Netzwerk und nennt nur die Platzhalter, die er erhalten hat. Es wird nichts versendet.
+
+Vor der Nutzung anderer lokaler Webdienste (andere Programme auf `127.0.0.1` oder `localhost`) im selben Browserprofil abmelden: Der Browser sendet das Sitzungs-Cookie an jeden Port derselben Adresse.
 
 «Vorschau anzeigen» geht höchstens zehnmal innerhalb einer Minute. Browser-Tab und App-Fenster zählen zusammen, «Senden» zählt nicht. Beim elften Mal erscheint «Zu viele Anfragen in kurzer Zeit.» mit der Wartezeit in Sekunden.
 
@@ -149,6 +151,14 @@ docker compose up --build
 
 Das Compose-File veröffentlicht den Port nur auf `127.0.0.1:8080`, hält echte Anbieter standardmässig aus und bricht ohne `GATEWAY_ADMIN_PASSWORD` oder `GATEWAY_KEY_PEPPER` mit einer Meldung ab. Daten liegen im Volume `gateway-data`. Mit lokalem Klassifizierer: `docker compose --profile ollama up` (dauert länger, lädt ein Modell; für die Demo nicht nötig).
 
+Im Container bindet das Gateway an `0.0.0.0`. Es startet nur, weil `compose.yaml` zusätzlich `GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true` setzt, und meldet das beim Start als Warnung im Log. Der Port muss deshalb immer mit dem Präfix `127.0.0.1:` veröffentlicht sein: die Zeile `ports` nie zu `"8080:8080"` ändern, sonst gehen Passwort, Schlüssel und Texte unverschlüsselt ins Netz. Ohne Compose gilt dasselbe:
+
+```bash
+docker build -t gateway-ai-demo:d1 .
+docker run --rm -p 127.0.0.1:8080:8080 --env-file var/demo.env \
+  -e GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true -e GATEWAY_COOKIE_SECURE=false gateway-ai-demo:d1
+```
+
 ## 6. Fehlerbehebung
 
 | Meldung oder Symptom | Bedeutung | Abhilfe |
@@ -170,6 +180,9 @@ Das Compose-File veröffentlicht den Port nur auf `127.0.0.1:8080`, hält echte 
 | Antwort gekürzt («Gekürzt: Die Antwort hat das Längenlimit erreicht.») oder statt der Antwort «Das Modell hat keine verwertbare Antwort geliefert.», auch wenn der Rauchtest erfolgreich war. | Modell mit Denkphase: Die Denk-Tokens zählen zum Limit von 2048 Tokens pro Antwort | In der Karte des Anbieters ein Modell ohne Denkphase in «Modell-ID» eintragen, «Speichern», erneut senden (kein Neustart nötig) |
 | 403 `POLICY_BLOCKED` | Richtlinie hat die Anfrage gesperrt (gewollt, z. B. bei AHV-Nummer) | Kein Fehler, Teil der Vorführung |
 | Anmeldung schlägt fehl | Falsches Passwort | Zeile `GATEWAY_ADMIN_PASSWORD` in `var/demo.env` prüfen |
+| `Gateway AI startet nicht: GATEWAY_BIND_HOST muss 127.0.0.1, ::1 oder localhost sein.` | `GATEWAY_BIND_HOST` nennt eine Adresse ausserhalb des Rechners, zum Beispiel `0.0.0.0`. Das Demo läuft nur lokal und ohne TLS. | `unset GATEWAY_BIND_HOST`, dann `./scripts/demo.sh`. Im Container nur mit Port-Präfix `127.0.0.1:` und `GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true` (Abschnitt 5) |
+| Statt der Oberfläche erscheint nur ein Fehlertext mit `INVALID_REQUEST` (400), auch bei `/health/live` | Aufruf über einen anderen Namen als `127.0.0.1`, `localhost` oder `[::1]`, zum Beispiel über den Rechnernamen oder eine Netzwerkadresse. Das Gateway antwortet nur unter diesen Namen. | `http://127.0.0.1:8080` öffnen. Einen weiteren lokalen Namen nur über `GATEWAY_ALLOWED_HOSTS` freigeben (durch Kommas getrennt, ohne Port) |
+| `GATEWAY_ALLOWED_HOSTS enthält einen ungültigen Eintrag.` | Eintrag mit Port, Schema, Pfad oder Platzhalter (`*`) | Nur Hostnamen oder IP-Adressen eintragen, zum Beispiel `gateway.localhost` |
 
 ## 7. Browsertest (optional)
 
