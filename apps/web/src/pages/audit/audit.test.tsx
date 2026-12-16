@@ -3,6 +3,58 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { de } from "../../texts/de";
 import { apiError, json, mockApi, renderRoute } from "../shared/testing";
+// Answer of the read API on the SQLite store, pinned by
+// tests/integration/store/test_audit_read_payload.py: fields without a value are absent.
+// The file stays inside apps/web: the web stage of the Dockerfile builds (and typechecks)
+// without tests/ and docs/.
+import apiPayload from "./audit-events.fixture.json";
+
+/** Optional AuditEvent fields of gateway-d1.yaml that the fixture rows use or leave out. */
+const OPTIONAL_FIELDS = [
+  "policy_version",
+  "decision",
+  "category_counts",
+  "route",
+  "status",
+  "error_code",
+  "provider_dispatched",
+  "latency_ms",
+  "tokens_in",
+  "tokens_out",
+  "resource_type",
+  "resource_id",
+] as const;
+
+/**
+ * Display of the fixture, newest first: [reference, decision, route, version, status, hint].
+ * A failed end without a decision shows «Fehler»; start rows have no dispatch hint yet.
+ */
+const FIXTURE_ROWS = [
+  ["req_demofailed01", de.decisions.error, "demo", "Version 1", de.audit.status.failed, de.audit.dispatched],
+  ["req_demofailed01", de.decisions.ALLOW.status, "demo", "Version 1", de.audit.status.started, null],
+  ["req_demoblocked01", "–", "demo", "Version 1", de.audit.status.blocked, de.audit.notTransmitted],
+  ["req_demoblocked01", de.decisions.BLOCK.status, "demo", "Version 1", de.audit.status.started, null],
+  ["req_demoaccepted01", de.decisions.ALLOW.status, "demo", "Version 1", de.audit.status.succeeded, de.audit.dispatched],
+  ["req_demoaccepted01", de.decisions.PSEUDONYMIZE.status, "demo", "Version 1", de.audit.status.started, null],
+];
+
+/** The table body as [reference, decision, route, version, status word, dispatch hint or null]. */
+function auditRows(): Array<Array<string | null>> {
+  return within(screen.getByRole("table"))
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => {
+      const [, decision, route, version, reference, status] = within(row).getAllByRole("cell");
+      return [
+        reference?.textContent ?? "",
+        decision?.textContent ?? "",
+        route?.textContent ?? "",
+        version?.textContent ?? "",
+        status?.firstChild?.textContent ?? "",
+        status?.querySelector(".field__hint")?.textContent ?? null,
+      ];
+    });
+}
 
 function event(n: number, extra: Record<string, unknown> = {}) {
   return {
@@ -57,6 +109,23 @@ describe("Audit", () => {
     for (const name of Object.values(de.audit.column)) {
       expect(within(table).getByRole("columnheader", { name })).toBeTruthy();
     }
+  });
+
+  it("shows the real API payload: «Fehler» for a failed end, no dispatch hint on start rows", async () => {
+    mockApi({ "GET /api/v1/audit/events": () => json(200, apiPayload) });
+    renderRoute("/audit");
+    expect((await screen.findAllByText("req_demofailed01")).length).toBe(2);
+    expect(auditRows()).toEqual(FIXTURE_ROWS);
+  });
+
+  it("shows null like a missing field (answer of an older gateway)", async () => {
+    // Before the fix the read API sent every field without a value as null.
+    const nulls = Object.fromEntries(OPTIONAL_FIELDS.map((key) => [key, null]));
+    const withNulls = { ...apiPayload, data: apiPayload.data.map((row) => ({ ...nulls, ...row })) };
+    mockApi({ "GET /api/v1/audit/events": () => json(200, withNulls) });
+    renderRoute("/audit");
+    expect((await screen.findAllByText("req_demofailed01")).length).toBe(2);
+    expect(auditRows()).toEqual(FIXTURE_ROWS);
   });
 
   it("loads more pages with the cursor and stops at the end", async () => {
