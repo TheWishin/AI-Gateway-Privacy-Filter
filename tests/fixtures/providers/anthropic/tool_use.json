@@ -1,0 +1,32 @@
+{
+  "description": "Toolaufruf wird blockiert",
+  "expect": {
+    "reason": "response_unsupported"
+  },
+  "response": {
+    "id": "msg_synthetic_0001",
+    "type": "message",
+    "role": "assistant",
+    "model": "test-model-b",
+    "content": [
+      {
+        "type": "text",
+        "text": "Ich suche."
+      },
+      {
+        "type": "tool_use",
+        "id": "toolu_synthetic",
+        "name": "lookup",
+        "input": {}
+      }
+    ],
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "usage": {
+      "input_tokens": 61,
+      "output_tokens": 27,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
+    }
+  }
+}

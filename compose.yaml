@@ -1,0 +1,50 @@
+# Gateway AI demo D1. Start: GATEWAY_ADMIN_PASSWORD=... GATEWAY_KEY_PEPPER=... docker compose up
+# The port is published on 127.0.0.1 only. Real providers stay off (GATEWAY_ALLOW_REAL_PROVIDERS).
+services:
+  gateway:
+    build: .
+    image: gateway-ai-demo:d1
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      GATEWAY_ADMIN_PASSWORD: ${GATEWAY_ADMIN_PASSWORD:?GATEWAY_ADMIN_PASSWORD fehlt (mindestens 12 Zeichen)}
+      GATEWAY_KEY_PEPPER: ${GATEWAY_KEY_PEPPER:?GATEWAY_KEY_PEPPER fehlt (mindestens 32 Zeichen)}
+      GATEWAY_COOKIE_SECURE: "false"
+      GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY: "true"
+      GATEWAY_ALLOW_REAL_PROVIDERS: ${GATEWAY_ALLOW_REAL_PROVIDERS:-false}
+      GATEWAY_CLASSIFIER: ${GATEWAY_CLASSIFIER:-heuristic}
+      # Mandatory with GATEWAY_CLASSIFIER=ollama: pinned model name and its SHA-256 digest.
+      GATEWAY_OLLAMA_MODEL: ${GATEWAY_OLLAMA_MODEL:-}
+      GATEWAY_OLLAMA_DIGEST: ${GATEWAY_OLLAMA_DIGEST:-}
+      GATEWAY_OLLAMA_URL: http://ollama:11434
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - gateway-data:/app/var
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # Optional local classifier: docker compose --profile ollama up. The model is pulled into the
+  # volume beforehand; the gateway never pulls at runtime.
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:0.40.22
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_KEEP_ALIVE: 10m
+    volumes:
+      - ollama-models:/root/.ollama
+    expose:
+      - "11434"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  gateway-data:
+  ollama-models:

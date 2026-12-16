@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@playwright/test": ["../../apps/web/node_modules/@playwright/test"]
+    },
+    "types": [],
+    "resolveJsonModule": true
+  },
+  "include": ["**/*.ts", "../../apps/web/playwright.config.ts"]
+}

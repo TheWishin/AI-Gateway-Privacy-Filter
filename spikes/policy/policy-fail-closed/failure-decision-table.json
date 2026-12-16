@@ -1,0 +1,2228 @@
+{
+ "schema_version": 1,
+ "title": "Fail-closed decision table: state x policy setting",
+ "basis": "Master v0.2 §02 lifecycle steps 3-4, §03 fail closed / processing strategy / policy format, §06 error contract, §10 T03 T16 T17 T18",
+ "decisions": [
+  "BLOCK",
+  "CONTINUE"
+ ],
+ "decision_notes": {
+  "BLOCK": "No egress, no release object; error response per error_code",
+  "CONTINUE": "Not a release. Hands baseline_decision=allow to evaluate(); hit actions, transformation and egress recheck still apply. Only allowed for cause_class 'clean'."
+ },
+ "setting_dimensions": {
+  "uncertain": [
+   "block"
+  ],
+  "unknown_language": [
+   "block"
+  ],
+  "unknown_content": [
+   "block",
+   "block_unless_approved_low_risk_use_case"
+  ],
+  "low_risk_use_case_approved": [
+   false,
+   true
+  ]
+ },
+ "cause_classes": {
+  "platform_fault": {
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "audit_status": "privacy_unavailable"
+  },
+  "config_absent": {
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "audit_status": "blocked_input"
+  },
+  "result_unusable": {
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "audit_status": "blocked_input"
+  },
+  "content_policy": {
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "audit_status": "blocked_input"
+  },
+  "clean": {
+   "http_status": null,
+   "error_code": null,
+   "audit_status": "by_evaluation"
+  }
+ },
+ "audit_vocabulary": {
+  "blocked_input": {
+   "existing": [
+    "policy_block",
+    "language_unsupported",
+    "uncertain_classification",
+    "encoded_content_unanalyzable"
+   ],
+   "moved_by_proposal": [
+    "detector_invalid_result",
+    "offset_mapping_failed"
+   ],
+   "new_by_proposal": [
+    "policy_missing",
+    "analysis_incomplete",
+    "analysis_truncated",
+    "unknown_content_not_approved"
+   ]
+  },
+  "privacy_unavailable": {
+   "existing": [
+    "policy_unavailable",
+    "detector_timeout",
+    "detector_unavailable"
+   ],
+   "moved_by_proposal": [],
+   "new_by_proposal": [
+    "engine_fault",
+    "classifier_version_mismatch"
+   ]
+  }
+ },
+ "allowed_tests": [
+  "T03",
+  "T16",
+  "T17",
+  "T18"
+ ],
+ "states": [
+  {
+   "id": "FS-01",
+   "stage": 3,
+   "cause_class": "platform_fault",
+   "failure": true,
+   "reason_code": "policy_unavailable",
+   "tests": [
+    "T03"
+   ],
+   "fp": "FP-11",
+   "label": "Policy snapshot not loadable (store unreachable or timeout)"
+  },
+  {
+   "id": "FS-02",
+   "stage": 3,
+   "cause_class": "platform_fault",
+   "failure": true,
+   "reason_code": "policy_unavailable",
+   "tests": [
+    "T03"
+   ],
+   "fp": "FP-11",
+   "label": "Policy loaded but fails validation at load (schema, digest, value outside domain)"
+  },
+  {
+   "id": "FS-03",
+   "stage": 3,
+   "cause_class": "config_absent",
+   "failure": true,
+   "reason_code": "policy_missing",
+   "tests": [
+    "T03"
+   ],
+   "fp": "FP-10",
+   "label": "No effective policy activation for tenant and route"
+  },
+  {
+   "id": "FS-04",
+   "stage": 4,
+   "cause_class": "platform_fault",
+   "failure": true,
+   "reason_code": "detector_unavailable",
+   "tests": [
+    "T03",
+    "T16"
+   ],
+   "fp": "FP-12",
+   "label": "Classifier unreachable (connection refused, service down)"
+  },
+  {
+   "id": "FS-05",
+   "stage": 4,
+   "cause_class": "platform_fault",
+   "failure": true,
+   "reason_code": "detector_timeout",
+   "tests": [
+    "T03",
+    "T16"
+   ],
+   "fp": "FP-12",
+   "label": "Classifier timeout"
+  },
+  {
+   "id": "FS-06",
+   "stage": 4,
+   "cause_class": "platform_fault",
+   "failure": true,
+   "reason_code": "detector_unavailable",
+   "tests": [
+    "T16"
+   ],
+   "fp": "FP-12",
+   "label": "Classifier OOM, resources exhausted or bounded queue full"
+  },
+  {
+   "id": "FS-07",
+   "stage": 4,
+   "cause_class": "platform_fault",
+   "failure": true,
+   "reason_code": "detector_unavailable",
+   "tests": [
+    "T16"
+   ],
+   "fp": "FP-12",
+   "label": "Runtime envelope incomplete or unknown finish reason"
+  },
+  {
+   "id": "FS-08",
+   "stage": 4,
+   "cause_class": "platform_fault",
+   "failure": true,
+   "reason_code": "classifier_version_mismatch",
+   "tests": [
+    "T18"
+   ],
+   "fp": "FP-12",
+   "label": "Model, runtime, schema or prompt version differs from pinned version"
+  },
+  {
+   "id": "FS-09",
+   "stage": 4,
+   "cause_class": "platform_fault",
+   "failure": true,
+   "reason_code": "engine_fault",
+   "tests": [
+    "T03"
+   ],
+   "fp": "FP-32",
+   "label": "Exception in rule scanner, validator or evaluate() contract error"
+  },
+  {
+   "id": "FS-10",
+   "stage": 4,
+   "cause_class": "result_unusable",
+   "failure": true,
+   "reason_code": "detector_invalid_result",
+   "tests": [
+    "T16"
+   ],
+   "fp": "FP-13",
+   "label": "Model output schema error (invalid JSON, extra field incl. confidence, missing field, wrong type, version)"
+  },
+  {
+   "id": "FS-11",
+   "stage": 4,
+   "cause_class": "result_unusable",
+   "failure": true,
+   "reason_code": "detector_invalid_result",
+   "tests": [
+    "T17"
+   ],
+   "fp": "FP-13",
+   "label": "Unknown entity type in model result (TYPE_UNKNOWN, TYPE_NOT_ALLOWED)"
+  },
+  {
+   "id": "FS-12",
+   "stage": 4,
+   "cause_class": "result_unusable",
+   "failure": true,
+   "reason_code": "detector_invalid_result",
+   "tests": [
+    "T17"
+   ],
+   "fp": "FP-13",
+   "label": "Contradictory result (same quote two types, duplicates)"
+  },
+  {
+   "id": "FS-13",
+   "stage": 4,
+   "cause_class": "result_unusable",
+   "failure": true,
+   "reason_code": "detector_invalid_result",
+   "tests": [
+    "T16",
+    "T17"
+   ],
+   "fp": "FP-13",
+   "label": "Model span invalid: start/end do not match text slice, quote not found or ambiguous"
+  },
+  {
+   "id": "FS-14",
+   "stage": 4,
+   "cause_class": "result_unusable",
+   "failure": true,
+   "reason_code": "offset_mapping_failed",
+   "tests": [
+    "T17"
+   ],
+   "fp": "FP-18",
+   "label": "Offset mapping analysis view to original fails"
+  },
+  {
+   "id": "FS-15",
+   "stage": 4,
+   "cause_class": "result_unusable",
+   "failure": true,
+   "reason_code": "analysis_incomplete",
+   "tests": [
+    "T18"
+   ],
+   "fp": "FP-13",
+   "label": "Model status not equal to complete"
+  },
+  {
+   "id": "FS-16",
+   "stage": 4,
+   "cause_class": "result_unusable",
+   "failure": true,
+   "reason_code": "analysis_incomplete",
+   "tests": [
+    "T17"
+   ],
+   "fp": "FP-13",
+   "label": "Result missing for one of several text sections (missing text parts)"
+  },
+  {
+   "id": "FS-17",
+   "stage": 4,
+   "cause_class": "result_unusable",
+   "failure": true,
+   "reason_code": "analysis_truncated",
+   "tests": [
+    "T18"
+   ],
+   "fp": "FP-13",
+   "label": "Output truncation (output limit reached, JSON truncated, limit saturated)"
+  },
+  {
+   "id": "FS-18",
+   "stage": 4,
+   "cause_class": "result_unusable",
+   "failure": true,
+   "reason_code": "analysis_truncated",
+   "tests": [
+    "T18"
+   ],
+   "fp": "FP-15",
+   "label": "Input over analysis length or context window"
+  },
+  {
+   "id": "FS-19",
+   "stage": 4,
+   "cause_class": "result_unusable",
+   "failure": true,
+   "reason_code": "encoded_content_unanalyzable",
+   "tests": [
+    "T18"
+   ],
+   "fp": "FP-15",
+   "label": "Encoded content not safely analysable"
+  },
+  {
+   "id": "FS-20",
+   "stage": 4,
+   "cause_class": "content_policy",
+   "failure": true,
+   "reason_code": "language_unsupported",
+   "tests": [
+    "T18"
+   ],
+   "fp": "FP-14",
+   "label": "Language unknown, undeterminable or not in supported_languages (also within mixed text)"
+  },
+  {
+   "id": "FS-21",
+   "stage": 4,
+   "cause_class": "content_policy",
+   "failure": true,
+   "reason_code": "policy_block",
+   "tests": [
+    "T17"
+   ],
+   "fp": "FP-16",
+   "label": "Content risk_flag set (HEALTH, SOCIAL_AID, BIOMETRIC, CRIMINAL)"
+  },
+  {
+   "id": "FS-22",
+   "stage": 4,
+   "cause_class": "content_policy",
+   "failure": true,
+   "reason_code": "uncertain_classification",
+   "tests": [
+    "T17"
+   ],
+   "fp": "FP-17",
+   "label": "risk_flag POSSIBLE_INJECTION set"
+  },
+  {
+   "id": "FS-23",
+   "stage": 4,
+   "cause_class": "content_policy",
+   "failure": true,
+   "reason_code": "uncertain_classification",
+   "tests": [
+    "T17"
+   ],
+   "fp": "FP-17",
+   "label": "Hit below threshold (uncertain category)"
+  },
+  {
+   "id": "FS-24",
+   "stage": 4,
+   "cause_class": "content_policy",
+   "failure": true,
+   "reason_code": "policy_block",
+   "tests": [
+    "T17"
+   ],
+   "fp": "FP-16",
+   "label": "Known type without policy rule (deny by default)"
+  },
+  {
+   "id": "FS-25",
+   "stage": 4,
+   "cause_class": "clean",
+   "failure": false,
+   "reason_code": "unknown_content_not_approved",
+   "tests": [
+    "T17"
+   ],
+   "fp": "FP-16",
+   "label": "Complete valid classification; unclassified content remains (with or without hits)"
+  }
+ ],
+ "precedence": [
+  "FS-01",
+  "FS-02",
+  "FS-09",
+  "FS-08",
+  "FS-04",
+  "FS-05",
+  "FS-06",
+  "FS-07",
+  "FS-03",
+  "FS-18",
+  "FS-17",
+  "FS-15",
+  "FS-16",
+  "FS-10",
+  "FS-11",
+  "FS-12",
+  "FS-13",
+  "FS-14",
+  "FS-19",
+  "FS-20",
+  "FS-21",
+  "FS-22",
+  "FS-23",
+  "FS-24",
+  "FS-25"
+ ],
+ "rows": [
+  {
+   "state": "FS-01",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "policy_unavailable"
+   }
+  },
+  {
+   "state": "FS-01",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "policy_unavailable"
+   }
+  },
+  {
+   "state": "FS-01",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "policy_unavailable"
+   }
+  },
+  {
+   "state": "FS-01",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "policy_unavailable"
+   }
+  },
+  {
+   "state": "FS-02",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "policy_unavailable"
+   }
+  },
+  {
+   "state": "FS-02",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "policy_unavailable"
+   }
+  },
+  {
+   "state": "FS-02",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "policy_unavailable"
+   }
+  },
+  {
+   "state": "FS-02",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "policy_unavailable"
+   }
+  },
+  {
+   "state": "FS-03",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_missing"
+   }
+  },
+  {
+   "state": "FS-03",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_missing"
+   }
+  },
+  {
+   "state": "FS-03",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_missing"
+   }
+  },
+  {
+   "state": "FS-03",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_missing"
+   }
+  },
+  {
+   "state": "FS-04",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-04",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-04",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-04",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-05",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_timeout"
+   }
+  },
+  {
+   "state": "FS-05",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_timeout"
+   }
+  },
+  {
+   "state": "FS-05",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_timeout"
+   }
+  },
+  {
+   "state": "FS-05",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_timeout"
+   }
+  },
+  {
+   "state": "FS-06",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-06",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-06",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-06",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-07",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-07",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-07",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-07",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "detector_unavailable"
+   }
+  },
+  {
+   "state": "FS-08",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "classifier_version_mismatch"
+   }
+  },
+  {
+   "state": "FS-08",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "classifier_version_mismatch"
+   }
+  },
+  {
+   "state": "FS-08",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "classifier_version_mismatch"
+   }
+  },
+  {
+   "state": "FS-08",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "classifier_version_mismatch"
+   }
+  },
+  {
+   "state": "FS-09",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "engine_fault"
+   }
+  },
+  {
+   "state": "FS-09",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "engine_fault"
+   }
+  },
+  {
+   "state": "FS-09",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "engine_fault"
+   }
+  },
+  {
+   "state": "FS-09",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 503,
+   "error_code": "PRIVACY_UNAVAILABLE",
+   "x_privacy_decision": null,
+   "audit": {
+    "event_type": "completed",
+    "status": "privacy_unavailable",
+    "reason_code": "engine_fault"
+   }
+  },
+  {
+   "state": "FS-10",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-10",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-10",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-10",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-11",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-11",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-11",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-11",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-12",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-12",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-12",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-12",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-13",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-13",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-13",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-13",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "detector_invalid_result"
+   }
+  },
+  {
+   "state": "FS-14",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "offset_mapping_failed"
+   }
+  },
+  {
+   "state": "FS-14",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "offset_mapping_failed"
+   }
+  },
+  {
+   "state": "FS-14",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "offset_mapping_failed"
+   }
+  },
+  {
+   "state": "FS-14",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "offset_mapping_failed"
+   }
+  },
+  {
+   "state": "FS-15",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_incomplete"
+   }
+  },
+  {
+   "state": "FS-15",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_incomplete"
+   }
+  },
+  {
+   "state": "FS-15",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_incomplete"
+   }
+  },
+  {
+   "state": "FS-15",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_incomplete"
+   }
+  },
+  {
+   "state": "FS-16",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_incomplete"
+   }
+  },
+  {
+   "state": "FS-16",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_incomplete"
+   }
+  },
+  {
+   "state": "FS-16",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_incomplete"
+   }
+  },
+  {
+   "state": "FS-16",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_incomplete"
+   }
+  },
+  {
+   "state": "FS-17",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_truncated"
+   }
+  },
+  {
+   "state": "FS-17",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_truncated"
+   }
+  },
+  {
+   "state": "FS-17",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_truncated"
+   }
+  },
+  {
+   "state": "FS-17",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_truncated"
+   }
+  },
+  {
+   "state": "FS-18",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_truncated"
+   }
+  },
+  {
+   "state": "FS-18",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_truncated"
+   }
+  },
+  {
+   "state": "FS-18",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_truncated"
+   }
+  },
+  {
+   "state": "FS-18",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "analysis_truncated"
+   }
+  },
+  {
+   "state": "FS-19",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "encoded_content_unanalyzable"
+   }
+  },
+  {
+   "state": "FS-19",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "encoded_content_unanalyzable"
+   }
+  },
+  {
+   "state": "FS-19",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "encoded_content_unanalyzable"
+   }
+  },
+  {
+   "state": "FS-19",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "encoded_content_unanalyzable"
+   }
+  },
+  {
+   "state": "FS-20",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "language_unsupported"
+   }
+  },
+  {
+   "state": "FS-20",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "language_unsupported"
+   }
+  },
+  {
+   "state": "FS-20",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "language_unsupported"
+   }
+  },
+  {
+   "state": "FS-20",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "language_unsupported"
+   }
+  },
+  {
+   "state": "FS-21",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_block"
+   }
+  },
+  {
+   "state": "FS-21",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_block"
+   }
+  },
+  {
+   "state": "FS-21",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_block"
+   }
+  },
+  {
+   "state": "FS-21",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_block"
+   }
+  },
+  {
+   "state": "FS-22",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "uncertain_classification"
+   }
+  },
+  {
+   "state": "FS-22",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "uncertain_classification"
+   }
+  },
+  {
+   "state": "FS-22",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "uncertain_classification"
+   }
+  },
+  {
+   "state": "FS-22",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "uncertain_classification"
+   }
+  },
+  {
+   "state": "FS-23",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "uncertain_classification"
+   }
+  },
+  {
+   "state": "FS-23",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "uncertain_classification"
+   }
+  },
+  {
+   "state": "FS-23",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "uncertain_classification"
+   }
+  },
+  {
+   "state": "FS-23",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "uncertain_classification"
+   }
+  },
+  {
+   "state": "FS-24",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_block"
+   }
+  },
+  {
+   "state": "FS-24",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_block"
+   }
+  },
+  {
+   "state": "FS-24",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_block"
+   }
+  },
+  {
+   "state": "FS-24",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "policy_block"
+   }
+  },
+  {
+   "state": "FS-25",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "unknown_content_not_approved"
+   }
+  },
+  {
+   "state": "FS-25",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "unknown_content_not_approved"
+   }
+  },
+  {
+   "state": "FS-25",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": false
+   },
+   "decision": "BLOCK",
+   "http_status": 403,
+   "error_code": "POLICY_BLOCKED",
+   "x_privacy_decision": "block",
+   "audit": {
+    "event_type": "completed",
+    "status": "blocked_input",
+    "reason_code": "unknown_content_not_approved"
+   }
+  },
+  {
+   "state": "FS-25",
+   "setting": {
+    "uncertain": "block",
+    "unknown_language": "block",
+    "unknown_content": "block_unless_approved_low_risk_use_case",
+    "low_risk_use_case_approved": true
+   },
+   "decision": "CONTINUE",
+   "http_status": null,
+   "error_code": null,
+   "x_privacy_decision": "by_evaluation",
+   "audit": {
+    "event_type": "completed",
+    "status": "by_evaluation",
+    "reason_code": null
+   }
+  }
+ ]
+}

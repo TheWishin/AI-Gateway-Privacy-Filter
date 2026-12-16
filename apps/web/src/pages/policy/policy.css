@@ -1,0 +1,28 @@
+/* Policy page. Only tokens from tokens.css. */
+.policy .policy-actions th[scope="row"] {
+  min-width: 11rem;
+}
+
+.policy .policy-actions .field__hint {
+  display: block;
+  font-weight: var(--gw-weight-regular);
+}
+
+/* Custom terms as rows of a group: term left, "Entfernen" right. */
+.policy .terms-list {
+  padding: 0;
+  list-style: none;
+}
+
+.policy .terms-list > li {
+  max-width: none;
+  overflow-wrap: anywhere;
+}
+
+.policy .terms-list__error {
+  flex: 1 1 100%;
+}
+
+.policy form + * {
+  margin-top: var(--gw-space-8);
+}

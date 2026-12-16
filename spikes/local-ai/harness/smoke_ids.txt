@@ -1,0 +1,9 @@
+# smoke-test subset: 8 calibration documents (2 short, 3 medium, 1 long, 1 injection, 1 unicode)
+de-0003
+en-0008
+fr-0008
+de-0002
+en-0001
+fr-0003
+de-0041
+en-0047

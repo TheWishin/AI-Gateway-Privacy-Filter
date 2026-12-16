@@ -1,0 +1,40 @@
+{
+  "description": "Reguläre Antwort mit Platzhaltern",
+  "expect": {
+    "text": "Guten Tag [PERSON_1]\n\nGerne bestätige ich den Termin. Die Unterlagen sende ich an [EMAIL_1].",
+    "finish_reason": "stop",
+    "usage": [
+      41,
+      24
+    ]
+  },
+  "response": {
+    "id": "chatcmpl-synthetic-0001",
+    "object": "chat.completion",
+    "created": 1797249600,
+    "model": "test-model-a",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "Guten Tag [PERSON_1]\n\nGerne bestätige ich den Termin. Die Unterlagen sende ich an [EMAIL_1].",
+          "refusal": null,
+          "annotations": []
+        },
+        "logprobs": null,
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 41,
+      "completion_tokens": 24,
+      "total_tokens": 65,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      }
+    },
+    "service_tier": "default",
+    "system_fingerprint": "fp_synthetic"
+  }
+}

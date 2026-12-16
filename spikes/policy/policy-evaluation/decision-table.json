@@ -1,0 +1,287 @@
+{
+ "schema_version": 1,
+ "document": "docs/design/pipeline/policy/auswertungssemantik.md",
+ "precedence": [
+  "block",
+  "redact",
+  "pseudonymize",
+  "allow"
+ ],
+ "hit_action": {
+  "rule": "R2, R3, R4",
+  "rows": [
+   {
+    "rule_for_type": false,
+    "confidence_vs_threshold": "any",
+    "action": "block"
+   },
+   {
+    "rule_for_type": true,
+    "confidence_vs_threshold": "greater_or_equal",
+    "action": "rule.action"
+   },
+   {
+    "rule_for_type": true,
+    "confidence_vs_threshold": "less",
+    "action": "stronger(rule.action, policy.uncertain)"
+   }
+  ],
+  "then": "action = stronger(action, policy.platform_minimum.get(type, 'allow'))"
+ },
+ "below_threshold": {
+  "rule": "R3",
+  "rows_are": "rule.action",
+  "columns_are": "policy.uncertain",
+  "matrix": {
+   "block": {
+    "block": "block",
+    "redact": "block",
+    "pseudonymize": "block",
+    "allow": "block"
+   },
+   "redact": {
+    "block": "block",
+    "redact": "redact",
+    "pseudonymize": "redact",
+    "allow": "redact"
+   },
+   "pseudonymize": {
+    "block": "block",
+    "redact": "redact",
+    "pseudonymize": "pseudonymize",
+    "allow": "pseudonymize"
+   },
+   "allow": {
+    "block": "block",
+    "redact": "redact",
+    "pseudonymize": "pseudonymize",
+    "allow": "allow"
+   }
+  }
+ },
+ "overlap": {
+  "rule": "R6, R7, R8 (segment action; the segment type follows the R7 key)",
+  "rows_are": "action of hit A",
+  "columns_are": "action of hit B",
+  "matrix": {
+   "block": {
+    "block": "block",
+    "redact": "block",
+    "pseudonymize": "block",
+    "allow": "block"
+   },
+   "redact": {
+    "block": "block",
+    "redact": "redact",
+    "pseudonymize": "redact",
+    "allow": "redact"
+   },
+   "pseudonymize": {
+    "block": "block",
+    "redact": "redact",
+    "pseudonymize": "pseudonymize",
+    "allow": "pseudonymize"
+   },
+   "allow": {
+    "block": "block",
+    "redact": "redact",
+    "pseudonymize": "pseudonymize",
+    "allow": "allow"
+   }
+  }
+ },
+ "overall": {
+  "rule": "R9, R10",
+  "decision_keys_are": "baseline_decision",
+  "rows": [
+   {
+    "hit_actions": [],
+    "decision": {
+     "allow": "allow",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "block"
+    ],
+    "decision": {
+     "allow": "block",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "redact"
+    ],
+    "decision": {
+     "allow": "redact",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "pseudonymize"
+    ],
+    "decision": {
+     "allow": "pseudonymize",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "allow"
+    ],
+    "decision": {
+     "allow": "allow",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "block",
+     "redact"
+    ],
+    "decision": {
+     "allow": "block",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "block",
+     "pseudonymize"
+    ],
+    "decision": {
+     "allow": "block",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "block",
+     "allow"
+    ],
+    "decision": {
+     "allow": "block",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "redact",
+     "pseudonymize"
+    ],
+    "decision": {
+     "allow": "redact",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "redact",
+     "allow"
+    ],
+    "decision": {
+     "allow": "redact",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "pseudonymize",
+     "allow"
+    ],
+    "decision": {
+     "allow": "pseudonymize",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "block",
+     "redact",
+     "pseudonymize"
+    ],
+    "decision": {
+     "allow": "block",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "block",
+     "redact",
+     "allow"
+    ],
+    "decision": {
+     "allow": "block",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "block",
+     "pseudonymize",
+     "allow"
+    ],
+    "decision": {
+     "allow": "block",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "redact",
+     "pseudonymize",
+     "allow"
+    ],
+    "decision": {
+     "allow": "redact",
+     "block": "block"
+    }
+   },
+   {
+    "hit_actions": [
+     "block",
+     "redact",
+     "pseudonymize",
+     "allow"
+    ],
+    "decision": {
+     "allow": "block",
+     "block": "block"
+    }
+   }
+  ]
+ },
+ "tie_breaker": {
+  "rule": "R7",
+  "keys": [
+   "action_desc",
+   "span_length_desc",
+   "source_rule_before_model",
+   "start_asc",
+   "type_codepoint_asc",
+   "confidence_desc"
+  ]
+ },
+ "header": {
+  "rule": "R11",
+  "name": "X-Privacy-Decision",
+  "values": [
+   "allow",
+   "pseudonymize",
+   "redact",
+   "block"
+  ]
+ },
+ "baseline_decision": {
+  "rule": "R10",
+  "values": [
+   "allow",
+   "block"
+  ],
+  "source": "interface U1 (open point OP-PE-01): derived outside the evaluation from policy.unknown_content and the approved use case; never defaulted inside evaluate()"
+ }
+}

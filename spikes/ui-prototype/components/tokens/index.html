@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gateway AI – Token-Probe</title>
+  <!-- Static probe (concept phase). Token values are an embedded copy of docs/ux/designsystem/tokens.css.
+       contrast_check.py --probe verifies the copy and every printed ratio. No external resources. -->
+  <style>
+    :root,
+    [data-theme="light"] {
+      color-scheme: light;
+
+      /* Colors: 12 charter roles */
+      --gw-color-page: #F6F5F0;
+      --gw-color-surface: #FFFFFF;
+      --gw-color-text: #101915;
+      --gw-color-text-muted: #4A554F;
+      --gw-color-brand: #1F4633;
+      --gw-color-on-brand: #FFFFFF;
+      --gw-color-header: #12271D;
+      --gw-color-accent-soft: #DCE9DF;
+      --gw-color-line: #D8DFD9;
+      --gw-color-field-border: #767F7A;
+      --gw-color-danger: #B3271E;
+      --gw-color-focus: #B3271E;
+
+      /* Colors: 3 companion roles from the LeLu design principles */
+      --gw-color-on-header: #E8F1EC;
+      --gw-color-on-danger: #FFFFFF;
+      --gw-color-focus-on-header: #B4F5DC;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+
+        --gw-color-page: #0D1411;
+        --gw-color-surface: #151F1A;
+        --gw-color-text: #E8F1EC;
+        --gw-color-text-muted: #A5B5AD;
+        --gw-color-brand: #7ECBA8;
+        --gw-color-on-brand: #0D1411;
+        --gw-color-header: #0A120F;
+        --gw-color-accent-soft: #223B2D;
+        --gw-color-line: #34473B;
+        --gw-color-field-border: #8D9E94;
+        --gw-color-danger: #F08A7C;
+        --gw-color-focus: #B4F5DC;
+
+        --gw-color-on-header: #E8F1EC;
+        --gw-color-on-danger: #0D1411;
+        --gw-color-focus-on-header: #B4F5DC;
+      }
+    }
+
+    [data-theme="dark"] {
+      color-scheme: dark;
+
+      --gw-color-page: #0D1411;
+      --gw-color-surface: #151F1A;
+      --gw-color-text: #E8F1EC;
+      --gw-color-text-muted: #A5B5AD;
+      --gw-color-brand: #7ECBA8;
+      --gw-color-on-brand: #0D1411;
+      --gw-color-header: #0A120F;
+      --gw-color-accent-soft: #223B2D;
+      --gw-color-line: #34473B;
+      --gw-color-field-border: #8D9E94;
+      --gw-color-danger: #F08A7C;
+      --gw-color-focus: #B4F5DC;
+
+      --gw-color-on-header: #E8F1EC;
+      --gw-color-on-danger: #0D1411;
+      --gw-color-focus-on-header: #B4F5DC;
+    }
+
+    :root {
+      /* Typography: system font only */
+      --gw-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --gw-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+      --gw-text-sm: 0.875rem;    /* 14px: labels, hints, table meta */
+      --gw-text-base: 1rem;      /* 16px: controls, UI text */
+      --gw-text-read: 1.0625rem; /* 17px: long reading text */
+      --gw-text-lead: 1.25rem;   /* 20px: intro */
+      --gw-text-h3: 1.5rem;      /* 24px */
+      --gw-text-h2: 2rem;        /* 32px */
+      --gw-text-h1: 3rem;        /* 48px */
+
+      --gw-leading-tight: 1.2;   /* headings */
+      --gw-leading-ui: 1.5;      /* controls, labels */
+      --gw-leading-read: 1.7;    /* reading text */
+
+      --gw-weight-regular: 400;
+      --gw-weight-medium: 600;   /* subheadings, labels */
+      --gw-weight-bold: 700;     /* headings */
+
+      /* Spacing: 4px grid */
+      --gw-space-1: 4px;
+      --gw-space-2: 8px;
+      --gw-space-3: 12px;
+      --gw-space-4: 16px;
+      --gw-space-5: 20px;
+      --gw-space-6: 24px;
+      --gw-space-8: 32px;
+      --gw-space-12: 48px;
+      --gw-space-16: 64px;
+      --gw-space-24: 96px;
+
+      /* Radii */
+      --gw-radius-control: 10px;
+      --gw-radius-card: 20px;
+
+      /* Sizes */
+      --gw-size-control-min: 48px;         /* buttons, fields */
+      --gw-size-control-compact-min: 44px; /* small admin actions, footer targets */
+      --gw-size-container-max: 1200px;
+      --gw-size-measure: 70ch;             /* max line length for reading text */
+
+      /* Borders */
+      --gw-border-hairline: 1px; /* decorative lines (line) */
+      --gw-border-control: 2px;  /* field and outline-button borders (field-border, brand) */
+
+      /* Focus ring: solid, 3px wide, 3px offset */
+      --gw-focus-width: 3px;
+      --gw-focus-offset: 3px;
+
+      /* Motion: 120 to 200 ms */
+      --gw-motion-fast: 120ms;  /* color and border changes */
+      --gw-motion-base: 160ms;  /* state changes */
+      --gw-motion-slow: 200ms;  /* panels sliding in, upper limit */
+      --gw-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      :root {
+        --gw-motion-fast: 0.01ms;
+        --gw-motion-base: 0.01ms;
+        --gw-motion-slow: 0.01ms;
+      }
+    }
+  </style>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--gw-color-page); color: var(--gw-color-text);
+      font-family: var(--gw-font-sans); font-size: var(--gw-text-base); line-height: var(--gw-leading-ui); }
+    main { max-width: var(--gw-size-container-max); margin: 0 auto; padding: var(--gw-space-8) var(--gw-space-5); }
+    h1 { font-size: clamp(2rem, 4.5vw, 3rem); line-height: var(--gw-leading-tight); margin: 0 0 var(--gw-space-4); }
+    h2 { font-size: var(--gw-text-h2); line-height: var(--gw-leading-tight); margin: 0 0 var(--gw-space-6); }
+    h3 { font-size: var(--gw-text-h3); line-height: var(--gw-leading-tight); margin: var(--gw-space-8) 0 var(--gw-space-4); }
+    p { max-width: var(--gw-size-measure); margin: 0 0 var(--gw-space-4); }
+    code { font-family: var(--gw-font-mono); font-size: var(--gw-text-sm); overflow-wrap: anywhere; }
+    a { color: var(--gw-color-brand); text-decoration: underline; text-underline-offset: 3px; }
+    .muted, .hint, caption { color: var(--gw-color-text-muted); font-size: var(--gw-text-sm); }
+    .theme { background: var(--gw-color-page); color: var(--gw-color-text); border: var(--gw-border-control) solid var(--gw-color-field-border);
+      border-radius: var(--gw-radius-card); padding: var(--gw-space-6); margin: var(--gw-space-8) 0; }
+    .swatches, .scale { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--gw-space-3); }
+    .swatches { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+    .swatch { display: flex; gap: var(--gw-space-3); align-items: flex-start; background: var(--gw-color-surface);
+      border: var(--gw-border-hairline) solid var(--gw-color-line); border-radius: var(--gw-radius-control); padding: var(--gw-space-3); }
+    .chip { flex: 0 0 48px; height: 48px; border: var(--gw-border-control) solid var(--gw-color-field-border); border-radius: var(--gw-radius-control); }
+    .swatch-text { display: grid; font-size: var(--gw-text-sm); font-variant-numeric: tabular-nums; }
+    .swatch-text strong { font-size: var(--gw-text-base); }
+    .scroll { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; background: var(--gw-color-surface); font-size: var(--gw-text-sm); font-variant-numeric: tabular-nums; }
+    caption { text-align: start; padding-bottom: var(--gw-space-2); }
+    th, td { text-align: start; vertical-align: middle; padding: var(--gw-space-2) var(--gw-space-3);
+      border-bottom: var(--gw-border-hairline) solid var(--gw-color-line); white-space: nowrap; }
+    td:last-child { white-space: normal; }
+    .sample { display: inline-block; min-width: 32px; padding: 0 var(--gw-space-1); text-align: center; font-weight: var(--gw-weight-bold);
+      border-radius: 4px; vertical-align: middle; }
+    .sample-line { height: 24px; border: var(--gw-border-control) solid; }
+    .ok { font-weight: var(--gw-weight-medium); }
+    .no { font-weight: var(--gw-weight-bold); color: var(--gw-color-danger); text-decoration: underline; }
+    .row { display: flex; flex-wrap: wrap; gap: var(--gw-space-4); align-items: center; margin-bottom: var(--gw-space-6); }
+    .btn { min-height: var(--gw-size-control-min); padding: 0 var(--gw-space-5); border-radius: var(--gw-radius-control);
+      border: var(--gw-border-control) solid transparent; font: inherit; font-weight: var(--gw-weight-medium); cursor: pointer;
+      transition: background-color var(--gw-motion-fast) var(--gw-motion-ease), border-color var(--gw-motion-fast) var(--gw-motion-ease); }
+    .btn-primary { background: var(--gw-color-brand); color: var(--gw-color-on-brand); }
+    .btn-outline { background: transparent; color: var(--gw-color-brand); border-color: var(--gw-color-brand); }
+    .btn-outline:hover { background: var(--gw-color-accent-soft); }
+    .btn-danger { background: var(--gw-color-danger); color: var(--gw-color-on-danger); }
+    .field { display: grid; gap: var(--gw-space-2); max-width: 420px; margin-bottom: var(--gw-space-6); }
+    .field label { font-weight: var(--gw-weight-medium); }
+    .field input { min-height: var(--gw-size-control-min); padding: 0 var(--gw-space-3); font: inherit; color: var(--gw-color-text);
+      background: var(--gw-color-surface); border: var(--gw-border-control) solid var(--gw-color-field-border); border-radius: var(--gw-radius-control); }
+    .hint { margin: 0; }
+    .headerbar { display: flex; flex-wrap: wrap; gap: var(--gw-space-4); align-items: center; min-height: 64px; padding: var(--gw-space-2) var(--gw-space-5);
+      background: var(--gw-color-header); color: var(--gw-color-on-header); border-radius: var(--gw-radius-control); }
+    .headerbar a { color: var(--gw-color-on-header); display: inline-flex; align-items: center; min-height: var(--gw-size-control-compact-min); }
+    :focus-visible { outline: var(--gw-focus-width) solid var(--gw-color-focus); outline-offset: var(--gw-focus-offset); }
+    .headerbar :focus-visible { outline-color: var(--gw-color-focus-on-header); }
+    .scale li { display: flex; flex-wrap: wrap; gap: var(--gw-space-3); align-items: center; }
+    .bar { display: inline-block; height: 16px; background: var(--gw-color-brand); }
+    .shape { display: inline-flex; align-items: center; justify-content: center; width: 160px; background: var(--gw-color-surface);
+      border: var(--gw-border-control) solid var(--gw-color-field-border); font-size: var(--gw-text-sm); }
+    @media (max-width: 480px) { .theme { padding: var(--gw-space-4); } }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Token-Probe</h1>
+    <p>Diese Seite zeigt alle Gestaltungswerte von Gateway AI in beiden Farbschemata. Jeder Kontrast steht als Zahl und als Urteil im Text. Die Werte sind nachgerechnet und werden vom Prüfskript mit dieser Seite verglichen.</p>
+    <p class="muted">Probe der Konzeptionsphase. Kein Produktcode, keine externen Dateien, keine echten Daten.</p>
+
+    <section class="theme" data-theme="light" aria-labelledby="h-light">
+      <h2 id="h-light">Helles Farbschema</h2>
+      <h3>Farbrollen</h3>
+      <ul class="swatches">
+        <li class="swatch" data-swatch="light:page:#F6F5F0">
+          <span class="chip" style="background:var(--gw-color-page)"></span>
+          <span class="swatch-text">
+            <strong>Grund</strong>
+            <code>--gw-color-page</code>
+            <span>#F6F5F0</span>
+            <span>Kontrast zu Grund 1.00:1, zu Karte 1.09:1</span>
+            <span class="muted">Seitenhintergrund</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:surface:#FFFFFF">
+          <span class="chip" style="background:var(--gw-color-surface)"></span>
+          <span class="swatch-text">
+            <strong>Karte</strong>
+            <code>--gw-color-surface</code>
+            <span>#FFFFFF</span>
+            <span>Kontrast zu Grund 1.09:1, zu Karte 1.00:1</span>
+            <span class="muted">Karten, Dialoge, Felder</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:text:#101915">
+          <span class="chip" style="background:var(--gw-color-text)"></span>
+          <span class="swatch-text">
+            <strong>Text</strong>
+            <code>--gw-color-text</code>
+            <span>#101915</span>
+            <span>Kontrast zu Grund 16.41:1, zu Karte 17.91:1</span>
+            <span class="muted">Lauftext, Titel, Feldinhalt</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:text-muted:#4A554F">
+          <span class="chip" style="background:var(--gw-color-text-muted)"></span>
+          <span class="swatch-text">
+            <strong>Zweiter Text</strong>
+            <code>--gw-color-text-muted</code>
+            <span>#4A554F</span>
+            <span>Kontrast zu Grund 7.11:1, zu Karte 7.76:1</span>
+            <span class="muted">Hilfetexte, Metadaten</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:brand:#1F4633">
+          <span class="chip" style="background:var(--gw-color-brand)"></span>
+          <span class="swatch-text">
+            <strong>Marke</strong>
+            <code>--gw-color-brand</code>
+            <span>#1F4633</span>
+            <span>Kontrast zu Grund 9.70:1, zu Karte 10.59:1</span>
+            <span class="muted">Hauptaktion, Links, aktiver Zustand</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:on-brand:#FFFFFF">
+          <span class="chip" style="background:var(--gw-color-on-brand)"></span>
+          <span class="swatch-text">
+            <strong>Text auf Marke</strong>
+            <code>--gw-color-on-brand</code>
+            <span>#FFFFFF</span>
+            <span>Kontrast zu Grund 1.09:1, zu Karte 1.00:1</span>
+            <span class="muted">nur auf der Fläche brand</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:header:#12271D">
+          <span class="chip" style="background:var(--gw-color-header)"></span>
+          <span class="swatch-text">
+            <strong>Kopf</strong>
+            <code>--gw-color-header</code>
+            <span>#12271D</span>
+            <span>Kontrast zu Grund 14.42:1, zu Karte 15.74:1</span>
+            <span class="muted">Seitenkopf und Fuss</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:accent-soft:#DCE9DF">
+          <span class="chip" style="background:var(--gw-color-accent-soft)"></span>
+          <span class="swatch-text">
+            <strong>Akzentfläche</strong>
+            <code>--gw-color-accent-soft</code>
+            <span>#DCE9DF</span>
+            <span>Kontrast zu Grund 1.14:1, zu Karte 1.25:1</span>
+            <span class="muted">Hervorhebung, immer mit Textmerkmal</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:line:#D8DFD9">
+          <span class="chip" style="background:var(--gw-color-line)"></span>
+          <span class="swatch-text">
+            <strong>Dekorative Linie</strong>
+            <code>--gw-color-line</code>
+            <span>#D8DFD9</span>
+            <span>Kontrast zu Grund 1.24:1, zu Karte 1.35:1</span>
+            <span class="muted">Trennlinien, keine Feldgrenze</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:field-border:#767F7A">
+          <span class="chip" style="background:var(--gw-color-field-border)"></span>
+          <span class="swatch-text">
+            <strong>Feldrand</strong>
+            <code>--gw-color-field-border</code>
+            <span>#767F7A</span>
+            <span>Kontrast zu Grund 3.78:1, zu Karte 4.12:1</span>
+            <span class="muted">Rand von Feldern und Auswahlelementen</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:danger:#B3271E">
+          <span class="chip" style="background:var(--gw-color-danger)"></span>
+          <span class="swatch-text">
+            <strong>Fehler</strong>
+            <code>--gw-color-danger</code>
+            <span>#B3271E</span>
+            <span>Kontrast zu Grund 5.96:1, zu Karte 6.51:1</span>
+            <span class="muted">Fehlertext, Fehlerrand, heikle Aktion</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:focus:#B3271E">
+          <span class="chip" style="background:var(--gw-color-focus)"></span>
+          <span class="swatch-text">
+            <strong>Fokus</strong>
+            <code>--gw-color-focus</code>
+            <span>#B3271E</span>
+            <span>Kontrast zu Grund 5.96:1, zu Karte 6.51:1</span>
+            <span class="muted">Fokusring auf Grund, Karte, Akzentfläche</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:on-header:#E8F1EC">
+          <span class="chip" style="background:var(--gw-color-on-header)"></span>
+          <span class="swatch-text">
+            <strong>Text auf Kopf</strong>
+            <code>--gw-color-on-header</code>
+            <span>#E8F1EC</span>
+            <span>Kontrast zu Grund 1.05:1, zu Karte 1.15:1</span>
+            <span class="muted">nur auf der Fläche header</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:on-danger:#FFFFFF">
+          <span class="chip" style="background:var(--gw-color-on-danger)"></span>
+          <span class="swatch-text">
+            <strong>Text auf Fehler</strong>
+            <code>--gw-color-on-danger</code>
+            <span>#FFFFFF</span>
+            <span>Kontrast zu Grund 1.09:1, zu Karte 1.00:1</span>
+            <span class="muted">nur auf der Fläche danger</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="light:focus-on-header:#B4F5DC">
+          <span class="chip" style="background:var(--gw-color-focus-on-header)"></span>
+          <span class="swatch-text">
+            <strong>Fokus auf Kopf</strong>
+            <code>--gw-color-focus-on-header</code>
+            <span>#B4F5DC</span>
+            <span>Kontrast zu Grund 1.12:1, zu Karte 1.23:1</span>
+            <span class="muted">Fokusring auf der Fläche header</span>
+          </span>
+        </li>
+      </ul>
+      <h3>Kontrast auf den vier Flächen</h3>
+      <div class="scroll" tabindex="0" role="region" aria-label="Kontrasttabelle Hell">
+        <table>
+          <caption>Vordergrund gegen Fläche, Schema Hell. Mindestwert 4.5:1 für Text, 3:1 für Grenzen und Fokus.</caption>
+          <thead>
+            <tr><th scope="col">Vordergrund</th><th scope="col">Mindestwert</th><th scope="col"><code>page</code></th><th scope="col"><code>surface</code></th><th scope="col"><code>accent-soft</code></th><th scope="col"><code>header</code></th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>text</code></th><td>4.5:1</td><td data-theme-row="light" data-fg="text" data-bg="page" data-ratio="16.41" data-verdict="pass"><span class="sample" style="background:var(--gw-color-page);color:var(--gw-color-text)">Aa</span> 16.41:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="text" data-bg="surface" data-ratio="17.91" data-verdict="pass"><span class="sample" style="background:var(--gw-color-surface);color:var(--gw-color-text)">Aa</span> 17.91:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="text" data-bg="accent-soft" data-ratio="14.30" data-verdict="pass"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-text)">Aa</span> 14.30:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="text" data-bg="header" data-ratio="1.13" data-verdict="fail"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-text)">Aa</span> 1.13:1 <span class="no">nicht erfüllt</span></td></tr>
+            <tr><th scope="row"><code>text-muted</code></th><td>4.5:1</td><td data-theme-row="light" data-fg="text-muted" data-bg="page" data-ratio="7.11" data-verdict="pass"><span class="sample" style="background:var(--gw-color-page);color:var(--gw-color-text-muted)">Aa</span> 7.11:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="text-muted" data-bg="surface" data-ratio="7.76" data-verdict="pass"><span class="sample" style="background:var(--gw-color-surface);color:var(--gw-color-text-muted)">Aa</span> 7.76:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="text-muted" data-bg="accent-soft" data-ratio="6.20" data-verdict="pass"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-text-muted)">Aa</span> 6.20:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="text-muted" data-bg="header" data-ratio="2.02" data-verdict="fail"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-text-muted)">Aa</span> 2.02:1 <span class="no">nicht erfüllt</span></td></tr>
+            <tr><th scope="row"><code>brand</code></th><td>4.5:1</td><td data-theme-row="light" data-fg="brand" data-bg="page" data-ratio="9.70" data-verdict="pass"><span class="sample" style="background:var(--gw-color-page);color:var(--gw-color-brand)">Aa</span> 9.70:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="brand" data-bg="surface" data-ratio="10.59" data-verdict="pass"><span class="sample" style="background:var(--gw-color-surface);color:var(--gw-color-brand)">Aa</span> 10.59:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="brand" data-bg="accent-soft" data-ratio="8.45" data-verdict="pass"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-brand)">Aa</span> 8.45:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="brand" data-bg="header" data-ratio="1.48" data-verdict="fail"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-brand)">Aa</span> 1.48:1 <span class="no">nicht erfüllt</span></td></tr>
+            <tr><th scope="row"><code>on-brand</code></th><td>4.5:1</td><td data-theme-row="light" data-fg="on-brand" data-bg="page" data-ratio="1.09" data-verdict="fail"><span class="sample" style="background:var(--gw-color-page);color:var(--gw-color-on-brand)">Aa</span> 1.09:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="light" data-fg="on-brand" data-bg="surface" data-ratio="1.00" data-verdict="fail"><span class="sample" style="background:var(--gw-color-surface);color:var(--gw-color-on-brand)">Aa</span> 1.00:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="light" data-fg="on-brand" data-bg="accent-soft" data-ratio="1.25" data-verdict="fail"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-on-brand)">Aa</span> 1.25:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="light" data-fg="on-brand" data-bg="header" data-ratio="15.74" data-verdict="pass"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-on-brand)">Aa</span> 15.74:1 <span class="ok">erfüllt</span></td></tr>
+            <tr><th scope="row"><code>danger</code></th><td>4.5:1</td><td data-theme-row="light" data-fg="danger" data-bg="page" data-ratio="5.96" data-verdict="pass"><span class="sample" style="background:var(--gw-color-page);color:var(--gw-color-danger)">Aa</span> 5.96:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="danger" data-bg="surface" data-ratio="6.51" data-verdict="pass"><span class="sample" style="background:var(--gw-color-surface);color:var(--gw-color-danger)">Aa</span> 6.51:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="danger" data-bg="accent-soft" data-ratio="5.19" data-verdict="pass"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-danger)">Aa</span> 5.19:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="danger" data-bg="header" data-ratio="2.41" data-verdict="fail"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-danger)">Aa</span> 2.41:1 <span class="no">nicht erfüllt</span></td></tr>
+            <tr><th scope="row"><code>focus</code></th><td>3.0:1</td><td data-theme-row="light" data-fg="focus" data-bg="page" data-ratio="5.96" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-page);border-color:var(--gw-color-focus)"></span> 5.96:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="focus" data-bg="surface" data-ratio="6.51" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-surface);border-color:var(--gw-color-focus)"></span> 6.51:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="focus" data-bg="accent-soft" data-ratio="5.19" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-accent-soft);border-color:var(--gw-color-focus)"></span> 5.19:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="focus" data-bg="header" data-ratio="2.41" data-verdict="fail"><span class="sample sample-line" style="background:var(--gw-color-header);border-color:var(--gw-color-focus)"></span> 2.41:1 <span class="no">nicht erfüllt</span></td></tr>
+            <tr><th scope="row"><code>field-border</code></th><td>3.0:1</td><td data-theme-row="light" data-fg="field-border" data-bg="page" data-ratio="3.78" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-page);border-color:var(--gw-color-field-border)"></span> 3.78:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="field-border" data-bg="surface" data-ratio="4.12" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-surface);border-color:var(--gw-color-field-border)"></span> 4.12:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="field-border" data-bg="accent-soft" data-ratio="3.29" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-accent-soft);border-color:var(--gw-color-field-border)"></span> 3.29:1 <span class="ok">erfüllt</span></td><td data-theme-row="light" data-fg="field-border" data-bg="header" data-ratio="3.81" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-header);border-color:var(--gw-color-field-border)"></span> 3.81:1 <span class="ok">erfüllt</span></td></tr>
+            <tr><th scope="row"><code>line</code></th><td>3.0:1</td><td data-theme-row="light" data-fg="line" data-bg="page" data-ratio="1.24" data-verdict="fail"><span class="sample sample-line" style="background:var(--gw-color-page);border-color:var(--gw-color-line)"></span> 1.24:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="light" data-fg="line" data-bg="surface" data-ratio="1.35" data-verdict="fail"><span class="sample sample-line" style="background:var(--gw-color-surface);border-color:var(--gw-color-line)"></span> 1.35:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="light" data-fg="line" data-bg="accent-soft" data-ratio="1.08" data-verdict="fail"><span class="sample sample-line" style="background:var(--gw-color-accent-soft);border-color:var(--gw-color-line)"></span> 1.08:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="light" data-fg="line" data-bg="header" data-ratio="11.60" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-header);border-color:var(--gw-color-line)"></span> 11.60:1 <span class="ok">erfüllt</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Paarungen ausserhalb der vier Flächen</h3>
+      <div class="scroll" tabindex="0" role="region" aria-label="Paarungen ausserhalb der vier Flächen, Hell">
+        <table>
+          <thead>
+            <tr><th scope="col">Paarung</th><th scope="col">Mindestwert</th><th scope="col">Ergebnis</th><th scope="col">Verwendung</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>on-brand</code> auf <code>brand</code></th><td>4.5:1</td><td data-theme-row="light" data-fg="on-brand" data-bg="brand" data-ratio="10.59" data-verdict="pass"><span class="sample" style="background:var(--gw-color-brand);color:var(--gw-color-on-brand)">Aa</span> 10.59:1 <span class="ok">erfüllt</span></td><td>Beschriftung der Hauptaktion</td></tr>
+            <tr><th scope="row"><code>on-danger</code> auf <code>danger</code></th><td>4.5:1</td><td data-theme-row="light" data-fg="on-danger" data-bg="danger" data-ratio="6.51" data-verdict="pass"><span class="sample" style="background:var(--gw-color-danger);color:var(--gw-color-on-danger)">Aa</span> 6.51:1 <span class="ok">erfüllt</span></td><td>Beschriftung einer heiklen Aktion</td></tr>
+            <tr><th scope="row"><code>on-header</code> auf <code>header</code></th><td>4.5:1</td><td data-theme-row="light" data-fg="on-header" data-bg="header" data-ratio="13.66" data-verdict="pass"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-on-header)">Aa</span> 13.66:1 <span class="ok">erfüllt</span></td><td>Text und Links im Seitenkopf</td></tr>
+            <tr><th scope="row"><code>focus-on-header</code> auf <code>header</code></th><td>3.0:1</td><td data-theme-row="light" data-fg="focus-on-header" data-bg="header" data-ratio="12.77" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-header);border-color:var(--gw-color-focus-on-header)"></span> 12.77:1 <span class="ok">erfüllt</span></td><td>Fokusring im Seitenkopf</td></tr>
+            <tr><th scope="row"><code>danger</code> auf <code>accent-soft</code></th><td>4.5:1</td><td data-theme-row="light" data-fg="danger" data-bg="accent-soft" data-ratio="5.19" data-verdict="pass"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-danger)">Aa</span> 5.19:1 <span class="ok">erfüllt</span></td><td>Nicht freigegeben, nur zur Information (geringe Reserve, Regel U10)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Fokus und Bedienelemente</h3>
+      <p>Gehen Sie mit der Tabulatortaste durch die Elemente. Der Fokusring ist 3px breit und hat 3px Abstand.</p>
+      <div class="row">
+        <button type="button" class="btn btn-primary">Senden</button>
+        <button type="button" class="btn btn-outline">Abbrechen</button>
+        <button type="button" class="btn btn-danger">Schlüssel widerrufen</button>
+        <a href="#h-light">Zum Anfang dieses Schemas</a>
+      </div>
+      <div class="field">
+        <label for="f-light">Bezeichnung des Schlüssels</label>
+        <input id="f-light" type="text" value="Buchhaltung Testumgebung" autocomplete="off">
+        <p class="hint">Die Bezeichnung sehen nur Personen mit Zugriff auf diese Organisation.</p>
+      </div>
+      <div class="headerbar">
+        <span>Fläche <code>header</code></span>
+        <a href="#h-light">Verweis im Kopf</a>
+      </div>
+    </section>
+
+    <section class="theme" data-theme="dark" aria-labelledby="h-dark">
+      <h2 id="h-dark">Dunkles Farbschema</h2>
+      <h3>Farbrollen</h3>
+      <ul class="swatches">
+        <li class="swatch" data-swatch="dark:page:#0D1411">
+          <span class="chip" style="background:var(--gw-color-page)"></span>
+          <span class="swatch-text">
+            <strong>Grund</strong>
+            <code>--gw-color-page</code>
+            <span>#0D1411</span>
+            <span>Kontrast zu Grund 1.00:1, zu Karte 1.10:1</span>
+            <span class="muted">Seitenhintergrund</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:surface:#151F1A">
+          <span class="chip" style="background:var(--gw-color-surface)"></span>
+          <span class="swatch-text">
+            <strong>Karte</strong>
+            <code>--gw-color-surface</code>
+            <span>#151F1A</span>
+            <span>Kontrast zu Grund 1.10:1, zu Karte 1.00:1</span>
+            <span class="muted">Karten, Dialoge, Felder</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:text:#E8F1EC">
+          <span class="chip" style="background:var(--gw-color-text)"></span>
+          <span class="swatch-text">
+            <strong>Text</strong>
+            <code>--gw-color-text</code>
+            <span>#E8F1EC</span>
+            <span>Kontrast zu Grund 16.19:1, zu Karte 14.66:1</span>
+            <span class="muted">Lauftext, Titel, Feldinhalt</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:text-muted:#A5B5AD">
+          <span class="chip" style="background:var(--gw-color-text-muted)"></span>
+          <span class="swatch-text">
+            <strong>Zweiter Text</strong>
+            <code>--gw-color-text-muted</code>
+            <span>#A5B5AD</span>
+            <span>Kontrast zu Grund 8.72:1, zu Karte 7.89:1</span>
+            <span class="muted">Hilfetexte, Metadaten</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:brand:#7ECBA8">
+          <span class="chip" style="background:var(--gw-color-brand)"></span>
+          <span class="swatch-text">
+            <strong>Marke</strong>
+            <code>--gw-color-brand</code>
+            <span>#7ECBA8</span>
+            <span>Kontrast zu Grund 9.77:1, zu Karte 8.84:1</span>
+            <span class="muted">Hauptaktion, Links, aktiver Zustand</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:on-brand:#0D1411">
+          <span class="chip" style="background:var(--gw-color-on-brand)"></span>
+          <span class="swatch-text">
+            <strong>Text auf Marke</strong>
+            <code>--gw-color-on-brand</code>
+            <span>#0D1411</span>
+            <span>Kontrast zu Grund 1.00:1, zu Karte 1.10:1</span>
+            <span class="muted">nur auf der Fläche brand</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:header:#0A120F">
+          <span class="chip" style="background:var(--gw-color-header)"></span>
+          <span class="swatch-text">
+            <strong>Kopf</strong>
+            <code>--gw-color-header</code>
+            <span>#0A120F</span>
+            <span>Kontrast zu Grund 1.01:1, zu Karte 1.12:1</span>
+            <span class="muted">Seitenkopf und Fuss</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:accent-soft:#223B2D">
+          <span class="chip" style="background:var(--gw-color-accent-soft)"></span>
+          <span class="swatch-text">
+            <strong>Akzentfläche</strong>
+            <code>--gw-color-accent-soft</code>
+            <span>#223B2D</span>
+            <span>Kontrast zu Grund 1.53:1, zu Karte 1.39:1</span>
+            <span class="muted">Hervorhebung, immer mit Textmerkmal</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:line:#34473B">
+          <span class="chip" style="background:var(--gw-color-line)"></span>
+          <span class="swatch-text">
+            <strong>Dekorative Linie</strong>
+            <code>--gw-color-line</code>
+            <span>#34473B</span>
+            <span>Kontrast zu Grund 1.87:1, zu Karte 1.69:1</span>
+            <span class="muted">Trennlinien, keine Feldgrenze</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:field-border:#8D9E94">
+          <span class="chip" style="background:var(--gw-color-field-border)"></span>
+          <span class="swatch-text">
+            <strong>Feldrand</strong>
+            <code>--gw-color-field-border</code>
+            <span>#8D9E94</span>
+            <span>Kontrast zu Grund 6.62:1, zu Karte 5.99:1</span>
+            <span class="muted">Rand von Feldern und Auswahlelementen</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:danger:#F08A7C">
+          <span class="chip" style="background:var(--gw-color-danger)"></span>
+          <span class="swatch-text">
+            <strong>Fehler</strong>
+            <code>--gw-color-danger</code>
+            <span>#F08A7C</span>
+            <span>Kontrast zu Grund 7.67:1, zu Karte 6.94:1</span>
+            <span class="muted">Fehlertext, Fehlerrand, heikle Aktion</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:focus:#B4F5DC">
+          <span class="chip" style="background:var(--gw-color-focus)"></span>
+          <span class="swatch-text">
+            <strong>Fokus</strong>
+            <code>--gw-color-focus</code>
+            <span>#B4F5DC</span>
+            <span>Kontrast zu Grund 15.13:1, zu Karte 13.70:1</span>
+            <span class="muted">Fokusring auf Grund, Karte, Akzentfläche</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:on-header:#E8F1EC">
+          <span class="chip" style="background:var(--gw-color-on-header)"></span>
+          <span class="swatch-text">
+            <strong>Text auf Kopf</strong>
+            <code>--gw-color-on-header</code>
+            <span>#E8F1EC</span>
+            <span>Kontrast zu Grund 16.19:1, zu Karte 14.66:1</span>
+            <span class="muted">nur auf der Fläche header</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:on-danger:#0D1411">
+          <span class="chip" style="background:var(--gw-color-on-danger)"></span>
+          <span class="swatch-text">
+            <strong>Text auf Fehler</strong>
+            <code>--gw-color-on-danger</code>
+            <span>#0D1411</span>
+            <span>Kontrast zu Grund 1.00:1, zu Karte 1.10:1</span>
+            <span class="muted">nur auf der Fläche danger</span>
+          </span>
+        </li>
+        <li class="swatch" data-swatch="dark:focus-on-header:#B4F5DC">
+          <span class="chip" style="background:var(--gw-color-focus-on-header)"></span>
+          <span class="swatch-text">
+            <strong>Fokus auf Kopf</strong>
+            <code>--gw-color-focus-on-header</code>
+            <span>#B4F5DC</span>
+            <span>Kontrast zu Grund 15.13:1, zu Karte 13.70:1</span>
+            <span class="muted">Fokusring auf der Fläche header</span>
+          </span>
+        </li>
+      </ul>
+      <h3>Kontrast auf den vier Flächen</h3>
+      <div class="scroll" tabindex="0" role="region" aria-label="Kontrasttabelle Dunkel">
+        <table>
+          <caption>Vordergrund gegen Fläche, Schema Dunkel. Mindestwert 4.5:1 für Text, 3:1 für Grenzen und Fokus.</caption>
+          <thead>
+            <tr><th scope="col">Vordergrund</th><th scope="col">Mindestwert</th><th scope="col"><code>page</code></th><th scope="col"><code>surface</code></th><th scope="col"><code>accent-soft</code></th><th scope="col"><code>header</code></th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>text</code></th><td>4.5:1</td><td data-theme-row="dark" data-fg="text" data-bg="page" data-ratio="16.19" data-verdict="pass"><span class="sample" style="background:var(--gw-color-page);color:var(--gw-color-text)">Aa</span> 16.19:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="text" data-bg="surface" data-ratio="14.66" data-verdict="pass"><span class="sample" style="background:var(--gw-color-surface);color:var(--gw-color-text)">Aa</span> 14.66:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="text" data-bg="accent-soft" data-ratio="10.52" data-verdict="pass"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-text)">Aa</span> 10.52:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="text" data-bg="header" data-ratio="16.47" data-verdict="pass"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-text)">Aa</span> 16.47:1 <span class="ok">erfüllt</span></td></tr>
+            <tr><th scope="row"><code>text-muted</code></th><td>4.5:1</td><td data-theme-row="dark" data-fg="text-muted" data-bg="page" data-ratio="8.72" data-verdict="pass"><span class="sample" style="background:var(--gw-color-page);color:var(--gw-color-text-muted)">Aa</span> 8.72:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="text-muted" data-bg="surface" data-ratio="7.89" data-verdict="pass"><span class="sample" style="background:var(--gw-color-surface);color:var(--gw-color-text-muted)">Aa</span> 7.89:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="text-muted" data-bg="accent-soft" data-ratio="5.66" data-verdict="pass"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-text-muted)">Aa</span> 5.66:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="text-muted" data-bg="header" data-ratio="8.86" data-verdict="pass"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-text-muted)">Aa</span> 8.86:1 <span class="ok">erfüllt</span></td></tr>
+            <tr><th scope="row"><code>brand</code></th><td>4.5:1</td><td data-theme-row="dark" data-fg="brand" data-bg="page" data-ratio="9.77" data-verdict="pass"><span class="sample" style="background:var(--gw-color-page);color:var(--gw-color-brand)">Aa</span> 9.77:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="brand" data-bg="surface" data-ratio="8.84" data-verdict="pass"><span class="sample" style="background:var(--gw-color-surface);color:var(--gw-color-brand)">Aa</span> 8.84:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="brand" data-bg="accent-soft" data-ratio="6.34" data-verdict="pass"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-brand)">Aa</span> 6.34:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="brand" data-bg="header" data-ratio="9.93" data-verdict="pass"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-brand)">Aa</span> 9.93:1 <span class="ok">erfüllt</span></td></tr>
+            <tr><th scope="row"><code>on-brand</code></th><td>4.5:1</td><td data-theme-row="dark" data-fg="on-brand" data-bg="page" data-ratio="1.00" data-verdict="fail"><span class="sample" style="background:var(--gw-color-page);color:var(--gw-color-on-brand)">Aa</span> 1.00:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="dark" data-fg="on-brand" data-bg="surface" data-ratio="1.10" data-verdict="fail"><span class="sample" style="background:var(--gw-color-surface);color:var(--gw-color-on-brand)">Aa</span> 1.10:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="dark" data-fg="on-brand" data-bg="accent-soft" data-ratio="1.53" data-verdict="fail"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-on-brand)">Aa</span> 1.53:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="dark" data-fg="on-brand" data-bg="header" data-ratio="1.01" data-verdict="fail"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-on-brand)">Aa</span> 1.01:1 <span class="no">nicht erfüllt</span></td></tr>
+            <tr><th scope="row"><code>danger</code></th><td>4.5:1</td><td data-theme-row="dark" data-fg="danger" data-bg="page" data-ratio="7.67" data-verdict="pass"><span class="sample" style="background:var(--gw-color-page);color:var(--gw-color-danger)">Aa</span> 7.67:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="danger" data-bg="surface" data-ratio="6.94" data-verdict="pass"><span class="sample" style="background:var(--gw-color-surface);color:var(--gw-color-danger)">Aa</span> 6.94:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="danger" data-bg="accent-soft" data-ratio="4.98" data-verdict="pass"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-danger)">Aa</span> 4.98:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="danger" data-bg="header" data-ratio="7.80" data-verdict="pass"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-danger)">Aa</span> 7.80:1 <span class="ok">erfüllt</span></td></tr>
+            <tr><th scope="row"><code>focus</code></th><td>3.0:1</td><td data-theme-row="dark" data-fg="focus" data-bg="page" data-ratio="15.13" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-page);border-color:var(--gw-color-focus)"></span> 15.13:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="focus" data-bg="surface" data-ratio="13.70" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-surface);border-color:var(--gw-color-focus)"></span> 13.70:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="focus" data-bg="accent-soft" data-ratio="9.83" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-accent-soft);border-color:var(--gw-color-focus)"></span> 9.83:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="focus" data-bg="header" data-ratio="15.39" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-header);border-color:var(--gw-color-focus)"></span> 15.39:1 <span class="ok">erfüllt</span></td></tr>
+            <tr><th scope="row"><code>field-border</code></th><td>3.0:1</td><td data-theme-row="dark" data-fg="field-border" data-bg="page" data-ratio="6.62" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-page);border-color:var(--gw-color-field-border)"></span> 6.62:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="field-border" data-bg="surface" data-ratio="5.99" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-surface);border-color:var(--gw-color-field-border)"></span> 5.99:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="field-border" data-bg="accent-soft" data-ratio="4.30" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-accent-soft);border-color:var(--gw-color-field-border)"></span> 4.30:1 <span class="ok">erfüllt</span></td><td data-theme-row="dark" data-fg="field-border" data-bg="header" data-ratio="6.73" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-header);border-color:var(--gw-color-field-border)"></span> 6.73:1 <span class="ok">erfüllt</span></td></tr>
+            <tr><th scope="row"><code>line</code></th><td>3.0:1</td><td data-theme-row="dark" data-fg="line" data-bg="page" data-ratio="1.87" data-verdict="fail"><span class="sample sample-line" style="background:var(--gw-color-page);border-color:var(--gw-color-line)"></span> 1.87:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="dark" data-fg="line" data-bg="surface" data-ratio="1.69" data-verdict="fail"><span class="sample sample-line" style="background:var(--gw-color-surface);border-color:var(--gw-color-line)"></span> 1.69:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="dark" data-fg="line" data-bg="accent-soft" data-ratio="1.21" data-verdict="fail"><span class="sample sample-line" style="background:var(--gw-color-accent-soft);border-color:var(--gw-color-line)"></span> 1.21:1 <span class="no">nicht erfüllt</span></td><td data-theme-row="dark" data-fg="line" data-bg="header" data-ratio="1.90" data-verdict="fail"><span class="sample sample-line" style="background:var(--gw-color-header);border-color:var(--gw-color-line)"></span> 1.90:1 <span class="no">nicht erfüllt</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Paarungen ausserhalb der vier Flächen</h3>
+      <div class="scroll" tabindex="0" role="region" aria-label="Paarungen ausserhalb der vier Flächen, Dunkel">
+        <table>
+          <thead>
+            <tr><th scope="col">Paarung</th><th scope="col">Mindestwert</th><th scope="col">Ergebnis</th><th scope="col">Verwendung</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><code>on-brand</code> auf <code>brand</code></th><td>4.5:1</td><td data-theme-row="dark" data-fg="on-brand" data-bg="brand" data-ratio="9.77" data-verdict="pass"><span class="sample" style="background:var(--gw-color-brand);color:var(--gw-color-on-brand)">Aa</span> 9.77:1 <span class="ok">erfüllt</span></td><td>Beschriftung der Hauptaktion</td></tr>
+            <tr><th scope="row"><code>on-danger</code> auf <code>danger</code></th><td>4.5:1</td><td data-theme-row="dark" data-fg="on-danger" data-bg="danger" data-ratio="7.67" data-verdict="pass"><span class="sample" style="background:var(--gw-color-danger);color:var(--gw-color-on-danger)">Aa</span> 7.67:1 <span class="ok">erfüllt</span></td><td>Beschriftung einer heiklen Aktion</td></tr>
+            <tr><th scope="row"><code>on-header</code> auf <code>header</code></th><td>4.5:1</td><td data-theme-row="dark" data-fg="on-header" data-bg="header" data-ratio="16.47" data-verdict="pass"><span class="sample" style="background:var(--gw-color-header);color:var(--gw-color-on-header)">Aa</span> 16.47:1 <span class="ok">erfüllt</span></td><td>Text und Links im Seitenkopf</td></tr>
+            <tr><th scope="row"><code>focus-on-header</code> auf <code>header</code></th><td>3.0:1</td><td data-theme-row="dark" data-fg="focus-on-header" data-bg="header" data-ratio="15.39" data-verdict="pass"><span class="sample sample-line" style="background:var(--gw-color-header);border-color:var(--gw-color-focus-on-header)"></span> 15.39:1 <span class="ok">erfüllt</span></td><td>Fokusring im Seitenkopf</td></tr>
+            <tr><th scope="row"><code>danger</code> auf <code>accent-soft</code></th><td>4.5:1</td><td data-theme-row="dark" data-fg="danger" data-bg="accent-soft" data-ratio="4.98" data-verdict="pass"><span class="sample" style="background:var(--gw-color-accent-soft);color:var(--gw-color-danger)">Aa</span> 4.98:1 <span class="ok">erfüllt</span></td><td>Nicht freigegeben, nur zur Information (geringe Reserve, Regel U10)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Fokus und Bedienelemente</h3>
+      <p>Gehen Sie mit der Tabulatortaste durch die Elemente. Der Fokusring ist 3px breit und hat 3px Abstand.</p>
+      <div class="row">
+        <button type="button" class="btn btn-primary">Senden</button>
+        <button type="button" class="btn btn-outline">Abbrechen</button>
+        <button type="button" class="btn btn-danger">Schlüssel widerrufen</button>
+        <a href="#h-dark">Zum Anfang dieses Schemas</a>
+      </div>
+      <div class="field">
+        <label for="f-dark">Bezeichnung des Schlüssels</label>
+        <input id="f-dark" type="text" value="Buchhaltung Testumgebung" autocomplete="off">
+        <p class="hint">Die Bezeichnung sehen nur Personen mit Zugriff auf diese Organisation.</p>
+      </div>
+      <div class="headerbar">
+        <span>Fläche <code>header</code></span>
+        <a href="#h-dark">Verweis im Kopf</a>
+      </div>
+    </section>
+
+    <section aria-labelledby="h-type">
+      <h2 id="h-type">Schrift</h2>
+      <p>Systemschrift des Geräts. Es wird keine Schrift nachgeladen.</p>
+      <ul class="scale">
+        <li><span style="font-size:var(--gw-text-h1);line-height:var(--gw-leading-tight);font-weight:var(--gw-weight-bold)">Titel 1</span> <code>--gw-text-h1</code> 48px</li>
+        <li><span style="font-size:var(--gw-text-h2);line-height:var(--gw-leading-tight);font-weight:var(--gw-weight-bold)">Titel 2</span> <code>--gw-text-h2</code> 32px</li>
+        <li><span style="font-size:var(--gw-text-h3);line-height:var(--gw-leading-tight);font-weight:var(--gw-weight-bold)">Titel 3</span> <code>--gw-text-h3</code> 24px</li>
+        <li><span style="font-size:var(--gw-text-lead);line-height:var(--gw-leading-ui);font-weight:var(--gw-weight-regular)">Einleitung</span> <code>--gw-text-lead</code> 20px</li>
+        <li><span style="font-size:var(--gw-text-read);line-height:var(--gw-leading-read);font-weight:var(--gw-weight-regular)">Lesetext</span> <code>--gw-text-read</code> 17px</li>
+        <li><span style="font-size:var(--gw-text-base);line-height:var(--gw-leading-ui);font-weight:var(--gw-weight-regular)">Bedienung</span> <code>--gw-text-base</code> 16px</li>
+        <li><span style="font-size:var(--gw-text-sm);line-height:var(--gw-leading-ui);font-weight:var(--gw-weight-regular)">Zusatztext</span> <code>--gw-text-sm</code> 14px</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="h-space">
+      <h2 id="h-space">Abstände im 4px-Raster</h2>
+      <ul class="scale">
+        <li><span class="bar" style="width:var(--gw-space-1)"></span><code>--gw-space-1</code> 4px</li>
+        <li><span class="bar" style="width:var(--gw-space-2)"></span><code>--gw-space-2</code> 8px</li>
+        <li><span class="bar" style="width:var(--gw-space-3)"></span><code>--gw-space-3</code> 12px</li>
+        <li><span class="bar" style="width:var(--gw-space-4)"></span><code>--gw-space-4</code> 16px</li>
+        <li><span class="bar" style="width:var(--gw-space-5)"></span><code>--gw-space-5</code> 20px</li>
+        <li><span class="bar" style="width:var(--gw-space-6)"></span><code>--gw-space-6</code> 24px</li>
+        <li><span class="bar" style="width:var(--gw-space-8)"></span><code>--gw-space-8</code> 32px</li>
+        <li><span class="bar" style="width:var(--gw-space-12)"></span><code>--gw-space-12</code> 48px</li>
+        <li><span class="bar" style="width:var(--gw-space-16)"></span><code>--gw-space-16</code> 64px</li>
+        <li><span class="bar" style="width:var(--gw-space-24)"></span><code>--gw-space-24</code> 96px</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="h-shape">
+      <h2 id="h-shape">Radien, Höhen, Bewegung</h2>
+      <ul class="scale">
+        <li><span class="shape" style="height:var(--gw-size-control-min);border-radius:var(--gw-radius-control)">Bedienelement</span> <code>--gw-radius-control</code> 10px, <code>--gw-size-control-min</code> 48px</li>
+        <li><span class="shape" style="height:var(--gw-size-control-compact-min);border-radius:var(--gw-radius-control)">Kleine Aktion</span> <code>--gw-size-control-compact-min</code> 44px</li>
+        <li><span class="shape" style="height:96px;border-radius:var(--gw-radius-card)">Karte</span> <code>--gw-radius-card</code> 20px</li>
+        <li><code>--gw-focus-width</code> 3px, <code>--gw-focus-offset</code> 3px</li>
+        <li><code>--gw-motion-fast</code> 120 ms, <code>--gw-motion-base</code> 160 ms, <code>--gw-motion-slow</code> 200 ms. Bei reduzierter Bewegung 0.01 ms.</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>
