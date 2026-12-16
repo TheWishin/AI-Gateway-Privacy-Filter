@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-GOLDSET_DIR = Path(__file__).parent / "fixtures" / "goldset"
+GOLDSET_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "goldset"
 VALIDATORS = sorted(GOLDSET_DIR.glob("*/validate.py"))
 
 
-@pytest.mark.parametrize("validator", VALIDATORS, ids=lambda p: p.parent.name)
+@pytest.mark.parametrize("validator", VALIDATORS, ids=lambda path: path.parent.name)
 def test_goldset_validates(validator: Path) -> None:
     result = subprocess.run(  # noqa: S603
         [sys.executable, str(validator)],
@@ -19,3 +19,4 @@ def test_goldset_validates(validator: Path) -> None:
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    assert " 0 error(s)" in result.stdout
