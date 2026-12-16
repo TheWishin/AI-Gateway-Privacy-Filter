@@ -14,18 +14,30 @@ import { AuditTable } from "./AuditTable";
 
 const PAGE_SIZE = 50;
 const DECISIONS = ["block", "redact", "pseudonymize", "allow"] as const;
+const STREAMS = ["request", "admin"] as const;
+/** Admin event types with a German label; the filter offers these (open catalogue). */
+const ADMIN_EVENT_TYPES = Object.keys(de.audit.eventType) as Array<
+  keyof typeof de.audit.eventType
+>;
 
 type Filter = "" | (typeof DECISIONS)[number];
+type Stream = (typeof STREAMS)[number];
+type EventFilter = "" | (typeof ADMIN_EVENT_TYPES)[number];
 
 interface Page {
   events: AuditEvent[];
   next: string | null;
 }
 
-/** Audit log: metadata only, newest first, cursor pagination, filter by decision. */
+/**
+ * Audit log: metadata only, newest first, cursor pagination. Requests filter by decision; the
+ * admin stream (login, logout, changes, reads of the log) filters by event type.
+ */
 export default function AuditPage() {
   const guard = useAuthGuard();
+  const [stream, setStream] = useState<Stream>("request");
   const [filter, setFilter] = useState<Filter>("");
+  const [eventFilter, setEventFilter] = useState<EventFilter>("");
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -36,9 +48,12 @@ export default function AuditPage() {
 
   const fetchPage = useCallback(
     async (cursor: string | null): Promise<Page> => {
-      const query = new URLSearchParams({ limit: String(PAGE_SIZE), stream: "request" });
-      if (filter !== "") {
+      const query = new URLSearchParams({ limit: String(PAGE_SIZE), stream });
+      if (stream === "request" && filter !== "") {
         query.set("decision", filter);
+      }
+      if (stream === "admin" && eventFilter !== "") {
+        query.set("event_type", eventFilter);
       }
       if (cursor !== null) {
         query.set("cursor", cursor);
@@ -46,7 +61,7 @@ export default function AuditPage() {
       const { data } = await api<AuditEventList>("GET", `/api/v1/audit/events?${query.toString()}`);
       return { events: data.data, next: data.next_cursor };
     },
-    [filter],
+    [stream, filter, eventFilter],
   );
 
   useEffect(() => {
@@ -99,26 +114,71 @@ export default function AuditPage() {
   }
 
   const events = page?.events ?? [];
+  const filtered = stream === "request" ? filter !== "" : eventFilter !== "";
+  // The server scans the log in parts: a page without rows can still have a next cursor, and
+  // older entries may match. Only a page without rows and without a cursor is really empty.
+  const empty = page !== null && events.length === 0 && page.next === null;
+  const keepSearching = page !== null && events.length === 0 && page.next !== null;
+  function changeStream(next: Stream) {
+    // Drop the rows of the other stream at once, so that they never show in the new layout.
+    setPage(null);
+    setLoading(true);
+    setFilter("");
+    setEventFilter("");
+    setStream(next);
+  }
   return (
     <div className="page audit">
       <p className="page-intro">{de.audit.metadataOnly}</p>
 
       <ToolbarActions>
         <div className="toolbar-field">
-          <label htmlFor="audit-decision">{de.audit.filter.decision}</label>
+          <label htmlFor="audit-stream">{de.audit.filter.stream}</label>
           <select
-            id="audit-decision"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value as Filter)}
+            id="audit-stream"
+            value={stream}
+            onChange={(event) => changeStream(event.target.value as Stream)}
           >
-            <option value="">{de.audit.filter.allDecisions}</option>
-            {DECISIONS.map((key) => (
+            {STREAMS.map((key) => (
               <option key={key} value={key}>
-                {decisionStatus(key)}
+                {de.audit.streams[key]}
               </option>
             ))}
           </select>
         </div>
+        {stream === "request" ? (
+          <div className="toolbar-field">
+            <label htmlFor="audit-decision">{de.audit.filter.decision}</label>
+            <select
+              id="audit-decision"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value as Filter)}
+            >
+              <option value="">{de.audit.filter.allDecisions}</option>
+              {DECISIONS.map((key) => (
+                <option key={key} value={key}>
+                  {decisionStatus(key)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <div className="toolbar-field">
+            <label htmlFor="audit-event">{de.audit.filter.event}</label>
+            <select
+              id="audit-event"
+              value={eventFilter}
+              onChange={(event) => setEventFilter(event.target.value as EventFilter)}
+            >
+              <option value="">{de.audit.filter.allEvents}</option>
+              {ADMIN_EVENT_TYPES.map((key) => (
+                <option key={key} value={key}>
+                  {de.audit.eventType[key]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </ToolbarActions>
 
       {loading && <LoadingState text={de.audit.loading} />}
@@ -129,24 +189,49 @@ export default function AuditPage() {
           onRetry={() => setTick((value) => value + 1)}
         />
       )}
-      {!loading && page !== null && events.length === 0 && filter === "" && (
+      {!loading && empty && !filtered && stream === "request" && (
         <EmptyState title={de.audit.emptyTitle} body={de.audit.emptyBody}>
           <button type="button" className="btn btn--primary" onClick={() => navigate("/")}>
             {de.audit.emptyAction}
           </button>
         </EmptyState>
       )}
-      {!loading && page !== null && events.length === 0 && filter !== "" && (
-        <EmptyState title={de.states.emptyFilter.title} body={de.audit.emptyFilter}>
-          <button type="button" className="btn" onClick={() => setFilter("")}>
+      {!loading && empty && !filtered && stream === "admin" && (
+        <EmptyState title={de.audit.emptyTitle} body={de.audit.emptyAdminBody} />
+      )}
+      {!loading && empty && filtered && (
+        <EmptyState
+          title={de.states.emptyFilter.title}
+          body={stream === "request" ? de.audit.emptyFilter : de.audit.emptyEventFilter}
+        >
+          <button
+            type="button"
+            className="btn"
+            onClick={() => (stream === "request" ? setFilter("") : setEventFilter(""))}
+          >
             {de.common.button.resetFilters}
           </button>
+        </EmptyState>
+      )}
+      {!loading && keepSearching && (
+        <EmptyState title={de.audit.searchMoreTitle} body={de.audit.searchMoreBody}>
+          {error !== null && <ErrorState error={error} onRetry={() => void loadMore()} />}
+          <div className="actions">
+            <button
+              type="button"
+              className="btn btn--primary"
+              aria-busy={more}
+              onClick={() => void loadMore()}
+            >
+              {de.audit.searchMore}
+            </button>
+          </div>
         </EmptyState>
       )}
       {!loading && events.length > 0 && (
         <>
           <p className="field__hint">{fmt(de.audit.timezone, { timezone: localTimeZone() })}</p>
-          <AuditTable events={events} />
+          <AuditTable events={events} stream={stream} />
           {error !== null && <ErrorState error={error} onRetry={() => void loadMore()} />}
           {page?.next != null ? (
             <div className="actions">

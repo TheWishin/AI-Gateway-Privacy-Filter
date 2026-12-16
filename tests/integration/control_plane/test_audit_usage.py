@@ -63,6 +63,7 @@ def test_request_stream_is_default_and_metadata_only(
 def test_reading_is_audited_and_admin_stream_lists_mutations(
     admin: AdminClient, fake_stores: FakeStores, clock: FakeClock
 ) -> None:
+    clock.advance(timedelta(seconds=1))  # after the login of the fixture (stable order)
     admin.post(
         "/api/v1/service-accounts/00000000-0000-4000-8000-0000000000a1/keys",
         json={"expires_in_days": 5},
@@ -71,9 +72,13 @@ def test_reading_is_audited_and_admin_stream_lists_mutations(
     assert admin.get("/api/v1/audit/events").status_code == 200
     response = admin.get("/api/v1/audit/events?stream=admin")
     events = response.json()["data"]
-    assert [e["event_type"] for e in events] == ["audit.read", "api_key.created"]
+    # The login of the fixture comes first (D1-10): session.created without a session reference.
+    assert [e["event_type"] for e in events] == ["audit.read", "api_key.created", "session.created"]
     assert events[0]["actor_ref"] == "act_demoadmin01"
     assert events[1]["resource_type"] == "api_key"
+    assert events[2]["actor_ref"] == "act_demoadmin01"
+    assert events[2]["resource_type"] == "session"
+    assert "resource_id" not in events[2]
 
 
 def test_audit_is_not_returned_when_the_read_cannot_be_audited(

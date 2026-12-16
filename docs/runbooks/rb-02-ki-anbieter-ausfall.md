@@ -98,7 +98,7 @@ Hinweis zur Doppelabrechnung (§06; Fehlerkatalog R5): `POST /v1/chat/completion
 | Erlaubt | Inhalt |
 |---|---|
 | `request_events` (Audit-Allowlist §04) | `request_id`, `tenant_id`, `route_id`, `created_at`, `event_type`, `status`, `reason_code`, `latency_ms`, `provider_latency_ms`, Tokens und Kosten sofern vorhanden |
-| `request_events` des Demo-Stores (nur Demo D1, SQLite) | `request_id`, `event_type`, `occurred_at`, `route` (Alias), `decision`, `status`, `error_code`, `provider_dispatched`, `latency_ms`, Tokens sofern vorhanden; kein `reason_code` |
+| `request_events` des Demo-Stores (nur Demo D1, SQLite) | `request_id`, `event_type`, `occurred_at`, `route` (Alias), `decision`, `status`, `error_code`, `provider_dispatched`, `latency_ms`, Tokens sofern vom Anbieter gemeldet, auch bei verworfener Antwort (`request.failed`, `request.blocked` nach Versand); kein `reason_code` |
 | Anwendungslog des Gateways, Logger `gateway.data` (nur Demo D1) | eine Zeile je Fehler mit dem Ereignisnamen, zum Beispiel `provider_failed` oder `output_empty_after_check`, nie Text (INV-14). Die Request-ID hängt als Feld am Logeintrag, bei `provider_failed` zusätzlich der Grundcode; `output_empty_after_check` trägt keinen Grundcode. Die Konsolenausgabe von `gateway-demo` zeigt nur Zeit, Stufe, Logger und Ereignisnamen |
 | `admin_events` | Konfigurationsänderungen an `provider_configs`, `model_routes`, Schlüsseln im Zeitfenster |
 | Technische Metriken (§08, Infrastrukturplanung 11.2) | `gateway_provider_requests_total{adapter_type,outcome}`, `gateway_provider_circuit_open`, `gateway_request_duration_seconds{phase="provider"}`, `gateway_build_info` |

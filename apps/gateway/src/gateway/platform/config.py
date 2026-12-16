@@ -18,6 +18,9 @@ from urllib.parse import urlsplit
 from gateway.platform.hosts import LOOPBACK_HOSTS, canonical_host
 
 MIN_ADMIN_PASSWORD_LENGTH: Final = 12
+#: Longest admin password the login accepts (``application.control.login``); a longer
+#: configured one could never log in, so the start refuses it.
+MAX_ADMIN_PASSWORD_LENGTH: Final = 256
 MIN_PEPPER_LENGTH: Final = 32
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
 _DIGEST = re.compile(r"[a-f0-9]{64}")
@@ -227,11 +230,10 @@ def _ollama_allowed_cidrs(raw: str) -> tuple[str, ...]:
     return values
 
 
-def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
-    """Read settings from ``environ`` (default ``os.environ``). Raises ``ConfigError``."""
-    env = os.environ if environ is None else environ
-
-    password = env.get("GATEWAY_ADMIN_PASSWORD", "")
+def _admin_password(environ: Mapping[str, str]) -> str:
+    """``GATEWAY_ADMIN_PASSWORD`` with 12 to 256 characters. The login accepts at most 256, so a
+    longer configured password could never log in. The messages never contain the value."""
+    password = environ.get("GATEWAY_ADMIN_PASSWORD", "")
     if not password:
         raise ConfigError(
             "GATEWAY_ADMIN_PASSWORD fehlt. Setzen Sie ein Passwort mit mindestens "
@@ -241,6 +243,20 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         raise ConfigError(
             f"GATEWAY_ADMIN_PASSWORD ist zu kurz: mindestens {MIN_ADMIN_PASSWORD_LENGTH} Zeichen."
         )
+    if len(password) > MAX_ADMIN_PASSWORD_LENGTH:
+        raise ConfigError(
+            f"GATEWAY_ADMIN_PASSWORD ist länger als {MAX_ADMIN_PASSWORD_LENGTH} Zeichen. Die "
+            f"Anmeldung nimmt höchstens {MAX_ADMIN_PASSWORD_LENGTH} Zeichen an. Setzen Sie ein "
+            "kürzeres Passwort."
+        )
+    return password
+
+
+def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
+    """Read settings from ``environ`` (default ``os.environ``). Raises ``ConfigError``."""
+    env = os.environ if environ is None else environ
+
+    password = _admin_password(env)
     pepper = env.get("GATEWAY_KEY_PEPPER", "")
     if len(pepper) < MIN_PEPPER_LENGTH:
         raise ConfigError(
