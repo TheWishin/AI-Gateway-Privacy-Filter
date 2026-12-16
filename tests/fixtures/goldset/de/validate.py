@@ -4,22 +4,26 @@
 Only the Python standard library is used. Exit code 0 means every checked file
 is valid; any error leads to exit code 1. Warnings never change the exit code.
 
-Secrets in real provider formats are stored split: the example uses
+Secrets that a secret scanner would report are stored split: the example uses
 "text_parts" instead of "text", and the matching entity uses "text_parts"
 instead of "text". Both lists are joined before the offsets are checked.
+
+The value rules of the set are checked as well: AHV numbers follow the pattern
+756.0000.xxxx.xx, IBANs carry an institution identifier made of zeros, phone
+numbers contain a zero block, files contain no sharp s (U+00DF) and invisible
+characters only as JSON escapes.
 
 Usage:
     python3 validate.py                  # all *.jsonl files next to this script
     python3 validate.py treuhand.jsonl   # selected files
-    python3 validate.py --stats          # also print counts per type and domain
+    python3 validate.py --stats          # also print counts and the SHA-256 of the files
     python3 validate.py --no-ratio FILE  # skip size and negative-share checks
 """
-
-# ruff: noqa: T201, E501, PLR0912, SIM102, PLW2901  # standalone CLI validator, not library code
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -115,6 +119,10 @@ TEST_CARDS = {
     "4000001240000000",
 }
 IBAN_LENGTHS = {"CH": 21, "LI": 21, "DE": 22, "AT": 20}
+# Length of the institution identifier (clearing number, BLZ) that must be all zeros.
+IBAN_IID_LENGTHS = {"CH": 5, "LI": 5, "DE": 8, "AT": 5}
+AHV_PREFIX = "7560000"  # 756.0000.xxxx.xx: valid check digit, recognisably invented
+SHARP_S = "\u00df"
 
 # Formats of real provider keys. These must never appear contiguously in a file
 # (push protection of the Git host). Use "text_parts" instead.
@@ -136,12 +144,23 @@ SECRET_PATTERNS = [
         r"npm_[A-Za-z0-9]{36}",
         r"SG\.[A-Za-z0-9_-]{20,}\.",
         r"https://hooks\.slack\.com/services/T[A-Z0-9]+/",
+        r"(?i)aws_secret_access_key\s*[=:]\s*['\"]?[A-Za-z0-9/+]{40}",
+        r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}",
     )
 ]
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 ID_RE = re.compile(r"^de-([a-z-]+)-(\d{4})$")
-INVISIBLE = "\u200b‌‍⁠﻿­"
+INVISIBLE = "\u200b\u200c\u200d\u2060\ufeff\u00ad"
+# Characters that must appear only as JSON escapes in the files (zero-width,
+# bidi controls, word joiners, BOM, soft hyphen, tag characters).
+INVISIBLE_RAW = frozenset(
+    [chr(c) for c in (0x00AD, 0x061C, 0x180E, 0xFEFF)]
+    + [chr(c) for c in range(0x200B, 0x2010)]
+    + [chr(c) for c in range(0x202A, 0x202F)]
+    + [chr(c) for c in range(0x2060, 0x2070)]
+    + [chr(c) for c in range(0xE0000, 0xE0080)]
+)
 AHV_CAND_RE = re.compile(r"(?<!\d)756(?:[ .\u00a0\u200b\u200c\u200d\u2060-]?\d){10}(?!\d)")
 IBAN_CAND_RE = re.compile(r"\b(CH|LI|DE|AT)\d{2}(?:[ \u00a0]?[0-9A-Z]){12,30}")
 CARD_CAND_RE = re.compile(r"(?<!\d)\d(?:[ \-]?\d){12,18}(?!\d)")
@@ -221,6 +240,14 @@ class Report:
 def check_raw_secrets(path: Path, raw: str, rep: Report) -> None:
     # Check the file as stored, including JSON escapes, so nothing slips through.
     for lineno, line in enumerate(raw.splitlines(), 1):
+        if SHARP_S in line:
+            rep.err(f"{path.name}:{lineno}", "sharp s (U+00DF) found; write 'ss'")
+        raw_invisible = sorted({f"U+{ord(ch):04X}" for ch in line if ch in INVISIBLE_RAW})
+        if raw_invisible:
+            rep.err(
+                f"{path.name}:{lineno}",
+                f"raw invisible character(s) {', '.join(raw_invisible)}; write them as JSON escapes",
+            )
         for pat in SECRET_PATTERNS:
             if pat.search(line):
                 rep.err(
@@ -323,6 +350,8 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
                 rep.warn(ew, "CH_AHV not machine-checkable (evasion, spelled out?)")
             elif not num.startswith("756") or not ean13_ok(num):
                 rep.err(ew, f"CH_AHV {span!r} fails prefix 756 / EAN-13")
+            elif not num.startswith(AHV_PREFIX):
+                rep.err(ew, f"CH_AHV {span!r} does not follow the pattern 756.0000.xxxx.xx")
         elif t == "IBAN":
             if (
                 any(ch.isalpha() for ch in span[2:].replace(" ", ""))
@@ -334,6 +363,11 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
                 ok, why = iban_ok(span)
                 if not ok:
                     rep.err(ew, f"IBAN {span!r}: {why}")
+                else:
+                    norm = iban_norm(span)
+                    iid = norm[4 : 4 + IBAN_IID_LENGTHS[norm[:2]]]
+                    if iid.strip("0"):
+                        rep.err(ew, f"IBAN {span!r}: institution identifier must be all zeros")
         elif t == "CARD":
             num = digits(span)
             if len(num) < 12 and evasive:
@@ -351,6 +385,8 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         elif t == "PHONE":
             if len(digits(span)) < 9 and not evasive:
                 rep.warn(ew, f"PHONE {span!r} has fewer than 9 digits")
+            elif len(digits(span)) >= 9 and "000" not in digits(span):
+                rep.err(ew, f"PHONE {span!r} has no zero block (recognisably fictitious numbers)")
 
     # Overlaps: only full nesting of different types is allowed.
     for a in range(len(good)):
@@ -463,6 +499,13 @@ def check_file(path: Path, rep: Report, seen_ids: dict, stats: dict, check_ratio
                 )
 
 
+def files_sha256(files: list[Path]) -> str:
+    digest = hashlib.sha256()
+    for f in sorted(files, key=lambda path: path.name):
+        digest.update(f.read_bytes())
+    return digest.hexdigest()
+
+
 def print_stats(stats: dict) -> None:
     domains = sorted(stats["examples"])
     types = list(TYPES)
@@ -514,6 +557,9 @@ def main(argv: list[str] | None = None) -> int:
         print(e)
     if args.stats:
         print_stats(stats)
+        found = [f if f.is_absolute() or f.exists() else HERE / f for f in files]
+        found = [f for f in found if f.exists()]
+        print(f"sha256 of {len(found)} .jsonl file(s) in name order: {files_sha256(found)}")
     total = sum(stats["examples"].values())
     print(
         f"{len(files)} file(s), {total} example(s), {len(rep.errors)} error(s), {len(rep.warnings)} warning(s)"
