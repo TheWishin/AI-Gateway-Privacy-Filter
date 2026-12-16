@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from gateway.adapters.persistence.sqlite import _keys, build_stores
+from gateway.adapters.secrets import InMemoryProviderSecrets
+from gateway.application.services import Services
 from gateway.bootstrap import build_services, create_app
 from gateway.domain.stores import (
     DEMO_SERVICE_ACCOUNT_ID,
@@ -515,6 +517,62 @@ def test_request_event_lifecycle(stores: Stores) -> None:
         120,
         20,
     )
+
+
+def test_failed_request_keeps_the_decision_of_the_completed_output_check(
+    stores: Stores, db_path: Path
+) -> None:
+    """Product decision (audit-ereignisse.md, D1 note on rule 5): the end event carries the
+    decision of the output check whenever that check completed, also if the request fails
+    afterwards (502 PROVIDER_ERROR, no visible text left, ADR-017 R-17-11). The console shows
+    it under «Entscheidung» next to the status, and the audit filter ``decision`` matches it.
+    After a provider failure there is no output decision (console: «Fehler»)."""
+    stores.audit.start(_start("req_empty0001", NOW))
+    stores.audit.finish(
+        RequestEventEnd(
+            request_id="req_empty0001",
+            occurred_at=NOW + timedelta(seconds=1),
+            status="failed",
+            error_code="PROVIDER_ERROR",
+            provider_dispatched=True,
+            output_decision="allow",
+        )
+    )
+    stores.audit.start(_start("req_upstream01", NOW + timedelta(seconds=2)))
+    stores.audit.finish(
+        RequestEventEnd(
+            request_id="req_upstream01",
+            occurred_at=NOW + timedelta(seconds=3),
+            status="failed",
+            error_code="PROVIDER_ERROR",
+            provider_dispatched=True,
+        )
+    )
+    failed = [r for r in stores.audit.list() if r.event_type == "request.failed"]
+    assert [(r.request_id, r.status, r.error_code, r.decision) for r in failed] == [
+        ("req_upstream01", "failed", "PROVIDER_ERROR", None),
+        ("req_empty0001", "failed", "PROVIDER_ERROR", "allow"),
+    ]
+
+    config = make_settings(db_path)
+    services = Services(
+        settings=config,
+        secrets=InMemoryProviderSecrets(),
+        stores=stores,
+        clock=lambda: NOW + timedelta(minutes=1),
+    )
+    with TestClient(create_app(config, services)) as client:
+        login = client.post("/api/v1/auth/login", json={"password": config.admin_password.reveal()})
+        assert login.status_code == 200
+        response = client.get("/api/v1/audit/events", params={"decision": "allow"})
+    assert response.status_code == 200
+    [row] = response.json()["data"]
+    assert (row["event_type"], row["request_id"], row["error_code"]) == (
+        "request.failed",
+        "req_empty0001",
+        "PROVIDER_ERROR",
+    )
+    assert (row["status"], row["decision"], row["provider_dispatched"]) == ("failed", "allow", True)
 
 
 def test_audit_fails_closed(stores: Stores) -> None:

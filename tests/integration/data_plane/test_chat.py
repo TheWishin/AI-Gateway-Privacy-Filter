@@ -555,9 +555,12 @@ def test_answer_without_text_after_output_check_is_provider_error(
     plane.core.output_override = lambda text: OutputCheckResult(
         decision=Action.ALLOW, text=released
     )
-    response = plane.chat("Hallo")
+    response = plane.chat(PII_TEXT)
 
     _error(response, ErrorCode.PROVIDER_ERROR, 502)
+    # Error after a decision: the privacy headers carry the input decision, not the output one.
+    assert response.headers["x-privacy-decision"] == "pseudonymize"
+    assert response.headers["x-policy-version"] == "1"
     # Only the static envelope: no choice, no assistant message, no refinement reason.
     assert response.json() == {
         "error": {
@@ -572,6 +575,8 @@ def test_answer_without_text_after_output_check_is_provider_error(
     assert call["truncated"] is True
     # The provider answer was valid: own log event, no provider_failed.
     assert data_log_events(caplog) == [("output_empty_after_check", "response_schema")]
+    [start] = plane.audit.starts
+    assert start.decision == "pseudonymize"
     [end] = plane.audit.finishes
     assert (end.status, end.error_code, end.provider_dispatched) == (
         "failed",

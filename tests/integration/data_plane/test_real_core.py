@@ -120,6 +120,13 @@ def test_answer_without_visible_text_after_output_check_is_withheld(
     response = real_plane.chat("Hallo")
 
     assert response.status_code == 502
+    # Error after a decision: input decision and policy version, no SDK retry, no caching.
+    [start] = real_plane.audit.starts
+    assert start.decision == "allow"
+    assert response.headers["x-privacy-decision"] == start.decision
+    assert response.headers["x-policy-version"] == "1"
+    assert response.headers["x-should-retry"] == "false"
+    assert response.headers["cache-control"] == "no-store"
     request_id = response.headers["x-request-id"]
     assert response.json() == {
         "error": {
