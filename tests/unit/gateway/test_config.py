@@ -7,7 +7,7 @@ from gateway.platform.hosts import LOOPBACK_HOSTS
 from tests.conftest import TEST_ENV
 
 #: Configuration value under test only; nothing binds in these tests.
-ALL_INTERFACES = "0.0.0.0"  # noqa: S104
+ALL_INTERFACES = "0.0.0.0"  # noqa: S104 - config value under test, nothing binds
 #: Test settings minus the test client host: what a real start without extra names gets.
 PRODUCTION_ENV = {k: v for k, v in TEST_ENV.items() if k != "GATEWAY_ALLOWED_HOSTS"}
 

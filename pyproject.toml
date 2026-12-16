@@ -20,6 +20,10 @@ dev = [
     "import-linter>=2.1",
     "pyyaml>=6.0",
 ]
+supply-chain = [
+    "cyclonedx-bom>=9.0.1",
+    "pip-audit>=2.10.1",
+]
 
 [tool.uv]
 package = false
@@ -49,9 +53,13 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+# Security rules (SAST gate, docs/infrastructure/lieferketten-gate.md): tests use assert
+# (S101) and synthetic credentials (S105, S106); scripts run fixed tool commands without a
+# shell (S603, S607).
 "**/tests/**" = ["S101", "S105", "S106", "PLR0915", "PLC0415"]
 "tests/**" = ["S101", "S105", "S106", "PLR0915", "PLC0415"]
 "scripts/**" = ["T201", "S603", "S607", "E501"]
+"tests/fixtures/goldset/**/validate.py" = ["E501", "T201", "PLR0912", "PLW2901", "SIM102", "PLE2515"]
 
 [tool.mypy]
 python_version = "3.12"

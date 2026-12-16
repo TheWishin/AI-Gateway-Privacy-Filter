@@ -406,6 +406,8 @@ flowchart LR
 | S11 | `release.yml` / `smoke` | synthetische Transaktion über die echte Kette mit Monitoring-Servicekonto | automatisch | Smoke-Bericht |
 | S12 | Rollback | vorheriges Manifest (Digest-Satz) aktivieren; möglich, weil Migrationen expand/contract sind (§08 CI/CD) | automatisch bei Smoke-Fehler, sonst Runbook RB-06 | Rollback-Protokoll |
 
+Stand R0 (SEC-01): S4 ist ohne IaC-/Compose-Policy als vier Jobs in `ci.yml` umgesetzt (`secret-scan`, `dependency-audit`, `sbom-licenses`, `sast`); Werkzeuge, Schwellen, Ausnahmen und Selbsttests beschreibt [lieferketten-gate.md](lieferketten-gate.md).
+
 Zusätzliche Workflows: `nightly.yml` (Restore-Test des Verfahrens in ephemerer Umgebung mit synthetischen Daten und Restore-Protokoll, erneuter Image-/Abhängigkeits-Scan; die Prüfung der echten Produktions-Backups läuft nicht in GitHub, siehe Abschnitt 10), `onprem-bundle.yml` (Abschnitt 15, inkl. T15 in netzisoliertem Job), Abhängigkeits- und Digest-Updates als automatische Pull Requests.
 
 ### 8.2 Deploy-Modell und Sicherheit der Pipeline

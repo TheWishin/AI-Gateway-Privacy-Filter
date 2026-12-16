@@ -1,0 +1,60 @@
+# Gitleaks configuration for the CI secret scan (SEC-01).
+#
+# The rules are the default rules of the pinned gitleaks release, vendored without the broad
+# global path allowlist of the embedded default (see the header of the file named below), so
+# lockfiles, SVG files and every other text file are scanned. Not scanned: binary image and
+# font files (path patterns of the vendored rules), archives (the gate does not set
+# --max-archive-depth) and, in the working tree, files that gitleaks recognises as binary by
+# their content. The history scan prints every diff as text (git log --text), so neither
+# .gitattributes nor a NUL byte hides a change, and it scans the commit messages too. This
+# file adds one rule for Gateway AI API keys and the documented exceptions below.
+#
+# Exceptions live only in this file and are reviewed as a sensitive change (engineering
+# handbook 9.3); the CI passes --ignore-gitleaks-allow, so inline "gitleaks:allow" comments
+# have no effect. Every exception names the rules it applies to (at most three) and single
+# files as anchored literal paths ('^dir/file\.txt$') that are tracked in the repository;
+# an exception for a revoked secret in the history also names the full commit SHA, with
+# condition = "AND", and its path must exist in that commit. scripts/secret_scan.py refuses
+# to run if this file switches rules off, extends anything but the vendored default rules,
+# uses the embedded default ([extend] useDefault) or holds a broader exception; a unit test
+# (tests/unit/supply_chain/test_secret_scan.py) pins the list of exceptions.
+# Documentation: docs/infrastructure/lieferketten-gate.md, section 3.
+
+title = "Gateway AI secret scan"
+
+[extend]
+# Relative to this file (the repository root); scripts/secret_scan.py resolves it for every
+# scan, because gitleaks would resolve it against its working directory.
+path = ".github/supply-chain/gitleaks-default-rules.toml"
+
+[[rules]]
+id = "gateway-ai-api-key"
+description = "Gateway AI API key: gwk_, 8-character public prefix, 43-character base64url secret"
+regex = '''gwk_[a-z0-9]{8}_([A-Za-z0-9_-]{43})'''
+secretGroup = 1
+# Real keys come from the OS CSPRNG (32 bytes, base64url) and have an entropy far above 4.
+# Obviously fake placeholders such as the EXAMPLE_ONLY value in the OpenAPI contract stay
+# below this threshold.
+entropy = 3.5
+keywords = ["gwk_"]
+
+[[allowlists]]
+description = """Test vectors of the secret recognizer in the privacy core. The test checks that \
+secret-like strings are detected, so the file must contain them; every value is synthetic and \
+assembled from fragments at runtime. Only the two generic rules that match these fragments are \
+allowed for this one file; all other rules, including the Gateway AI key rule, still apply."""
+targetRules = ["generic-api-key", "discord-client-id"]
+paths = ['''^packages/privacy/tests/rules_scanner/test_recognizers\.py$''']
+
+[[allowlists]]
+description = """Synthetic AHV evasion fixture. The German note in one test vector contains the word \
+"Token" next to a digit sequence, which the generic rule reads as an assignment. No secret."""
+targetRules = ["generic-api-key"]
+paths = ['''^tests/fixtures/recognizers/evasion/trennzeichen-leerraum\.jsonl$''']
+
+[[allowlists]]
+description = """The vendored default rules. The pattern of this one rule is a literal string, so \
+the rule file matches itself. Upstream hides this by skipping every path that contains \
+"gitleaks.toml"; here only this rule is allowed, for this one file."""
+targetRules = ["aws-amazon-bedrock-api-key-short-lived"]
+paths = ['''^\.github/supply-chain/gitleaks-default-rules\.toml$''']

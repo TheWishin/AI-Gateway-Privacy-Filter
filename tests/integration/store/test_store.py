@@ -167,7 +167,7 @@ def test_files_and_pragmas(stores: Stores, db_path: Path) -> None:
         tenants = {
             row[0]
             for table in ("policies", "api_keys", "provider_configs", "service_accounts")
-            for row in con.execute(f"SELECT DISTINCT tenant_id FROM {table}")  # noqa: S608
+            for row in con.execute(f"SELECT DISTINCT tenant_id FROM {table}")  # noqa: S608 - fixed table names
         }
     assert tenants == {"t_demo"}
 

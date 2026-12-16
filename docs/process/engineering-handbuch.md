@@ -339,13 +339,15 @@ Ein zusätzlicher Review durch die Rolle Security Engineer ist Pflicht, wenn ein
 | Provider-Adapter, Router, Egress | Adapter- und Router-Module, HTTP-Client | Security Engineer |
 | Logging, Telemetrie, Fehlerbehandlung | Logging- und Tracing-Konfiguration, Fehlervertrag | Security Engineer |
 | Migrationen, RLS, DB-Rollen | `migrations/**` | Datenbank-Architekt, Security Engineer |
-| CI und Infrastruktur | `.github/**`, `infra/**`, `scripts/**`, Container- und Compose-Dateien | DevOps/Platform Engineer, Security Engineer |
+| CI und Infrastruktur | `.github/**`, `infra/**`, `scripts/**`, Container- und Compose-Dateien; Konfiguration der Sicherheitsprüfungen ausserhalb davon: `.gitleaks.toml`, `.gitattributes`, `apps/web/sast/**` | DevOps/Platform Engineer, Security Engineer |
 | Abhängigkeiten und Modelle [V] | Manifeste, Lockfiles, Modell-Digests | Supply-Chain/Lizenz-Analyst |
 | API-Vertrag [V] | `packages/contracts/**` | API-Designer [Spec §06 «vor Implementation Review»] |
 | Policy-Defaults, Plattform-Minimum, Schwellen [V] | Policy-Definitionen | Security Engineer, Privacy Engineer |
 | Sicherheitsdokumente und Sicherheitstests [V] | `SECURITY.md`, `docs/security/**`, `tests/security/**`, `CODEOWNERS`, dieses Handbuch | Security Engineer |
 
 Die ersten sieben Zeilen sind verbindlich (Vorgabe aus dem Arbeitsauftrag des Chefarchitekten/PO). Sie decken die Listen in `sicherheitsinvarianten.md` Abschnitt 1, Regel 5, und im Threat Model Abschnitt 11 ab und ergänzen sie um den Auslöser Audit, der dort nicht genannt ist. Im Zweifel gilt der PR als sensitiv.
+
+Ausnahmen von Sicherheitsprüfungen, die im Code selbst stehen (`# noqa: S…` für die Ruff-Regelgruppe `S`, `// sast-allow` für die Web-Regeln), sind an keinen Pfad gebunden. Sie prüft der Code-Reviewer im Sicherheitsinvarianten-Kurzcheck; in sensitiven Pfaden zusätzlich der Security Engineer. Die Pfade dieser Tabelle, einschliesslich der Konfiguration der Sicherheitsprüfungen, sind die Grundlage für `CODEOWNERS` (PROC-03); Ablauf und Freigaben der Prüfungen: [`lieferketten-gate.md`](../infrastructure/lieferketten-gate.md) Abschnitt 9.
 
 Auch für den Security-Review gilt Reviewer ungleich Autor: Hat die Rolle Security Engineer den PR selbst verfasst, prüft eine andere, nicht beteiligte Instanz dieser Rolle oder ein Mensch.
 
@@ -387,7 +389,7 @@ Die Stufen der Pipeline definiert die Infrastrukturplanung (Abschnitt 8.1; Reihe
 
 1. **Kein Merge ohne grüne Pflicht-Checks.** Fehlende, übersprungene oder abgebrochene Checks zählen als rot. Es gibt keinen Bypass, auch nicht für Administratoren.
 2. **Der Branch ist vor dem Merge auf dem Stand von `main`**, die Checks liefen gegen diesen Stand.
-3. **Die Pipeline blockiert bei Findings** der Scans [Spec §11 SEC-01 «Pipeline blockiert Findings»]. Ein Finding wird behoben oder von der Rolle Security Engineer schriftlich als Fehlalarm eingestuft; es wird nicht stumm unterdrückt. Gibt es für einen bestätigten Befund noch keine Korrektur (z. B. Schwachstelle in einer Abhängigkeit ohne bereinigte Version), wird die Abhängigkeit ersetzt oder die Funktion gesperrt; eine befristete Ausnahme im Scanner ist eine Lockerung (15.4) und braucht Begründung, Ablaufdatum und Ticket [V] (GAP-PROC-14).
+3. **Die Pipeline blockiert bei Findings** der Scans [Spec §11 SEC-01 «Pipeline blockiert Findings»]. Ein Finding wird behoben oder von der Rolle Security Engineer schriftlich als Fehlalarm eingestuft; es wird nicht stumm unterdrückt. Gibt es für einen bestätigten Befund noch keine Korrektur (z. B. Schwachstelle in einer Abhängigkeit ohne bereinigte Version), wird die Abhängigkeit ersetzt oder die Funktion gesperrt; eine befristete Ausnahme im Scanner ist eine Lockerung (15.4) und braucht Begründung, Ablaufdatum und Ticket [V] (GAP-PROC-14). Ablageorte und Felder der Ausnahmen: `docs/infrastructure/lieferketten-gate.md` Abschnitt 9.
 4. **Tests werden nicht abgeschaltet, um grün zu werden.** Ein instabiler Test darf einmal neu gestartet werden; danach entsteht ein Ticket (`type:bug`, `area:ci`). Quarantäne nur mit Zustimmung des Reviewers und mit Ticket. Sicherheitstests (T01–T20, Invarianten-Tests) werden in der Stufe, in der sie vorgesehen sind (PR-Pipeline, Staging oder manueller Lauf gemäss Nr. 7), nie übersprungen oder in Quarantäne gesetzt.
 5. **Änderungen an der Pipeline selbst** (Workflows, Schwellen, Entfernen von Checks) sind sensitive Änderungen (9.3) und gelten als Lockerung, wenn sie ein Gate abschwächen (15.4).
 6. **Roter `main` stoppt die Linie.** Behebung oder Revert hat `prio:P0`; bis dahin wird nichts anderes gemergt.
@@ -539,6 +541,7 @@ Konkret [Charter 11]: E-Mail-Adressen nur mit `example.com`, `example.org`, `exa
 - Lokale Konfiguration liegt in `.env`-Dateien, die von Git ignoriert werden; eingecheckt wird nur `.env.example` mit Platzhaltern.
 - Platzhalter und Test-Secrets sind offensichtlich unecht, z. B. `FAKE-NOT-A-SECRET-0001` [Charter 3.7].
 - Fixtures, die für den Secret-Scanner wie echte Schlüssel aussehen müssen, werden zur Laufzeit des Tests aus Teilen zusammengesetzt, damit weder Push Protection noch fremde Scanner anschlagen und kein realistisch aussehender Schlüssel in der Historie steht [Charter 11; Detail Track QA]. In Dokumenten wird das Format beschrieben oder mit Auslassung gezeigt, nie ein vollständiger Schlüssel im echten Format.
+- Der Secret-Scan der CI (gitleaks, mit eigener Regel für Gateway-Schlüssel) prüft bei jedem PR die ganze Historie und den Arbeitsbaum; Inline-Kommentare `gitleaks:allow` wirken nicht, Ausnahmen stehen nur begründet in `.gitleaks.toml` (`docs/infrastructure/lieferketten-gate.md` Abschnitt 3).
 - Echte Schlüssel (Provider, Signatur, Datenbank) existieren nur im Secret Store der jeweiligen Umgebung [Spec §04 Secret Exposure; §08 Baseline «Secret injection zur Laufzeit»].
 
 ### 14.4 Secret oder echte Daten versehentlich veröffentlicht
