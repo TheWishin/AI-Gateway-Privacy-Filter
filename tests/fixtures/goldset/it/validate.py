@@ -11,6 +11,11 @@ Secrets in real provider formats are stored split: the example uses
 "text_parts" instead of "text", and the matching entity uses "text_parts"
 instead of "text". Both lists are joined before the offsets are checked.
 
+Besides format and offsets, the validator enforces the corpus value rules:
+valid AHV numbers lie in 756.0000.xxxx.xx (spelled-out digits are converted
+first), valid IBANs have an all-zero institution identifier (and a correct
+CIN for IT and SM), and invisible characters are stored as JSON escapes.
+
 Usage:
     python3 validate.py                  # all *.jsonl files next to this script
     python3 validate.py treuhand.jsonl   # selected files
@@ -117,6 +122,32 @@ TEST_CARDS = {
     "4000001240000000",
 }
 IBAN_LENGTHS = {"CH": 21, "LI": 21, "IT": 27, "SM": 27, "DE": 22, "AT": 20}
+# Italian and Sammarinese CIN: values at odd positions; digits 0..9 count like A..J.
+CIN_ODD = [1, 0, 5, 7, 9, 13, 15, 17, 19, 21, 2, 4, 18]  # A..M
+CIN_ODD += [20, 11, 3, 6, 8, 12, 14, 16, 10, 22, 25, 24, 23]  # N..Z
+# Corpus value rules: valid identifiers use invented ranges (README, "Regeln für die Werte").
+AHV_INVENTED_PREFIX = "7560000"
+INSTITUTION_SLICE = {
+    "CH": (4, 9),
+    "LI": (4, 9),
+    "IT": (5, 15),
+    "SM": (5, 15),
+    "DE": (4, 12),
+    "AT": (4, 9),
+}
+# Spelled-out digits, so that AHV numbers written in words can be checked too.
+NUMBER_WORDS = {
+    "zero": "0",
+    "uno": "1",
+    "due": "2",
+    "tre": "3",
+    "quattro": "4",
+    "cinque": "5",
+    "sei": "6",
+    "sette": "7",
+    "otto": "8",
+    "nove": "9",
+}
 
 # Formats of real provider keys. These must never appear contiguously in a file
 # (push protection of the Git host). Use "text_parts" instead.
@@ -143,14 +174,22 @@ SECRET_PATTERNS = [
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
 ID_RE = re.compile(r"^it-([a-z-]+)-(\d{4})$")
-INVISIBLE = "​‌‍⁠﻿­"
-AHV_CAND_RE = re.compile(r"(?<!\d)756(?:[ . ​‌‍⁠-]?\d){10}(?!\d)")
-IBAN_CAND_RE = re.compile(r"\b(CH|LI|IT|SM|DE|AT)\d{2}(?:[  ]?[0-9A-Z]){12,30}")
+INVISIBLE = "\u200b\u200c\u200d\u2060\ufeff\u00ad"
+AHV_CAND_RE = re.compile(r"(?<!\d)756(?:[ .\u00a0\u200b\u200c\u200d\u2060-]?\d){10}(?!\d)")
+IBAN_CAND_RE = re.compile(r"\b(CH|LI|IT|SM|DE|AT)\d{2}(?:[ \u00a0]?[0-9A-Z]){12,30}")
 CARD_CAND_RE = re.compile(r"(?<!\d)\d(?:[ \-]?\d){12,18}(?!\d)")
+# Zero-width, bidi and tag characters must be stored as JSON escapes, never raw.
+RAW_INVISIBLE_RE = re.compile(
+    "[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]"
+)
 
 
 def digits(s: str) -> str:
     return "".join(ch for ch in s if ch.isdigit())
+
+
+def spelled_digits(s: str) -> str:
+    return "".join(NUMBER_WORDS.get(word, "") for word in re.findall(r"[a-z]+", s.lower()))
 
 
 def ean13_ok(num: str) -> bool:
@@ -189,7 +228,24 @@ def iban_ok(raw: str) -> tuple[bool, str]:
     numeric = "".join(str(int(ch, 36)) for ch in rearranged)
     if int(numeric) % 97 != 1:
         return False, "MOD-97 check failed"
+    if cc in ("IT", "SM") and not cin_ok(iban):
+        return False, "CIN check letter wrong"
     return True, ""
+
+
+def cin_ok(iban: str) -> bool:
+    """Check the CIN letter of an Italian or Sammarinese IBAN (position 5)."""
+    total = 0
+    for i, ch in enumerate(iban[5:]):
+        val = int(ch) if ch.isdigit() else ord(ch) - ord("A")
+        total += CIN_ODD[val] if i % 2 == 0 else val
+    return chr(ord("A") + total % 26) == iban[4]
+
+
+def institution_is_zero(raw: str) -> bool:
+    iban = iban_norm(raw)
+    lo, hi = INSTITUTION_SLICE[iban[:2]]
+    return set(iban[lo:hi]) == {"0"}
 
 
 def email_domain_ok(domain: str) -> bool:
@@ -229,6 +285,15 @@ def check_raw_secrets(path: Path, raw: str, rep: Report) -> None:
                     f"{path.name}:{lineno}",
                     f"contiguous provider-key format ({pat.pattern[:18]}...); split it with text_parts",
                 )
+
+
+def check_raw_invisible(path: Path, raw: str, rep: Report) -> None:
+    for lineno, line in enumerate(raw.splitlines(), 1):
+        if RAW_INVISIBLE_RE.search(line):
+            rep.err(
+                f"{path.name}:{lineno}",
+                "raw invisible character; store it as a JSON escape (for example \\u200b)",
+            )
 
 
 def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None:
@@ -320,11 +385,13 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         good.append(e)
         evasive = "evasion" in tagset
         if t == "CH_AHV":
-            num = digits(span)
+            num = digits(span) or spelled_digits(span)
             if len(num) != 13 and evasive:
                 rep.warn(ew, "CH_AHV not machine-checkable (evasion, spelled out?)")
             elif not num.startswith("756") or not ean13_ok(num):
                 rep.err(ew, f"CH_AHV {span!r} fails prefix 756 / EAN-13")
+            elif not num.startswith(AHV_INVENTED_PREFIX):
+                rep.err(ew, f"CH_AHV {span!r} is outside the invented range 756.0000.xxxx.xx")
         elif t == "IBAN":
             if (
                 any(ch.isalpha() for ch in span[2:].replace(" ", ""))
@@ -336,6 +403,8 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
                 ok, why = iban_ok(span)
                 if not ok:
                     rep.err(ew, f"IBAN {span!r}: {why}")
+                elif not institution_is_zero(span):
+                    rep.err(ew, f"IBAN {span!r}: institution identifier must be all zeros")
         elif t == "CARD":
             num = digits(span)
             if len(num) < 12 and evasive:
@@ -353,6 +422,10 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         elif t == "PHONE":
             if len(digits(span)) < 9 and not evasive:
                 rep.warn(ew, f"PHONE {span!r} has fewer than 9 digits")
+
+    positions = [(e["start"], e["end"]) for e in good]
+    if positions != sorted(positions):
+        rep.err(where, "entities must be sorted by (start, end)")
 
     # Overlaps: only full nesting of different types is allowed.
     for a in range(len(good)):
@@ -419,6 +492,7 @@ def check_file(path: Path, rep: Report, seen_ids: dict, stats: dict, check_ratio
         rep.err(path.name, "not valid UTF-8")
         return
     check_raw_secrets(path, raw, rep)
+    check_raw_invisible(path, raw, rep)
     n = neg = 0
     for lineno, line in enumerate(raw.splitlines(), 1):
         where = f"{path.name}:{lineno}"
