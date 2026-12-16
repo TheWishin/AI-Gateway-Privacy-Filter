@@ -14,7 +14,13 @@ from gateway.adapters.persistence.sqlite import _keys, _providers
 from gateway.adapters.persistence.sqlite._audit import SqliteAuditStore
 from gateway.adapters.persistence.sqlite._db import Db, open_engine
 from gateway.adapters.persistence.sqlite._policies import SqlitePolicyStore
-from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID, AuditStore, StoreError, Stores
+from gateway.domain.stores import (
+    DEMO_SERVICE_ACCOUNT_ID,
+    AuditStore,
+    Rollback,
+    StoreError,
+    Stores,
+)
 from gw_privacy.policy.defaults import default_policy_document
 from sqlalchemy import Connection, event
 
@@ -302,6 +308,33 @@ def test_a_store_method_that_fails_after_its_statements_is_not_committed(
     after = committed_rows(db_path)
     assert len(after["admin_events"]) == len(before["admin_events"]) + 1
     assert after != {**before, "admin_events": after["admin_events"]}  # and the change itself
+
+
+def test_rollback_ends_a_block_without_storing_anything(stores: Stores, db_path: Path) -> None:
+    """``Rollback``: a block that changed nothing ends without an exception and stores nothing,
+    not even what it wrote."""
+    before = committed_rows(db_path)
+    with stores.unit_of_work.atomic() as tx:
+        _change_everything(tx)
+        raise Rollback
+    assert committed_rows(db_path) == before
+
+
+@pytest.mark.parametrize("fault", AFTER_BLOCK_FAULTS, ids=lambda fault: fault.name)
+def test_rollback_after_a_failed_store_call_raises_store_error(
+    stores: Stores, db_path: Path, monkeypatch: pytest.MonkeyPatch, fault: AfterBlock
+) -> None:
+    """A block that handled a failed store call cannot report "nothing changed": ``Rollback``
+    then raises ``StoreError``, and nothing of the block is stored."""
+    target = fault.setup(stores)
+    before = committed_rows(db_path)
+    with monkeypatch.context() as patch:
+        fault.inject(patch)
+        with pytest.raises(StoreError), stores.unit_of_work.atomic() as tx:
+            with pytest.raises(fault.error):
+                fault.change(tx, target)
+            raise Rollback
+    assert committed_rows(db_path) == before
 
 
 def _prefixes(monkeypatch: pytest.MonkeyPatch, *letters: str) -> None:

@@ -35,6 +35,7 @@ from gateway.domain.stores import (
     IssuedApiKey,
     PolicyStatus,
     ProviderConfigRecord,
+    Rollback,
     StoredPolicy,
     StoreError,
     Stores,
@@ -205,15 +206,12 @@ class AdminChange:
         """End the block without a change and without an admin event, for a request that
         changes nothing, such as a repeated revocation (W1). Call it only after the store
         calls of the block reported that they changed nothing: the block is rolled back, so
-        nothing it wrote is stored. After ``record()`` it fails (503), and so does
-        ``record()`` after it."""
+        nothing it wrote is stored. If a store call of the block raised, even one whose
+        exception the block handled, the block fails with 503 instead (``Rollback``). After
+        ``record()`` it fails (503), and so does ``record()`` after it."""
         if self.recorded:
             raise StoreError("ADMIN_CHANGE_CONFLICT")
         self.no_change = True
-
-
-class _NoChange(Exception):
-    """Ends the transaction of a block that called ``AdminChange.unchanged()``."""
 
 
 @contextlib.contextmanager
@@ -223,18 +221,17 @@ def admin_change(stores: Stores, principal: Principal, *, request_id: str) -> It
     Both commit together when the block ends. If the event, the change or the commit fails,
     nothing is stored and the call fails with 503; an exception of the block (404, 503) is
     passed on after the rollback. A block that recorded no event is not committed either; it
-    fails with 503 unless it called ``unchanged()``, which rolls it back and ends it normally.
+    fails with 503 unless it called ``unchanged()``, which rolls it back and ends it normally,
+    provided that none of its store calls raised.
     """
     try:
         with stores.unit_of_work.atomic() as tx:
             change = AdminChange(tx, principal, request_id)
             yield change
             if change.no_change:
-                raise _NoChange  # roll back: a block without a change stores nothing
+                raise Rollback  # stores nothing; StoreError if a store call of the block raised
             if not change.recorded:
                 raise StoreError("ADMIN_EVENT_MISSING")
-    except _NoChange:
-        return
     except StoreError as exc:
         logger.error(
             "admin_change_failed", extra={"request_id": request_id, "error_type": exc.code}

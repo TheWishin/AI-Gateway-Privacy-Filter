@@ -1,8 +1,9 @@
 """In-memory fakes of the store ports (I-5) for control plane tests. Synthetic data only.
 
-The fakes follow the port docstrings. ``UnitOfWork.atomic()`` is as strict as on the SQLite
-store (D1-09): all or nothing, no writes through other stores while a block runs, no nesting,
-and the stores of a block are unusable after it.
+The fakes follow the port docstrings. ``UnitOfWork.atomic()`` follows the SQLite store (D1-09)
+on the points listed at ``FakeUnitOfWork``: all or nothing, no commit after a failed store
+call, ``Rollback``, no writes through other stores while a block runs, no nesting, and the
+stores of a block are unusable after it.
 """
 
 from __future__ import annotations
@@ -15,25 +16,31 @@ import secrets
 import string
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
-from typing import Literal
+from typing import Literal, cast
 
 from gateway.domain.stores import (
     DEMO_ADMIN_ACTOR,
     AdapterType,
     ApiKeyRecord,
+    ApiKeyStore,
     AuditRecord,
+    AuditStore,
     IssuedApiKey,
+    PolicyStore,
     ProviderConfigRecord,
+    ProviderConfigStore,
     RequestEventEnd,
     RequestEventStart,
     RevokeOutcome,
+    Rollback,
     StoredPolicy,
     StoreError,
     Stores,
     UsageDay,
+    UsageStore,
 )
 from gw_privacy.policy.defaults import default_policy_document
 
@@ -60,15 +67,53 @@ def _digest(definition: Mapping[str, object]) -> str:
 
 class _Access:
     """Whether a fake may be used now (see ``FakeUnitOfWork``). The outer fakes refuse writes
-    while ``unit`` has a block open; the copies of a block refuse every call once it ended."""
+    while ``unit`` has a block open; the copies of a block refuse every call once it ended.
+    ``failed``: a method of a copy raised (``_Watched``), so the block must not be committed."""
 
     def __init__(self, unit: FakeUnitOfWork | None = None) -> None:
         self.unit = unit
         self.closed = False
+        self.failed = False
 
     def check(self, *, write: bool) -> None:
         if self.closed or (write and self.unit is not None and self.unit.open):
             raise StoreError
+
+
+class _Watched:
+    """A store of one fake block: an exception from any of its methods marks the block failed,
+    as ``Db.bound()`` does on SQLite (the method may already have written part of its change)."""
+
+    __slots__ = ("_access", "_store")
+
+    def __init__(self, store: object, access: _Access) -> None:
+        self._store = store
+        self._access = access
+
+    def __getattr__(self, name: str) -> object:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        member = getattr(self._store, name)
+        if not callable(member):
+            return member
+        access = self._access
+
+        def call(*args: object, **kwargs: object) -> object:
+            try:
+                return member(*args, **kwargs)
+            except BaseException:
+                access.failed = True
+                raise
+
+        return call
+
+
+class _RefusedUnitOfWork:
+    """The ``unit_of_work`` of a block's stores: units do not nest, and the stores of a block
+    are unusable after it, so it always raises ``StoreError`` (as on SQLite)."""
+
+    def atomic(self) -> AbstractContextManager[Stores]:
+        raise StoreError
 
 
 class FakePolicyStore:
@@ -364,17 +409,23 @@ class FakeUsageStore:
 
 
 class FakeUnitOfWork:
-    """``UnitOfWork`` over the fakes, as strict as on the SQLite store (D1-09):
+    """``UnitOfWork`` over the fakes. On these points it behaves as the SQLite store (D1-09):
 
     * The block works on copies of the fakes. Their state becomes the state of the fakes when
       the block ends normally and is dropped when it raises: a rollback never undoes a write
       made outside the block, and reads outside the block see the state from before it.
+    * An exception from any method of the block's stores marks the block failed, also when the
+      block handles it: the block is then not committed (``StoreError``).
+    * A block that raises ``Rollback`` keeps nothing and ends without an exception, unless it
+      was marked failed (then ``StoreError``).
     * While a block runs, every write through the outer fakes raises ``StoreError`` (on SQLite
       it would wait for the block's write lock and fail), so the commit cannot lose one either.
-    * Blocks do not nest, and the stores of a block raise ``StoreError`` once it has ended.
+    * Blocks do not nest, and the stores of a block, its ``unit_of_work`` included, raise
+      ``StoreError`` once it has ended.
 
-    ``fail_commit`` makes the commit itself fail after the block (the port raises
-    ``StoreError`` and nothing of the block is kept)."""
+    The fakes raise at once where SQLite waits for its busy timeout. ``fail_commit`` makes the
+    commit itself fail after the block (the port raises ``StoreError`` and nothing of the
+    block is kept)."""
 
     def __init__(self, stores: FakeStores) -> None:
         self._stores = stores
@@ -389,9 +440,13 @@ class FakeUnitOfWork:
         copied = self._stores.copy_for_unit(access)
         self.open = True
         try:
-            yield copied.container()
-            if self.fail_commit:
-                raise StoreError
+            yield copied.block_container(access)
+            if access.failed or self.fail_commit:
+                raise StoreError  # the block went on after a failed store call, or no commit
+        except Rollback:
+            if access.failed:
+                raise StoreError from None  # a failed store call never ends as "no change"
+            return  # nothing of the block is kept
         finally:
             self.open = False
             access.closed = True
@@ -452,7 +507,7 @@ class FakeStores:
 
     def copy_for_unit(self, access: _Access) -> FakeStores:
         """Copies of the fakes for one block of ``unit_of_work``: same clock, pepper and fault
-        switches, a state of their own, and the same ``unit_of_work`` (units do not nest)."""
+        switches, and a state of their own."""
         copied = FakeStores(
             policies=copy.copy(self.policies),
             audit=copy.copy(self.audit),
@@ -461,9 +516,19 @@ class FakeStores:
             usage=copy.copy(self.usage),
         )
         copied.load(self.snapshot())
-        copied.unit_of_work = self.unit_of_work
         copied._grant(access)
         return copied
+
+    def block_container(self, access: _Access) -> Stores:
+        """The ``Stores`` that a block of ``FakeUnitOfWork`` yields over these copies."""
+        return Stores(
+            policies=cast(PolicyStore, _Watched(self.policies, access)),
+            audit=cast(AuditStore, _Watched(self.audit, access)),
+            api_keys=cast(ApiKeyStore, _Watched(self.api_keys, access)),
+            provider_configs=cast(ProviderConfigStore, _Watched(self.provider_configs, access)),
+            usage=cast(UsageStore, _Watched(self.usage, access)),
+            unit_of_work=_RefusedUnitOfWork(),
+        )
 
     # Records are frozen and replaced, never changed in place: shallow copies suffice.
     def snapshot(self) -> _Snapshot:

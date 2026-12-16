@@ -31,6 +31,7 @@ from gw_privacy.policy.defaults import default_policy_document
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from sqlalchemy import create_engine, inspect
+from sqlalchemy.engine import CursorResult
 
 from .conftest import PEPPER, make_settings
 
@@ -353,6 +354,22 @@ def test_revoke_once_reports_whether_this_call_revoked(stores: Stores, db_path: 
         assert con.execute("SELECT revoked_at, revoked_by FROM api_keys").fetchall() == first
     assert first[0][1] == "act_a"
     assert stores.api_keys.revoke_once("00000000-0000-4000-8000-00000000dead", actor="a") is None
+
+
+@pytest.mark.parametrize("reported", [-1, 2])
+def test_revoke_once_fails_closed_on_an_unexpected_row_count(
+    stores: Stores, monkeypatch: pytest.MonkeyPatch, reported: int
+) -> None:
+    """Only 1 (now revoked) or 0 (revoked before) is a valid count for one key: any other count
+    raises and rolls back, instead of reporting the key as revoked before."""
+    issued = stores.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=5, actor="act_a")
+    with monkeypatch.context() as patch:
+        patch.setattr(CursorResult, "rowcount", property(lambda _: reported))
+        with pytest.raises(StoreError):
+            stores.api_keys.revoke_once(issued.record.key_id, actor="act_a")
+    (record,) = stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID)
+    assert record.revoked_at is None  # rolled back
+    assert stores.api_keys.verify(issued.secret, now=datetime.now(UTC)) == record
 
 
 def test_expired_key_is_rejected(stores: Stores) -> None:

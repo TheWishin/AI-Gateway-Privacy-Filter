@@ -17,7 +17,7 @@ from sqlalchemy import Connection, Engine, create_engine, event
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import SQLAlchemyError
 
-from gateway.domain.stores import DEMO_TENANT_ID, StoreError
+from gateway.domain.stores import DEMO_TENANT_ID, Rollback, StoreError
 
 TENANT: Final = DEMO_TENANT_ID
 BUSY_TIMEOUT_MS: Final = 5000
@@ -200,9 +200,10 @@ class Db:
         """One write transaction (``BEGIN IMMEDIATE``) for several stores (``UnitOfWork``).
 
         Commits when the block ends normally and rolls back when it raises; the exception of
-        the block is passed on unchanged. A transaction that cannot be opened, was lost, saw a
-        store call raise or cannot be committed raises ``StoreError`` and nothing of the block
-        is stored.
+        the block is passed on unchanged, except ``Rollback``: that block ends without an
+        exception. A transaction that cannot be opened, was lost, saw a store call raise or
+        cannot be committed raises ``StoreError`` and nothing of the block is stored; so does
+        a ``Rollback`` after a store call raised.
         """
         if self._transaction is not None:
             raise StoreError()  # no nesting: the outer block owns the transaction
@@ -220,11 +221,16 @@ class Db:
                 yield Db(self.engine, transaction=bound)
                 if bound.failed:
                     raise StoreError()  # the block went on after a failed store call
-            except BaseException:
+            except BaseException as exc:
                 bound.open = False
                 with suppress(*_DRIVER_ERRORS):
                     transaction.rollback()
-                raise
+                if not isinstance(exc, Rollback):
+                    raise
+                if bound.failed:
+                    # A block that saw a store call fail cannot report that nothing changed.
+                    raise StoreError() from None
+                return  # the block changed nothing: rolled back, it ends without an exception
             bound.open = False
             try:
                 if not bound.active():

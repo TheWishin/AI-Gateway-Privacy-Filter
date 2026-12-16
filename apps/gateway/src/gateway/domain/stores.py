@@ -285,6 +285,12 @@ class ProviderSecretStore(Protocol):
 # --- Unit of work (INV-35, ADR-006) ------------------------------------------------------------
 
 
+class Rollback(Exception):
+    """Raised inside ``UnitOfWork.atomic()`` to end a block that changed nothing: the block is
+    rolled back and ends without an exception, unless a store call of the block raised before
+    (then ``StoreError``, see ``UnitOfWork.atomic``)."""
+
+
 class UnitOfWork(Protocol):
     def atomic(self) -> AbstractContextManager[Stores]:
         """Open one transaction over all stores and yield stores bound to it.
@@ -295,7 +301,10 @@ class UnitOfWork(Protocol):
         cannot be opened, was lost or cannot be committed; nothing of the block is stored then.
         A store call that raises may already have written part of its change: let its
         exception end the block instead of going on (an implementation may refuse to commit a
-        block that went on). Writes through other store objects are not part of the
+        block that went on). A block that raises ``Rollback`` stores nothing and ends without
+        an exception, but only if none of its store calls raised, not even one whose exception
+        the block handled: otherwise ``atomic()`` raises ``StoreError``, so that a failure
+        never ends as "nothing changed". Writes through other store objects are not part of the
         transaction. Inside a block, such a write can wait for the block's own write lock and
         then fail. The yielded stores are unusable after the block, and units of work do not
         nest.

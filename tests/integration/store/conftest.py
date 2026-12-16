@@ -93,6 +93,44 @@ def failing_admin_events(path: Path) -> Iterator[None]:
 
 
 @contextmanager
+def skipping_key_updates(path: Path) -> Iterator[None]:
+    """Every ``UPDATE`` of ``api_keys`` is skipped without an error while the block runs (a
+    trigger with ``RAISE(IGNORE)``): the statement succeeds and reports 0 changed rows."""
+    with closing(sqlite3.connect(path)) as con:
+        con.execute(
+            "CREATE TRIGGER test_api_keys_skip BEFORE UPDATE ON api_keys "
+            "BEGIN SELECT RAISE(IGNORE); END"
+        )
+    try:
+        yield
+    finally:
+        with closing(sqlite3.connect(path)) as con:
+            con.execute("DROP TRIGGER test_api_keys_skip")
+
+
+@contextmanager
+def failing_statement(pattern: str) -> Iterator[list[str]]:
+    """The first statement that matches ``pattern`` (from its start, case-insensitive, ``.``
+    matches newlines) fails once with a driver error. Applies to every engine while the block
+    runs; the list receives the verb of the failed statement."""
+    statement_re = re.compile(pattern, re.IGNORECASE | re.DOTALL)
+    failed: list[str] = []
+
+    def before_cursor_execute(*args: object) -> None:
+        statement = args[2]
+        assert isinstance(statement, str)
+        if not failed and statement_re.match(statement.lstrip()) is not None:
+            failed.append(statement.split(maxsplit=1)[0].upper())
+            raise sqlite3.OperationalError("synthetic I/O fault")
+
+    event.listen(Engine, "before_cursor_execute", before_cursor_execute)
+    try:
+        yield failed
+    finally:
+        event.remove(Engine, "before_cursor_execute", before_cursor_execute)
+
+
+@contextmanager
 def failing_after_write(table: str) -> Iterator[list[str]]:
     """The statement right after the first ``INSERT`` or ``UPDATE`` on ``table`` fails once
     with a driver error, as an I/O error in the middle of a change would. The transaction stays

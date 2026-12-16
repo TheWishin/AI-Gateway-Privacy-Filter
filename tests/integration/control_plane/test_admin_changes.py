@@ -3,6 +3,7 @@ its admin event. In-memory fakes; the SQLite side is tested in ``tests/integrati
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterable
 
 import pytest
@@ -288,4 +289,28 @@ def test_the_stores_of_a_fake_unit_are_unusable_after_the_block(fake_stores: Fak
         tx.policies.list()
     with pytest.raises(StoreError):
         _issue(tx)
+    with pytest.raises(StoreError), tx.unit_of_work.atomic() as again:  # as on SQLite
+        _issue(again)
     assert fake_stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID) == []
+
+
+@pytest.mark.parametrize("end", ["record", "unchanged"])
+def test_a_fake_block_that_saw_a_store_call_fail_is_not_committed(
+    fake_stores: FakeStores, end: str
+) -> None:
+    """As on SQLite: a store call of the block raised and the block handled it. Neither an
+    event nor "nothing changed" ends such a block as success (503), and nothing is kept."""
+    fake_stores.policies.fail = True
+    before = fake_stores.snapshot()
+    with (
+        pytest.raises(GatewayError) as raised,
+        admin_change(fake_stores.container(), ADMIN, request_id="req_swallow01") as change,
+    ):
+        with contextlib.suppress(StoreError):
+            change.stores.policies.create(default_policy_document(), actor=ADMIN.actor_ref)
+        if end == "record":
+            change.record("policy.created", "policy", None)
+        else:
+            change.unchanged()
+    assert raised.value.code == ErrorCode.PRIVACY_UNAVAILABLE
+    assert fake_stores.snapshot() == before

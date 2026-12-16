@@ -135,7 +135,7 @@ class SqliteApiKeyStore:
         req_text(actor)
         with self._db.tx() as conn:
             known = conn.execute(
-                select(s.api_keys.c.id).where(
+                select(s.api_keys.c.revoked_at).where(
                     s.api_keys.c.tenant_id == TENANT, s.api_keys.c.id == key_id
                 )
             ).first()
@@ -152,7 +152,14 @@ class SqliteApiKeyStore:
                 )
                 .values(revoked_at=enc(now()), revoked_by=actor)
             ).rowcount
-        return "revoked" if changed == 1 else "already_revoked"
+            # Both statements run in one write transaction: nobody revokes in between. Any
+            # other count (a driver that reports -1, an update that something skipped) fails
+            # closed and rolls back, so a key that stays valid is never reported as revoked.
+            if known.revoked_at is None and changed == 1:
+                return "revoked"
+            if known.revoked_at is not None and changed == 0:
+                return "already_revoked"
+            raise StoreError()
 
     def list(self, service_account_id: str) -> Sequence[ApiKeyRecord]:
         with self._db.tx(read_only=True) as conn:

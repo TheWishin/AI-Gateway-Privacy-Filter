@@ -8,6 +8,7 @@ Synthetic data only.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import threading
 from collections.abc import Callable, Iterator
@@ -21,7 +22,8 @@ from gateway.application.control import use_cases
 from gateway.application.services import Services
 from gateway.bootstrap import build_services, create_app
 from gateway.domain.auth import Principal
-from gateway.domain.stores import DEMO_ADMIN_ACTOR, DEMO_SERVICE_ACCOUNT_ID
+from gateway.domain.stores import DEMO_ADMIN_ACTOR, DEMO_SERVICE_ACCOUNT_ID, StoreError
+from gateway.platform.errors import ErrorCode, GatewayError
 from gw_privacy.policy.defaults import default_policy_document
 from httpx import Response
 
@@ -32,8 +34,10 @@ from .conftest import (
     committed_rows,
     failing_admin_events,
     failing_after_write,
+    failing_statement,
     make_settings,
     row_counts,
+    skipping_key_updates,
 )
 
 KEYS_PATH = f"/api/v1/service-accounts/{DEMO_SERVICE_ACCOUNT_ID}/keys"
@@ -204,6 +208,70 @@ def test_parallel_revocations_of_one_key_write_one_event(
     assert admin_rows(db_path) == [("api_key.revoked", "api_key", key.record.key_id)]
     (listed,) = stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID)
     assert listed.revoked_at is not None
+
+
+#: Statements of a repeated revocation: the lookup of the key and its conditional update.
+REVOCATION_STATEMENTS = {"lookup": r"SELECT\b.*\bFROM api_keys\b", "update": r"UPDATE api_keys\b"}
+
+
+@pytest.mark.parametrize("pattern", REVOCATION_STATEMENTS.values(), ids=REVOCATION_STATEMENTS)
+def test_a_failed_repeated_revocation_answers_503(
+    admin: AdminClient, db_path: Path, pattern: str
+) -> None:
+    """W1 must not turn a failure into success: when a statement of a repeated revocation
+    fails, the call answers 503, not 204, and nothing changes."""
+    created = admin.post(KEYS_PATH, json={"expires_in_days": 30}).json()
+    bearer = {"Authorization": "Bearer " + created["secret"]}
+    assert admin.delete(f"/api/v1/keys/{created['id']}").status_code == 204
+    before = committed_rows(db_path)
+    with failing_statement(pattern) as failed:
+        response = admin.delete(f"/api/v1/keys/{created['id']}")
+    assert failed, "the injected fault did not fire"
+    _assert_unavailable(response)
+    assert committed_rows(db_path) == before
+    assert admin.client.get("/v1/models", headers=bearer).status_code == 401  # still revoked
+
+
+def test_a_revocation_that_the_database_skips_answers_503(
+    admin: AdminClient, db_path: Path
+) -> None:
+    """The update of a valid key reports 0 rows although the key was not revoked before (here
+    a trigger skips it): the store fails closed, so the API never answers 204 for a key that
+    stays valid."""
+    created = admin.post(KEYS_PATH, json={"expires_in_days": 30}).json()
+    bearer = {"Authorization": "Bearer " + created["secret"]}
+    before = committed_rows(db_path)
+    with skipping_key_updates(db_path):
+        response = admin.delete(f"/api/v1/keys/{created['id']}")
+    _assert_unavailable(response)
+    assert committed_rows(db_path) == before
+    assert admin.client.get("/v1/models", headers=bearer).status_code == 200  # not revoked
+
+    assert admin.delete(f"/api/v1/keys/{created['id']}").status_code == 204
+    assert admin.client.get("/v1/models", headers=bearer).status_code == 401
+    assert [row[0] for row in admin_rows(db_path)] == ["api_key.created", "api_key.revoked"]
+
+
+def test_unchanged_cannot_hide_a_failed_store_call(
+    sqlite_services: Services, db_path: Path
+) -> None:
+    """A block that swallows a failed revocation and then reports "nothing changed" fails with
+    503 instead of succeeding: the unit saw the store call fail (``Rollback``)."""
+    stores = sqlite_services.stores
+    assert stores is not None
+    key = stores.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=30, actor=ADMIN_ACTOR)
+    before = committed_rows(db_path)
+    with (
+        failing_statement(r"UPDATE api_keys\b") as failed,
+        pytest.raises(GatewayError) as raised,
+        use_cases.admin_change(stores, ADMIN, request_id="req_swallow01") as change,
+    ):
+        with contextlib.suppress(StoreError):
+            change.stores.api_keys.revoke_once(key.record.key_id, actor=ADMIN_ACTOR)
+        change.unchanged()
+    assert failed, "the injected fault did not fire"
+    assert raised.value.code == ErrorCode.PRIVACY_UNAVAILABLE
+    assert committed_rows(db_path) == before
 
 
 def test_provider_config_creation_is_stored_only_with_its_admin_event(
