@@ -1,11 +1,37 @@
 .git
-.venv
 **/__pycache__
 **/node_modules
 apps/web/dist
-var
 docs
 spikes
 tests
-*.sqlite3
-.env*
+# Secrets and local data at any depth, like .gitignore: a plain pattern matches only at the root
+# of the build context, and whole-folder COPY lines would bake such files into the image.
+**/.env*
+**/*.pem
+**/*.key
+**/secrets
+**/var
+**/*.sqlite3*
+**/*.log
+data/local
+**/*.gguf
+**/*.safetensors
+**/*.onnx
+**/models
+**/.terraform
+**/*.tfstate
+**/*.tfstate.*
+# Browser test output: traces hold the synthetic admin password and keys of a test run.
+**/playwright-report
+**/test-results
+# Editor settings: run configurations can hold provider keys as environment settings.
+**/.idea
+**/.vscode
+# Local environments, caches and coverage output of test runs.
+**/.venv
+**/venv
+**/.hypothesis
+**/.pytest_cache
+**/.coverage*
+**/htmlcov

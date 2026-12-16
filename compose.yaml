@@ -34,6 +34,19 @@ services:
       - /tmp
     volumes:
       - gateway-data:/app/var
+    # No core dumps (INV-20): Docker hands containers an unlimited core limit by default. The
+    # gateway also sets this limit and clears its dumpable flag itself at start.
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    # No swap: memswap_limit equal to mem_limit. The gateway needs about 85 MiB at rest; request
+    # bodies are limited to 64 KiB and provider answers to 1 MiB, so 1 GiB is never reached.
+    mem_limit: 1g
+    memswap_limit: 1g
+    # Counts threads: about 20 at rest, at most about 80 (40 worker threads, resolver threads,
+    # health check). No cpus limit: Docker refuses values above the host's CPU count.
+    pids_limit: 256
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -45,17 +58,44 @@ services:
   ollama:
     profiles: ["ollama"]
     image: ollama/ollama:0.40.22
+    # The image has no USER: run as the same non-root user as the gateway, with a read-only root
+    # filesystem. The server writes only to HOME (a key pair it creates at each start) on tmpfs.
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
     environment:
+      HOME: /tmp
+      # Models come from the volume, mounted read-only; no clean-up of blobs at start.
+      OLLAMA_MODELS: /models
+      OLLAMA_NOPRUNE: "1"
       OLLAMA_NO_CLOUD: "1"
       OLLAMA_HOST: 0.0.0.0:11434
       OLLAMA_KEEP_ALIVE: 10m
+      # D1 profile (ADR-003): one request at a time, one model, a short scheduler queue instead
+      # of 512. OLLAMA_DEBUG, OLLAMA_DEBUG_LOG_REQUESTS and proxy variables stay unset.
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_MAX_QUEUE: "4"
     volumes:
-      - ollama-models:/root/.ollama
+      - ollama-models:/models:ro
     expose:
       - "11434"
     networks:
       classifier:
         ipv4_address: 10.213.89.2
+    # No core dumps: the runner holds the text of each request (INV-20).
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    # No swap: memswap_limit equal to mem_limit. On CPU the demo model needs about 3.4 GiB and
+    # the runner's prompt cache up to 8 GiB (spikes/local-ai/SETUP.md 6.5 and 9): 12 GiB in all.
+    mem_limit: 12g
+    memswap_limit: 12g
+    # Counts threads of the server and the runner, roughly two per CPU thread of the host:
+    # 512 is enough for hosts with up to about 200 CPU threads.
+    pids_limit: 512
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -74,6 +114,6 @@ networks:
 volumes:
   gateway-data:
   # Fixed name, independent of the project folder: the model is pulled into it beforehand
-  # with a short-lived container (docs/runbooks/demo-d1-start.md section 5).
+  # with a short-lived container that may write (docs/runbooks/demo-d1-start.md section 5).
   ollama-models:
     name: gateway-ai-ollama-models

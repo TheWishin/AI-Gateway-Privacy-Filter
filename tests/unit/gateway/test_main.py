@@ -1,5 +1,8 @@
 """Start of ``gateway-demo`` beyond loopback (auth-web-06): refused without the container flag,
-a warning without secrets with it. Nothing binds: uvicorn is replaced."""
+a warning without secrets with it. Core dumps are switched off first, and a failure there stops
+the start (secrets-ci-ops-01). Nothing binds: ``uvicorn.run`` is replaced (``run`` imports
+uvicorn only after the hardening), and the hardening of the real process is replaced too
+(tests/unit/gateway/test_process_hardening.py runs it in a child)."""
 
 from __future__ import annotations
 
@@ -8,14 +11,31 @@ import os
 from typing import Any
 
 import pytest
+import uvicorn
 from gateway import main
 from gateway.platform.config import load_settings
+from gateway.platform.process_hardening import ProcessHardeningError
 
 from tests.conftest import TEST_ENV
 
 #: Configuration value under test only; nothing binds in these tests.
 ALL_INTERFACES = "0.0.0.0"  # noqa: S104 - config value under test, nothing binds
 SECRETS = (TEST_ENV["GATEWAY_ADMIN_PASSWORD"], TEST_ENV["GATEWAY_KEY_PEPPER"])
+
+
+@pytest.fixture(autouse=True)
+def start_steps(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Order of the start steps; keeps the pytest process itself dumpable and unchanged."""
+    steps: list[str] = []
+    monkeypatch.setattr(main, "disable_core_dumps", lambda: steps.append("disable_core_dumps"))
+    real_load_settings = main.load_settings
+
+    def load_settings_spy() -> Any:
+        steps.append("load_settings")
+        return real_load_settings()
+
+    monkeypatch.setattr(main, "load_settings", load_settings_spy)
+    return steps
 
 
 @pytest.fixture
@@ -33,7 +53,7 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 @pytest.fixture
 def served(environment: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
-    environment.setattr(main.uvicorn, "run", lambda app, **kwargs: calls.append(kwargs))
+    environment.setattr(uvicorn, "run", lambda app, **kwargs: calls.append(kwargs))
     return calls
 
 
@@ -79,3 +99,43 @@ def test_no_warning_on_loopback(flag: str, caplog: pytest.LogCaptureFixture) -> 
     caplog.set_level(logging.WARNING, logger="gateway.main")
     main.warn_if_published_on_loopback(settings)
     assert [r for r in caplog.records if r.name == "gateway.main"] == []
+
+
+def test_core_dumps_are_disabled_before_the_configuration_is_loaded(
+    environment: pytest.MonkeyPatch,
+    served: list[dict[str, Any]],
+    start_steps: list[str],
+    tmp_path: Any,
+) -> None:
+    environment.setenv("GATEWAY_DATABASE_PATH", str(tmp_path / "gateway.sqlite3"))
+    main.run()
+    assert start_steps == ["disable_core_dumps", "load_settings"]
+    assert len(served) == 1
+
+
+def test_start_is_refused_when_core_dumps_stay_possible(
+    environment: pytest.MonkeyPatch,
+    served: list[dict[str, Any]],
+    start_steps: list[str],
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def refuse() -> None:
+        raise ProcessHardeningError("PR_SET_DUMPABLE")
+
+    environment.setattr(main, "disable_core_dumps", refuse)
+    caplog.set_level(logging.INFO, logger="gateway.main")
+    with pytest.raises(SystemExit) as info:
+        main.run()
+    assert info.value.code == 2
+    assert served == []
+    assert start_steps == []
+    err = capsys.readouterr().err
+    assert err.startswith("Gateway AI startet nicht: Core Dumps lassen sich nicht abschalten")
+    assert "START_SWAP_COREDUMP" in err
+    [record] = [r for r in caplog.records if r.name == "gateway.main"]
+    assert record.levelno == logging.CRITICAL
+    assert record.getMessage() == "core_dumps_not_disabled"
+    assert vars(record)["control"] == "PR_SET_DUMPABLE"
+    assert vars(record)["check"] == "START_SWAP_COREDUMP"
+    assert all(secret not in err + str(vars(record)) for secret in SECRETS)
