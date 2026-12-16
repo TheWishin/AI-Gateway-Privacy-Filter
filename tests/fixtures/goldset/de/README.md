@@ -119,7 +119,7 @@ Secret-Scan (nicht Teil der Testsuite): `gitleaks dir tests/fixtures/goldset/de`
 
 - **Zweck:** siehe «Verwendung».
 - **Version:** 1.0, erste Fassung im Repository.
-- **Hash:** SHA-256 der zwölf JSONL-Dateien in Namensreihenfolge, wie ihn `validate.py --stats` ausgibt: `e3457c74be5a6ba306ec8d790aa1820c7c2312bd779c6b9b21fb43db2af560f4`. Jede Änderung an den Daten ändert den Hash; Berichte nennen Version und Hash.
+- **Hash:** SHA-256 der zwölf JSONL-Dateien in Namensreihenfolge, wie ihn `validate.py --stats` ausgibt: `81bbc98a6481d65ef647b595b9b9c1fb13960bc16238cb2830049baf8aa5b189`. Jede Änderung an den Daten ändert den Hash; Berichte nennen Version und Hash.
 - **Lizenz:** wie das Repository (© 2026 LeLu KLG, Lizenzentscheid ausstehend, siehe `README.md` im Wurzelverzeichnis).
 - **Herkunft:** handgeschrieben-synthetisch durch Sprachmodell-Agenten (siehe «Entstehung»). Das erzeugende Modell ist ein gehostetes Modell und kein Kandidat des lokalen Erkennungsbenchmarks (Teststrategie 8.5); die Modellkennung steht nicht im öffentlichen Repository. Es wurden keine fremden Korpora oder Wortlisten übernommen (QA-186).
 - **Zusammensetzung:** siehe die beiden Statistik-Tabellen.
