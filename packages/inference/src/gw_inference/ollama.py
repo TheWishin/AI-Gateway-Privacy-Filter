@@ -20,6 +20,13 @@ connection and the adapter connects only to an address that is loopback or insid
 and chat, enforced on each network operation (``gw_inference.transport``). Bodies are read as a
 stream with ``Accept-Encoding: identity``: a ``Content-Encoding``, a ``Content-Length`` over
 the cap or more than ``_MAX_BODY_BYTES`` read are refused without decompressing or buffering.
+
+Request budget (security review dos-limits-02): the deadline of a call is never later than
+``ClassificationContext.deadline``, the time left in the classifier budget of the request, so
+every HTTP timeout is capped at it. The adapter owns the bounded queue in front of the runtime,
+whose own wait for a free slot has no limit (``docs/research/inferenz/ollama-dauerbetrieb.md``
+section 4): at most ``max_parallel`` calls run at a time, as many again wait, each until its
+deadline; any further call is refused at once (``CLASSIFIER_BUSY``).
 """
 
 from __future__ import annotations
@@ -27,8 +34,10 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Final
 
@@ -67,6 +76,8 @@ class OllamaSettings:
     max_chars: int = 12_000
     #: Internal networks (CIDR) besides loopback whose addresses may serve the classifier.
     allowed_networks: tuple[str, ...] = ()
+    #: Calls that run at a time, as the runtime's ``OLLAMA_NUM_PARALLEL``; as many may wait.
+    max_parallel: int = 1
 
 
 class _Incomplete(Exception):
@@ -75,6 +86,29 @@ class _Incomplete(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+class _Gate:
+    """At most ``parallel`` calls at a time and as many waiting, each until its deadline. A
+    call beyond that is refused at once: no queue without limit (dos-limits-02)."""
+
+    def __init__(self, parallel: int) -> None:
+        self._running = threading.BoundedSemaphore(parallel)
+        self._admitted = threading.BoundedSemaphore(2 * parallel)
+
+    @contextmanager
+    def slot(self, deadline: float) -> Iterator[None]:
+        if not self._admitted.acquire(blocking=False):
+            raise _Incomplete("CLASSIFIER_BUSY")
+        try:
+            if not self._running.acquire(timeout=max(0.0, deadline - time.monotonic())):
+                raise _Incomplete("TIMEOUT")
+            try:
+                yield
+            finally:
+                self._running.release()
+        finally:
+            self._admitted.release()
 
 
 class OllamaClassifier:
@@ -87,6 +121,7 @@ class OllamaClassifier:
         self._base_url = _validated_base_url(settings)
         networks = _validated_networks(settings.allowed_networks)
         self._client = client if client is not None else build_client(networks)
+        self._gate = _Gate(settings.max_parallel)
 
     @property
     def label(self) -> str:
@@ -144,9 +179,12 @@ class OllamaClassifier:
                 "num_predict": num_predict,
             },
         }
-        # One total deadline for pin check and chat (INV-LAI-10).
+        # One total deadline for waiting, pin check and chat (INV-LAI-10), never later than
+        # the time left in the classifier budget of the request (dos-limits-02).
         deadline = time.monotonic() + settings.timeout_s
-        with deadline_scope(deadline):
+        if context.deadline is not None:
+            deadline = min(deadline, context.deadline)
+        with self._gate.slot(deadline), deadline_scope(deadline):
             if settings.expected_digest is not None:
                 self._check_pin(deadline)
             body = self._request("POST", "/api/chat", payload, deadline)
@@ -307,7 +345,12 @@ def _validated_base_url(settings: OllamaSettings) -> str:
         settings.expected_digest.strip().lower()
     ):
         raise ValueError("Ollama-Digest muss ein sha256-Hexwert sein.")
-    if settings.timeout_s <= 0 or settings.num_ctx <= 0 or settings.max_chars <= 0:
+    if (
+        settings.timeout_s <= 0
+        or settings.num_ctx <= 0
+        or settings.max_chars <= 0
+        or settings.max_parallel <= 0
+    ):
         raise ValueError("Ollama-Grenzwerte müssen positiv sein.")
     port = f":{url.port}" if url.port is not None else ""
     host = f"[{url.host}]" if ":" in url.host else url.host
