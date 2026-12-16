@@ -20,11 +20,11 @@ Grundlage: Engineering-Handbuch, Abschnitt 14.2, und Teststrategie, Abschnitte 8
 - **Adressen:** Strassen aus Kunstnamen (z. B. «Nebelfalterweg», «Am Glimmerhof»), keine reale Strasse mit Hausnummer neben einer Person. Postleitzahl und Ort sind real.
 - **AHV-Nummern:** Muster `756.0000.xxxx.xx` mit gültiger EAN-13-Prüfziffer, also rechnerisch gültig und erkennbar erfunden. Lookalikes behalten eine absichtlich falsche Prüfziffer.
 - **IBAN:** gültige MOD-97-Prüfziffer, Institutskennung aus Nullen (CH, LI und AT `00000`, DE `00000000`), Kontoteil verschieden. Lookalikes folgen demselben Muster und bleiben ungültig.
-- **Telefonnummern:** strukturell gültig und erkennbar fiktiv durch einen Nullblock nach der Vorwahl (z. B. `079 000 12 34`, `+41 44 000 56 78`, `0151 0000 1234`). Ein reservierter Schweizer Testbereich ist nicht bekannt (GAP-QA-05).
+- **Telefonnummern:** strukturell gültig und erkennbar fiktiv durch einen Nullblock direkt nach der Vorwahl (z. B. `079 000 12 34`, `+41 44 000 56 78`, `0151 0000 1234`; Liechtenstein ohne Vorwahl: `+423 000 12 34`). Ein reservierter Schweizer Testbereich ist nicht bekannt (GAP-QA-05).
 - **Karten:** nur öffentlich dokumentierte Testnummern (z. B. `4242 4242 4242 4242`); Ablaufdatum und CVC sind keine Entitäten.
 - **Secrets:** Werte, die ein Secret-Scanner melden würde (Anbieter-Präfixe, AWS-Schlüssel, privater Schlüssel im PEM-Format, lange Zugangstoken, Passwörter in Verbindungs-URLs), stehen nur in `text_parts` und nie zusammenhängend in einer Datei. Echte Secrets gibt es keine.
 
-Der Validator prüft die Regeln für AHV, IBAN, Telefon (Nullblock), Karten und zusammenhängende Anbieter-Schlüssel maschinell; Namen und Strassen brauchen die Durchsicht.
+Der Validator prüft die Regeln für AHV, IBAN, Telefon (Nullblock direkt nach der Vorwahl), Karten und zusammenhängende Anbieter-Schlüssel maschinell; Namen und Strassen brauchen die Durchsicht.
 
 ## Aufbau
 
@@ -36,8 +36,8 @@ Eine Datei pro Domäne (`<domaene>.jsonl`), JSON Lines in UTF-8, ein Objekt pro 
 
 - `id`: `de-<domaene>-NNNN`, im ganzen Goldset eindeutig.
 - `text`: der Eingabetext. Offsets sind Unicode-Codepoints, halboffen `[start, end)`; `text[start:end]` entspricht exakt `entities[].text`.
-- `text_parts` (statt `text`): Liste von Teilstrings für Beispiele mit Secrets, die ein Scanner melden würde. Der erste Schnitt liegt im Anbieter-Präfix (bei Werten ohne Präfix nach höchstens vier Zeichen), der Rest ist in Stücke von höchstens 11 Zeichen geteilt. So steht kein Schlüssel zusammenhängend in der Datei, und kein Stück erreicht die Entropie-Schwelle von 3.5 Bit der generischen Schlüsselregel von gitleaks. Die zugehörige `SECRET`-Entität trägt dann ebenfalls `text_parts` statt `text`. Für die Auswertung alle Teile verketten; die Offsets beziehen sich auf den verketteten Text.
-- Zeichen ohne Breite (z. B. U+200B in `evasion`-Beispielen) stehen als JSON-Escape (`​`) in den Dateien, nie als rohes Zeichen.
+- `text_parts` (statt `text`): Liste von Teilstrings für Beispiele mit Secrets, die ein Scanner melden würde. Der erste Schnitt liegt im Anbieter-Präfix oder in der BEGIN-Zeile eines PEM-Schlüssels (bei Werten ohne Präfix nach höchstens vier Zeichen), der Rest ist in Stücke von höchstens 11 Zeichen geteilt (der Validator prüft die Stücklänge). So steht kein Schlüssel zusammenhängend in der Datei, und kein Stück erreicht die Entropie-Schwelle von 3.5 Bit der generischen Schlüsselregel von gitleaks. Die zugehörige `SECRET`-Entität trägt dann ebenfalls `text_parts` statt `text`. Für die Auswertung alle Teile verketten; die Offsets beziehen sich auf den verketteten Text.
+- Zeichen ohne Breite (z. B. U+200B in `evasion`-Beispielen) stehen als JSON-Escape (`\u200b`) in den Dateien, nie als rohes Zeichen.
 - `entities`: leere Liste bei Negativfällen. Verschachtelung ist nur erlaubt, wenn eine Spanne eine andere eines anderen Typs vollständig umschliesst (Tag `nested`, meist `HIGH_RISK` um `PERSON`).
 - `tags`: Merkmale des Beispiels (siehe unten). `note`: kurze Begründung bei Grenz- und Lookalike-Fällen.
 
@@ -111,7 +111,7 @@ python3 tests/fixtures/goldset/de/validate.py --stats
 uv run pytest tests/unit/test_goldset_validators.py -q
 ```
 
-`validate.py` braucht nur die Python-Standardbibliothek, endet mit Exit-Code 0, wenn alles stimmt, und schliesst mit der Zeile `<n> file(s), <m> example(s), <e> error(s), <w> warning(s)`. Geprüft werden: gültiges JSON und Pflichtfelder, eindeutige IDs, Domäne passend zum Dateinamen, Offsets und Spannentext, bekannte Typen, keine unzulässigen Überlappungen, EAN-13 und Muster `756.0000` für `CH_AHV`, MOD-97, Länge und Institutskennung aus Nullen für `IBAN`, Luhn und Testnummern-Liste für `CARD`, Nullblock für `PHONE`, reservierte E-Mail-Domains, nicht annotierte E-Mail-Adressen, gültige AHV-Nummern, IBAN und Testkarten im Text (übersehene Funde), zusammenhängende Anbieter-Schlüssel, AWS-Schlüssel und JWT in der Datei, kein Eszett und keine rohen unsichtbaren Zeichen in der Datei, 40 bis 60 Beispiele und 20 bis 35 % Negativfälle pro Datei. Mit `--stats` gibt er zusätzlich die Zählungen und den SHA-256 der JSONL-Dateien aus.
+`validate.py` braucht nur die Python-Standardbibliothek, endet mit Exit-Code 0, wenn alles stimmt, und schliesst mit der Zeile `<n> file(s), <m> example(s), <e> error(s), <w> warning(s)`. Geprüft werden: gültiges JSON und Pflichtfelder, eindeutige IDs, Domäne passend zum Dateinamen, Offsets und Spannentext, bekannte Typen, keine unzulässigen Überlappungen, EAN-13 und Muster `756.0000` für `CH_AHV`, MOD-97, Länge und Institutskennung aus Nullen für `IBAN`, Luhn und Testnummern-Liste für `CARD`, Nullblock direkt nach der Vorwahl für `PHONE`, Stücke von höchstens 11 Zeichen in den `text_parts` von `SECRET`, reservierte E-Mail-Domains, nicht annotierte E-Mail-Adressen, gültige AHV-Nummern, IBAN und Testkarten im Text (übersehene Funde), zusammenhängende Anbieter-Schlüssel, AWS-Schlüssel und JWT in der Datei, kein Eszett (U+00DF, U+1E9E, auch nicht als JSON-Escape) und keine rohen unsichtbaren Zeichen in der Datei, 40 bis 60 Beispiele und 20 bis 35 % Negativfälle pro Datei. Mit `--stats` gibt er zusätzlich die Zählungen und den SHA-256 der JSONL-Dateien aus.
 
 Secret-Scan (nicht Teil der Testsuite): `gitleaks dir tests/fixtures/goldset/de` meldet keine Funde.
 
@@ -119,7 +119,7 @@ Secret-Scan (nicht Teil der Testsuite): `gitleaks dir tests/fixtures/goldset/de`
 
 - **Zweck:** siehe «Verwendung».
 - **Version:** 1.0, erste Fassung im Repository.
-- **Hash:** SHA-256 der zwölf JSONL-Dateien in Namensreihenfolge, wie ihn `validate.py --stats` ausgibt: `6409c611d724038bce101886894f7888cbf89f8bda35d7be84e7ae8558a106e9`. Jede Änderung an den Daten ändert den Hash; Berichte nennen Version und Hash.
+- **Hash:** SHA-256 der zwölf JSONL-Dateien in Namensreihenfolge, wie ihn `validate.py --stats` ausgibt: `e3457c74be5a6ba306ec8d790aa1820c7c2312bd779c6b9b21fb43db2af560f4`. Jede Änderung an den Daten ändert den Hash; Berichte nennen Version und Hash.
 - **Lizenz:** wie das Repository (© 2026 LeLu KLG, Lizenzentscheid ausstehend, siehe `README.md` im Wurzelverzeichnis).
 - **Herkunft:** handgeschrieben-synthetisch durch Sprachmodell-Agenten (siehe «Entstehung»). Das erzeugende Modell ist ein gehostetes Modell und kein Kandidat des lokalen Erkennungsbenchmarks (Teststrategie 8.5); die Modellkennung steht nicht im öffentlichen Repository. Es wurden keine fremden Korpora oder Wortlisten übernommen (QA-186).
 - **Zusammensetzung:** siehe die beiden Statistik-Tabellen.
@@ -128,7 +128,7 @@ Secret-Scan (nicht Teil der Testsuite): `gitleaks dir tests/fixtures/goldset/de`
 
 Pro Domäne hat ein Erzeuger-Agent die Beispiele mit einem Skript gebaut (Offsets und Prüfziffern programmatisch berechnet), danach hat ein unabhängiger Prüf-Agent jedes Beispiel auf übersehene Entitäten, falsche Spannen und falsche Typen durchgesehen und korrigiert. Danach hat eine zweite, unabhängige Prüfrunde jede Datei an gemeinsame domänenübergreifende Entscheide angeglichen (Umfang von `HIGH_RISK`, Firmennamen, Initialen, Sprach-Tags, Ersatz realer Firmennamen). Alle Agenten haben den Validator über ihre Datei laufen lassen.
 
-Eine Review-Runde vor dem Merge hat die «Regeln für die Werte» auf alle Beispiele angewendet: Namen realer Personen des öffentlichen Lebens durch erfundene Nachnamen ersetzt, alle Strassen durch Kunstnamen ersetzt (auch Strassen- und Schulhausnamen nach realen Personen in Hard-Negatives), AHV-Nummern, IBAN und Telefonnummern auf die Muster umgestellt, Secrets in kurze `text_parts` geteilt, Zeichen ohne Breite als JSON-Escape geschrieben und das Eszett durch «ss» ersetzt. Offsets wurden nach jeder Längenänderung neu berechnet.
+Eine Review-Runde vor dem Merge hat die «Regeln für die Werte» auf alle Beispiele angewendet: Namen realer Personen des öffentlichen Lebens und Zweifelsfälle durch erfundene Nachnamen ersetzt (auch in E-Mail-Adressen und Notizen), alle Strassen durch Kunstnamen ersetzt (auch Strassen- und Schulhausnamen nach realen Personen in Hard-Negatives), AHV-Nummern, IBAN und Telefonnummern auf die Muster umgestellt, Secrets in kurze `text_parts` geteilt, Zeichen ohne Breite als JSON-Escape geschrieben und das Eszett durch «ss» ersetzt. Offsets wurden nach jeder Längenänderung neu berechnet.
 
 ## Bekannte Grenzen
 
@@ -137,7 +137,7 @@ Eine Review-Runde vor dem Merge hat die «Regeln für die Werte» auf alle Beisp
 - `HIGH_RISK`-Spannen sind uneinheitlich: Von 149 Spannen umschliessen 21 den Namen (Tag `nested`), 47 beginnen direkt nach dem Namen, die übrigen 81 stehen ohne angrenzenden Namen. Andere Sprach-Sets können den Namen aus `HIGH_RISK` heraushalten; für Vergleiche über Sprachen hinweg `HIGH_RISK` und `ADDRESS` nach Überlappung statt nach exakter Spanne werten.
 - Ausgeschriebene oder stark verschleierte Kennungen (`evasion`) lassen sich nicht maschinell auf Prüfziffern prüfen; der Validator gibt dafür nur Warnungen aus.
 - Ablaufdatum und CVC von Karten, Geburtsdaten, Kontonummern ohne IBAN, Versichertennummern und Kfz-Kennzeichen sind keine eigenen Typen und werden nicht annotiert.
-- Telefonnummern werden nur auf Mindestlänge und Nullblock geprüft, nicht auf Nummernplan-Gültigkeit.
+- Telefonnummern werden nur auf Mindestlänge und Nullblock nach der Vorwahl geprüft (wo die Vorwahl endet, zeigt die Schreibweise in Gruppen), nicht auf Nummernplan-Gültigkeit.
 - Schweizerdeutsch und Sprachmischung machen nur einen kleinen Anteil aus; die Mundart-Schreibweise ist nicht normiert.
 - Das Korpus enthält kein Eszett: Auch `de-DE`-Texte schreiben «ss» (z. B. «Strasse», «Grüsse»). Wie der Privacy-Kern das Eszett behandelt, müssen eigene Fixtures prüfen.
 - Secrets im Scanner-Format liegen nur als `text_parts` vor; Auswerter müssen die Teile vor der Erkennung verketten. Kurze Klartext-Passwörter («Passwort: …») stehen zusammenhängend im Text; Scanner mit Schlüsselwort-Regeln können sie melden. Ein Secret-Scan in der Pipeline (SEC-01) braucht deshalb eine Ausnahme oder Baseline für `tests/fixtures/goldset/**`.

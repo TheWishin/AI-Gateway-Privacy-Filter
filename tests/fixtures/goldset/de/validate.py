@@ -10,8 +10,10 @@ instead of "text". Both lists are joined before the offsets are checked.
 
 The value rules of the set are checked as well: AHV numbers follow the pattern
 756.0000.xxxx.xx, IBANs carry an institution identifier made of zeros, phone
-numbers contain a zero block, files contain no sharp s (U+00DF) and invisible
-characters only as JSON escapes.
+numbers continue with a zero block right after the area code, split secrets use
+pieces of at most 11 characters after the first cut, files contain no sharp s
+(U+00DF, U+1E9E; neither raw nor as JSON escape) and invisible characters only
+as JSON escapes.
 
 Usage:
     python3 validate.py                  # all *.jsonl files next to this script
@@ -28,6 +30,7 @@ import json
 import re
 import sys
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -122,7 +125,15 @@ IBAN_LENGTHS = {"CH": 21, "LI": 21, "DE": 22, "AT": 20}
 # Length of the institution identifier (clearing number, BLZ) that must be all zeros.
 IBAN_IID_LENGTHS = {"CH": 5, "LI": 5, "DE": 8, "AT": 5}
 AHV_PREFIX = "7560000"  # 756.0000.xxxx.xx: valid check digit, recognisably invented
-SHARP_S = "\u00df"
+SHARP_S = ("\u00df", "\u1e9e")  # small and capital sharp s; the set writes "ss"
+# Split secrets: after the first cut (in the provider prefix) no piece is longer.
+MAX_SECRET_PIECE = 11
+# Phone numbers: country codes of the set (LI, CH, AT, DE). Liechtenstein has no
+# area codes, so there the number itself starts with the zero block.
+PHONE_COUNTRY_CODES = ("423", "41", "43", "49")
+# Separators between digit groups; zero-width characters (evasion) count as well.
+PHONE_SEP_RE = re.compile(r"[\s/.()\-\u2013\u2014\u00ad\u200b-\u200d\u2060\ufeff]+")
+PHONE_DASH_RE = re.compile(r"\s*[/.()\-\u2013\u2014]\s*")
 
 # Formats of real provider keys. These must never appear contiguously in a file
 # (push protection of the Git host). Use "text_parts" instead.
@@ -225,6 +236,48 @@ def covered(ents: list[dict], start: int, end: int, types: set[str]) -> bool:
     return any(e["type"] in types and e["start"] <= start and end <= e["end"] for e in ents)
 
 
+def phone_problem(span: str) -> str | None:
+    """Say why a phone number breaks the zero-block rule; None if it follows it.
+
+    The digit groups of the written number show where the area code ends, and the
+    next group must start with 000. Digits spaced out one by one (evasion) are
+    grouped by their dashes or slashes instead.
+    """
+    groups = [g for g in PHONE_SEP_RE.split(span) if g]
+    if len(groups) > 4 and all(len(g) == 1 for g in groups):
+        groups = [g.replace(" ", "") for g in PHONE_DASH_RE.split(span) if g.strip()]
+    if not groups or not all(g.removeprefix("+").isdigit() for g in groups):
+        return "unexpected characters between the digit groups"
+    if groups[0].startswith(("+", "00")):
+        country = groups.pop(0).removeprefix("+").removeprefix("00")
+        if len(country) > 3:  # "+41790001234": the digits are not grouped at all
+            groups = []
+        elif country not in PHONE_COUNTRY_CODES:
+            return f"country code {country!r} is not one of {', '.join(PHONE_COUNTRY_CODES)}"
+        if groups and groups[0] == "0":  # "+41 (0)44 ...": optional trunk prefix
+            groups.pop(0)
+        if country == "423":  # Liechtenstein has no area codes
+            groups.insert(0, "")
+    if len(groups) < 2:
+        return "write the number in digit groups so that the area code is visible"
+    if not groups[1].startswith("000"):
+        return "no zero block 000 right after the area code"
+    return None
+
+
+def iter_strings(value: object) -> Iterator[str]:
+    """Yield every string (keys and values) of a decoded JSON value."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield str(key)
+            yield from iter_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from iter_strings(item)
+
+
 class Report:
     def __init__(self) -> None:
         self.errors: list[str] = []
@@ -240,8 +293,8 @@ class Report:
 def check_raw_secrets(path: Path, raw: str, rep: Report) -> None:
     # Check the file as stored, including JSON escapes, so nothing slips through.
     for lineno, line in enumerate(raw.splitlines(), 1):
-        if SHARP_S in line:
-            rep.err(f"{path.name}:{lineno}", "sharp s (U+00DF) found; write 'ss'")
+        if any(ch in line for ch in SHARP_S):
+            rep.err(f"{path.name}:{lineno}", "sharp s (U+00DF or U+1E9E) found; write 'ss'")
         raw_invisible = sorted({f"U+{ord(ch):04X}" for ch in line if ch in INVISIBLE_RAW})
         if raw_invisible:
             rep.err(
@@ -328,6 +381,11 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
             ):
                 rep.err(ew, "entity text_parts must be a list of strings")
                 continue
+            if any(len(p) > MAX_SECRET_PIECE for p in e["text_parts"][1:]):
+                rep.err(
+                    ew,
+                    f"entity text_parts: pieces after the first cut must have at most {MAX_SECRET_PIECE} characters",
+                )
             e = dict(e, text="".join(e["text_parts"]))
         t, s, en = e["type"], e["start"], e["end"]
         if t not in TYPES:
@@ -383,10 +441,11 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
             elif not mm and not evasive:
                 rep.warn(ew, f"EMAIL {span!r} is not a plain address (tag 'evasion'?)")
         elif t == "PHONE":
-            if len(digits(span)) < 9 and not evasive:
-                rep.warn(ew, f"PHONE {span!r} has fewer than 9 digits")
-            elif len(digits(span)) >= 9 and "000" not in digits(span):
-                rep.err(ew, f"PHONE {span!r} has no zero block (recognisably fictitious numbers)")
+            if len(digits(span)) < 9:
+                if not evasive:
+                    rep.warn(ew, f"PHONE {span!r} has fewer than 9 digits")
+            elif problem := phone_problem(span):
+                rep.err(ew, f"PHONE {span!r}: {problem} (recognisably fictitious numbers)")
 
     # Overlaps: only full nesting of different types is allowed.
     for a in range(len(good)):
@@ -467,6 +526,10 @@ def check_file(path: Path, rep: Report, seen_ids: dict, stats: dict, check_ratio
         if not isinstance(obj, dict):
             rep.err(where, "line is not a JSON object")
             continue
+        if not any(ch in line for ch in SHARP_S) and any(
+            ch in s for s in iter_strings(obj) for ch in SHARP_S
+        ):
+            rep.err(where, "sharp s written as JSON escape (U+00DF or U+1E9E); write 'ss'")
         oid = obj.get("id")
         if oid in seen_ids:
             rep.err(where, f"duplicate id {oid!r} (first in {seen_ids[oid]})")
