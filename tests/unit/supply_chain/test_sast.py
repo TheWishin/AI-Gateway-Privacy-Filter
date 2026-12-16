@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 import tomllib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -241,6 +243,19 @@ def security_codes(codes: object) -> list[str]:
     return [code for code in codes if SECURITY_SELECTOR.fullmatch(str(code).strip())]
 
 
+def documented_exclusion(name: str) -> bool:
+    """Whether an entry of EXTEND_EXCLUDE covers the file ``name`` (relative, POSIX).
+
+    As for ruff, an entry without a slash names a directory at any depth, one with a slash
+    a path from the repository root.
+    """
+    directories = PurePosixPath(name).parts[:-1]
+    return any(
+        name.startswith(f"{entry}/") if "/" in entry else entry in directories
+        for entry in EXTEND_EXCLUDE
+    )
+
+
 class TestRuffConfiguration:
     def test_security_rules_are_ignored_only_where_documented(self) -> None:
         ruff = ruff_settings()
@@ -257,13 +272,38 @@ class TestRuffConfiguration:
             for key in ("ignore", "extend-ignore"):
                 assert security_codes(table.get(key, [])) == [], key
 
-    def test_ruff_checks_every_python_file_outside_the_documented_exclusions(self) -> None:
+    def test_ruff_settings_exclude_only_the_documented_paths(self) -> None:
         ruff = ruff_settings()
         assert ruff["extend-exclude"] == EXTEND_EXCLUDE
         for key in ABSENT_RUFF_SETTINGS:
             assert key not in ruff, key
         for key in ABSENT_LINT_SETTINGS:
             assert key not in ruff["lint"], key
+
+    def test_ruff_lists_every_python_file_outside_the_documented_exclusions(self) -> None:
+        # Besides its configuration, ruff skips files that a .gitignore, an .ignore file or
+        # .git/info/exclude matches, tracked files too. Ask ruff which files the command of
+        # the SAST job checks.
+        command = [sys.executable, "-m", "ruff", "check", "--select", selftest.RUFF_SELECT]
+        listed = subprocess.run(  # noqa: S603 - fixed ruff command of the SAST job, no shell
+            [*command, "--show-files", "."],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+        checked = {
+            Path(line).resolve().relative_to(REPO_ROOT).as_posix() for line in listed if line
+        }
+        # The file types of ruff's default "include".
+        suffixes = tuple(pattern.removeprefix("*") for pattern in suppressions.PATTERNS)
+        python = [
+            name
+            for name in load_script("secret_scan").worktree_files(REPO_ROOT)
+            if name.endswith(suffixes) and (REPO_ROOT / name).is_file()
+        ]
+        skipped = [name for name in python if name not in checked]
+        assert [name for name in skipped if not documented_exclusion(name)] == []
 
     def test_pyproject_is_the_only_ruff_configuration(self) -> None:
         # ruff uses the closest configuration of each file: a ruff.toml, a .ruff.toml or a
