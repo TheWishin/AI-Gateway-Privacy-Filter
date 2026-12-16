@@ -6,7 +6,9 @@ at most one probe at a time; a caller that finds a probe running gets the last a
 before the first one). Logs carry the event name and the component only, never text.
 
 ``privacy_canary`` checks that the privacy check of the data plane works on fixed synthetic
-texts (``/health/ready`` probe ``privacy_check``).
+texts (``/health/ready`` probe ``privacy_check``): rule scanner, decision, transformation and
+egress recheck. The detector is only checked for not failing or over-detecting, not for what
+it finds.
 """
 
 from __future__ import annotations
@@ -130,6 +132,11 @@ def privacy_canary(detector: LocalClassifier) -> bool:
     by its placeholder while the clean sentence passes unchanged; (2) the text with e-mail and
     AHV number is detected (both classes counted) and blocked by the platform minimum;
     (3) the clean sentence alone is allowed unchanged. Incomplete detection fails each step.
+
+    Coverage: the rule scanner, the policy decision, the transformation and the egress
+    recheck. The detector is only checked for not failing (raising or incomplete) and for not
+    over-detecting (the clean sentence must stay clean), not for what it finds: the rule
+    scanner already finds both values, so a detector that finds nothing still passes.
     """
     mail_text, value_text, clean_text = canary_texts()
     policy = policy_engine.parse_policy(

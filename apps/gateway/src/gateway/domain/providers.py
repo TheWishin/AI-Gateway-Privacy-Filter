@@ -103,7 +103,8 @@ class ProviderError(Exception):
     ``usage`` holds the token counts the provider reported in an answer that was read but
     refused (for example empty, filtered or not a plain text answer): the provider bills them
     although the client gets an error. ``None`` if no answer was read or it had no plausible
-    counts; such failures count 0 tokens.
+    counts; such failures count 0 tokens. The data path ignores it for a reason that means
+    not sent (``dispatched`` false): nothing was sent, so nothing can be billed.
     """
 
     def __init__(

@@ -236,10 +236,17 @@ class _ChatRun:
         audit: _Audit,
         headers: Mapping[str, str],
     ) -> CanonicalResponse:
-        """One call, no retry, no fallback (INV-08). Provider text never reaches the client."""
+        """One call, no retry, no fallback (INV-08). Provider text never reaches the client.
+
+        The returned answer has well-formed token counts, so the failure paths after it can
+        count them without depending on what a defective port returned."""
         try:
             answer = port.complete(request, timeout_s=self._services.settings.provider_timeout_s)
-            if not isinstance(answer, CanonicalResponse) or not isinstance(answer.text, str):
+            if (
+                not isinstance(answer, CanonicalResponse)
+                or not isinstance(answer.text, str)
+                or not _is_token_usage(answer.usage)
+            ):
                 raise ProviderError(ProviderReason.RESPONSE_SCHEMA)
             if answer.finish_reason not in ("stop", "length"):
                 raise ProviderError(ProviderReason.RESPONSE_UNSUPPORTED)
@@ -250,7 +257,7 @@ class _ChatRun:
                 dispatched=exc.dispatched,
                 audit=audit,
                 headers=headers,
-                usage=exc.usage,
+                usage=_billed_usage(exc),
             ) from None
         except Exception as exc:  # noqa: BLE001 - adapter defect: state unknown, never pass on
             log_failure("provider_defect", self._request_id, exc)
@@ -365,6 +372,25 @@ class _ChatRun:
         return GatewayError(
             ErrorCode.PROVIDER_ERROR, details={"provider_dispatched": True}, headers=headers
         )
+
+
+def _is_token_usage(value: object) -> bool:
+    """``TokenUsage`` with plain integer counts (no bool, no float), as a port must return."""
+    return (
+        isinstance(value, TokenUsage)
+        and type(value.input_tokens) is int
+        and type(value.output_tokens) is int
+    )
+
+
+def _billed_usage(error: ProviderError) -> TokenUsage | None:
+    """Token counts of a refused answer, or ``None``. A request that was certainly not sent
+    has no answer the provider could bill, so its counts are ignored (defence in depth: the
+    adapters attach counts only after reading an answer)."""
+    usage = error.usage
+    if not error.dispatched or not _is_token_usage(usage):
+        return None
+    return usage
 
 
 def _reported_usage(usage: TokenUsage) -> TokenUsage | None:

@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from gateway.adapters.providers.demo import DemoProvider
 from gateway.adapters.secrets import InMemoryProviderSecrets
+from gateway.api.data import routes as data_routes
 from gateway.api.deps import data_plane_principal
 from gateway.application.services import Services
 from gateway.bootstrap import create_app
@@ -29,7 +30,13 @@ from gateway.domain.stores import AuditRecord, Stores, UsageDay
 from gw_privacy import pipeline
 from gw_privacy.heuristics import HeuristicDetector
 from gw_privacy.ports import LocalClassifier
-from gw_privacy.types import ClassificationContext, DetectionResult
+from gw_privacy.types import (
+    Action,
+    BlockReason,
+    ClassificationContext,
+    DetectionResult,
+    OutputCheckResult,
+)
 
 from tests.integration.data_plane.fakes import FakeRegistry, RecordingProvider, demo_route
 from tests.integration.store.conftest import make_settings
@@ -218,6 +225,106 @@ def test_answer_withheld_by_a_failing_output_check_counts_the_tokens(
     assert response.status_code == 503
     day = plane.usage()
     assert (day.requests, day.tokens_in, day.tokens_out) == (1, 8, 3)
+
+
+def test_answer_withheld_by_an_incomplete_output_check_counts_the_tokens(
+    plane: Plane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The output check blocks without a policy reason (detection incomplete): 503, and the
+    end event keeps the output decision and the provider's tokens."""
+
+    def incomplete(*args: object, **kwargs: object) -> OutputCheckResult:
+        return OutputCheckResult(
+            decision=Action.BLOCK, block_reason=BlockReason.DETECTION_INCOMPLETE
+        )
+
+    monkeypatch.setattr(pipeline, "check_output", incomplete)
+    plane.provider.respond = _answer("Alles klar.", "stop", TokenUsage(8, 3))  # type: ignore[assignment]
+    response = plane.chat("Bitte bestätige den Termin.")
+    assert response.status_code == 503
+    error = response.json()["error"]
+    assert (error["code"], error["details"]["stage"]) == ("PRIVACY_UNAVAILABLE", "output")
+    day = plane.usage()
+    assert (day.requests, day.tokens_in, day.tokens_out) == (1, 8, 3)
+    start, end = plane.events(response)
+    assert (start.event_type, end.event_type) == ("request.started", "request.failed")
+    assert (end.decision, end.provider_dispatched) == ("block", True)
+    assert (end.tokens_in, end.tokens_out) == (8, 3)
+
+
+def test_unexpected_error_after_the_answer_counts_the_tokens(
+    plane: Plane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Building the response fails after the output check: the generic handler answers 503
+    and counts the tokens of the withheld answer once."""
+
+    def broken(result: object) -> object:
+        raise RuntimeError("render defect")
+
+    monkeypatch.setattr(data_routes, "_render_chat", broken)
+    plane.provider.respond = _answer("Alles klar.", "stop", TokenUsage(8, 3))  # type: ignore[assignment]
+    response = plane.chat("Bitte bestätige den Termin.")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "PRIVACY_UNAVAILABLE"
+    day = plane.usage()
+    assert (day.requests, day.tokens_in, day.tokens_out) == (1, 8, 3)
+    start, end = plane.events(response)
+    assert (start.event_type, end.event_type) == ("request.started", "request.failed")
+    assert (end.tokens_in, end.tokens_out) == (8, 3)
+
+
+def test_failure_before_sending_never_counts_tokens(plane: Plane) -> None:
+    """A defective port reports a not-sent failure with counts: nothing was sent, so there is
+    nothing the provider could bill."""
+    plane.provider.error = ProviderError(
+        ProviderReason.CONFIG_INVALID, usage=TokenUsage(input_tokens=5, output_tokens=5)
+    )
+    response = plane.chat("Bitte fasse den Ablauf zusammen.")
+    assert response.status_code == 502
+    assert response.json()["error"]["details"]["provider_dispatched"] is False
+    day = plane.usage()
+    assert (day.requests, day.tokens_in, day.tokens_out) == (1, 0, 0)
+    start, end = plane.events(response)
+    assert (start.event_type, end.event_type) == ("request.started", "request.failed")
+    assert end.provider_dispatched is False
+    assert (end.tokens_in, end.tokens_out) == (None, None)
+
+
+def _malformed_usage(input_tokens: object, output_tokens: object) -> TokenUsage:
+    """Counts of the wrong type, as a defective port might build them."""
+    return TokenUsage(input_tokens=input_tokens, output_tokens=output_tokens)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        None,
+        {"input_tokens": 8, "output_tokens": 3},
+        _malformed_usage("8", 3),
+        _malformed_usage(8, None),
+        _malformed_usage(True, 3),
+        _malformed_usage(8.0, 3),
+    ],
+    ids=["none", "mapping", "text-count", "missing-count", "bool-count", "float-count"],
+)
+def test_answer_with_malformed_token_counts_is_refused(plane: Plane, usage: object) -> None:
+    """A defective port returns an answer whose usage is no well-formed ``TokenUsage``: it is
+    refused like any answer with an invalid schema (502), with start and end event and
+    without counting anything."""
+
+    def respond(request: CanonicalRequest) -> CanonicalResponse:
+        return CanonicalResponse(text="Alles klar.", finish_reason="stop", usage=usage)  # type: ignore[arg-type]
+
+    plane.provider.respond = respond
+    response = plane.chat("Bitte bestätige den Termin.")
+    assert response.status_code == 502
+    error = response.json()["error"]
+    assert (error["code"], error["details"]["provider_dispatched"]) == ("PROVIDER_ERROR", True)
+    day = plane.usage()
+    assert (day.requests, day.tokens_in, day.tokens_out) == (1, 0, 0)
+    start, end = plane.events(response)
+    assert (start.event_type, end.event_type) == ("request.started", "request.failed")
+    assert (end.tokens_in, end.tokens_out) == (None, None)
 
 
 # --- (c) Start before end on input rejections ---------------------------------------------------
