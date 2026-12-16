@@ -13,7 +13,8 @@ or without an explanation. The gate requires:
 Blanket ``# noqa`` comments without rule codes are refused by ruff itself (rule PGH004,
 selected in the SAST job). Only comments count, never text in strings. The files are the
 ones ruff checks: Python sources (``.py``), stubs (``.pyi``) and the code cells of Jupyter
-notebooks (``.ipynb``; IPython magics and shell escapes are left out). Default scope: the
+notebooks (``.ipynb``; IPython magics and shell escapes at the start of a logical line are
+left out, a continuation line that begins with ``%`` or ``!`` is Python). Default scope: the
 tracked files and new ones that git does not ignore; explicit paths replace it (used by
 the self-test). The output names file, line (in a notebook: cell and line) and rule codes
 only. Exit codes: 0 compliant, 1 violations, 2 the files cannot be listed or there are none.
@@ -41,7 +42,8 @@ REASON = re.compile(r"^\s*[-:]\s*(?P<reason>\S.*?)\s*$")
 SECURITY_CODE = re.compile(r"S[0-9]+")
 # The file types that ruff checks (its default "include").
 PATTERNS = ("*.py", "*.pyi", "*.ipynb")
-# IPython syntax in notebook cells that is not Python: magics, shell escapes, help.
+# IPython syntax in notebook cells that is not Python: magics, shell escapes, help. Such a
+# line counts only where it begins a logical line (see _begins_logical_line).
 _IPYTHON_LINE = re.compile(r"^\s*[%!?]")
 
 
@@ -106,6 +108,22 @@ def check_text(name: str, text: str) -> list[str]:
     return problems
 
 
+def _begins_logical_line(python: str) -> bool:
+    """Whether a line after ``python``, the cell's Python lines so far, begins a logical line.
+
+    IPython reads ``%``, ``!`` and ``?`` as magic, shell escape or help only there, and so
+    does ruff. Inside brackets, after a backslash or inside a multi-line string, a line
+    such as ``% value`` or ``!= other`` is Python, and ruff honours its noqa comment. At
+    such a place, tokenize fails at the end of ``python``.
+    """
+    try:
+        for _ in tokenize.generate_tokens(io.StringIO(python).readline):
+            pass
+    except (tokenize.TokenError, SyntaxError):
+        return False
+    return True
+
+
 def notebook_cells(text: str) -> list[str]:
     """The sources of the code cells of a notebook, IPython-only lines blanked out.
 
@@ -124,10 +142,11 @@ def notebook_cells(text: str) -> list[str]:
         text_of_cell = "".join(source) if isinstance(source, list) else source
         if not isinstance(text_of_cell, str):
             raise ValueError("a code cell without text source")
-        lines = text_of_cell.splitlines()
-        sources.append(
-            "".join("\n" if _IPYTHON_LINE.match(line) else f"{line}\n" for line in lines)
-        )
+        kept: list[str] = []
+        for line in text_of_cell.splitlines():
+            ipython = _IPYTHON_LINE.match(line) and _begins_logical_line("".join(kept))
+            kept.append("\n" if ipython else f"{line}\n")
+        sources.append("".join(kept))
     return sources
 
 

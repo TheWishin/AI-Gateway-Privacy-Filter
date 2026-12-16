@@ -1,4 +1,5 @@
-"""SAST gate (SEC-01): suppression check and the rule selection of the SAST job.
+"""SAST gate (SEC-01): suppression check, the rule selection of the SAST job and the ruff
+settings that can switch the security rules off.
 
 The Python snippets are synthetic and only parsed, never run.
 """
@@ -6,7 +7,10 @@ The Python snippets are synthetic and only parsed, never run.
 from __future__ import annotations
 
 import json
+import re
+import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -16,6 +20,31 @@ suppressions = load_script("check_sast_suppressions")
 selftest = load_script("supply_chain_selftest")
 
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+PYPROJECT = REPO_ROOT / "pyproject.toml"
+# The security rules (S...) and every selector that includes them.
+SECURITY_SELECTOR = re.compile(r"ALL|S[0-9]*")
+# The per-file ignores of security rules ([tool.ruff.lint.per-file-ignores] in
+# pyproject.toml) and the paths that ruff skips. The command line selection of the SAST job
+# replaces "select" and "ignore" of the configuration, but not these: an entry such as
+# "apps/gateway/src/gateway/api/**" = ["S"] would switch the rules off there, and the
+# self-test plants findings under one path per area only. A change here is a sensitive
+# change (engineering handbook 9.3).
+SECURITY_PER_FILE_IGNORES = {
+    "**/tests/**": ["S101", "S105", "S106"],
+    "tests/**": ["S101", "S105", "S106"],
+    "scripts/**": ["S603", "S607"],
+}
+EXTEND_EXCLUDE = ["spikes", "apps/web", "docs"]
+# Settings that would exclude, restrict or tune what ruff checks; none is set.
+ABSENT_RUFF_SETTINGS = (
+    "exclude",
+    "include",
+    "extend",
+    "per-file-ignores",
+    "extend-per-file-ignores",
+    "flake8-bandit",
+)
+ABSENT_LINT_SETTINGS = ("exclude", "extend-per-file-ignores", "flake8-bandit")
 
 
 def problems(source: str) -> list[str]:
@@ -150,6 +179,35 @@ class TestNotebooks:
         text = notebook(("code", ["!ls -la\n", "%%time\n", "value = 1\n"]))
         assert suppressions.check_file("n.ipynb", text) == []
 
+    @pytest.mark.parametrize(
+        ("lines", "line"),
+        [
+            # A % operator or != at the start of a continuation line is Python for IPython
+            # and ruff, and ruff honours the noqa there.
+            (["value = (\n", "    '%s'\n", "    % eval(e)  # noqa: S307\n", ")\n"], 3),
+            (["same = (\n", "    left\n", "    != eval(e)  # noqa: S307\n", ")\n"], 3),
+            (["value = text \\\n", "    % eval(e)  # noqa: S307\n"], 2),
+            (
+                [
+                    "if ready:\n",
+                    "    !echo start\n",
+                    "    value = (1\n",
+                    "    % eval(e))  # noqa: S307\n",
+                ],
+                4,
+            ),
+        ],
+    )
+    def test_continuation_lines_are_python(self, lines: list[str], line: int) -> None:
+        (problem,) = suppressions.check_file("n.ipynb", notebook(("code", lines)))
+        assert problem.startswith(f"n.ipynb[code cell 1]:{line}: suppression of S307 without")
+
+    def test_magic_at_the_start_of_a_logical_line_is_left_out(self) -> None:
+        text = notebook(
+            ("code", ["value = (1,\n", "    2)\n", "%time total = sum(value)  # noqa: S307\n"])
+        )
+        assert suppressions.check_file("n.ipynb", text) == []
+
     @pytest.mark.parametrize("text", ["not json", "[]", '{"cells": {}}'])
     def test_unreadable_notebook_is_a_problem(self, text: str) -> None:
         (problem,) = suppressions.check_file("n.ipynb", text)
@@ -169,3 +227,50 @@ class TestWorkflow:
         for path in selftest.RUFF_PROBE_PATHS:
             assert (REPO_ROOT / path).parent.is_dir(), path
             assert not (REPO_ROOT / path).exists(), path
+
+
+def ruff_settings() -> dict[str, Any]:
+    settings = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["tool"]["ruff"]
+    assert isinstance(settings, dict)
+    return settings
+
+
+def security_codes(codes: object) -> list[str]:
+    """The selectors in ``codes`` that include a security rule."""
+    assert isinstance(codes, list), codes
+    return [code for code in codes if SECURITY_SELECTOR.fullmatch(str(code).strip())]
+
+
+class TestRuffConfiguration:
+    def test_security_rules_are_ignored_only_where_documented(self) -> None:
+        ruff = ruff_settings()
+        lint = ruff["lint"]
+        ignored = {
+            pattern: security_codes(codes) for pattern, codes in lint["per-file-ignores"].items()
+        }
+        assert {pattern: codes for pattern, codes in ignored.items() if codes} == (
+            SECURITY_PER_FILE_IGNORES
+        )
+        # The job's --select replaces these today; were they carried over, a security rule
+        # in them would switch the rule off everywhere.
+        for table in (ruff, lint):
+            for key in ("ignore", "extend-ignore"):
+                assert security_codes(table.get(key, [])) == [], key
+
+    def test_ruff_checks_every_python_file_outside_the_documented_exclusions(self) -> None:
+        ruff = ruff_settings()
+        assert ruff["extend-exclude"] == EXTEND_EXCLUDE
+        for key in ABSENT_RUFF_SETTINGS:
+            assert key not in ruff, key
+        for key in ABSENT_LINT_SETTINGS:
+            assert key not in ruff["lint"], key
+
+    def test_pyproject_is_the_only_ruff_configuration(self) -> None:
+        # ruff uses the closest configuration of each file: a ruff.toml, a .ruff.toml or a
+        # pyproject.toml with [tool.ruff] in a subdirectory would replace these settings.
+        for name in load_script("secret_scan").worktree_files(REPO_ROOT):
+            path = Path(name)
+            assert path.name not in ("ruff.toml", ".ruff.toml"), name
+            if path.name == "pyproject.toml" and name != "pyproject.toml":
+                data = tomllib.loads((REPO_ROOT / name).read_text(encoding="utf-8"))
+                assert "ruff" not in data.get("tool", {}), name
