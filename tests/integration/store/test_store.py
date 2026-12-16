@@ -95,6 +95,7 @@ EXPECTED_COLUMNS: dict[str, dict[str, str]] = {
         "resource_type": "TEXT",
         "resource_id": "TEXT",
         "occurred_at": "TEXT",
+        "reason": "TEXT",
     },
     "api_keys": {
         "tenant_id": "TEXT",
@@ -163,7 +164,7 @@ def test_files_and_pragmas(stores: Stores, db_path: Path) -> None:
     assert stat.S_IMODE(db_path.stat().st_mode) == 0o600
     with sqlite3.connect(db_path) as con:
         assert con.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        assert con.execute("SELECT version FROM schema_version").fetchall() == [(1,)]
+        assert con.execute("SELECT version FROM schema_version").fetchall() == [(2,)]
         tenants = {
             row[0]
             for table in ("policies", "api_keys", "provider_configs", "service_accounts")
@@ -177,6 +178,53 @@ def test_unknown_schema_version_fails_closed(stores: Stores, db_path: Path) -> N
         con.execute("INSERT INTO schema_version VALUES (99, 'x')")
     with pytest.raises(StoreError):
         build_stores(make_settings(db_path))
+
+
+def test_version_1_database_is_upgraded_in_place(stores: Stores, db_path: Path) -> None:
+    """A demo database of version 1 (no ``admin_events.reason``) keeps its rows and gains the
+    column; afterwards session events with a reason are stored."""
+    stores.audit.admin_event(
+        request_id="req_v1event01",
+        actor_ref="act_demoadmin01",
+        event_type="policy.created",
+        resource_type="policy",
+        resource_id=None,
+    )
+    with sqlite3.connect(db_path) as con:
+        con.execute("ALTER TABLE admin_events DROP COLUMN reason")
+        con.execute("DELETE FROM schema_version")
+        con.execute("INSERT INTO schema_version VALUES (1, 'x')")
+    again = build_stores(make_settings(db_path))
+    again.audit.admin_event(
+        request_id="req_v2event01",
+        actor_ref="act_demoadmin01",
+        event_type="session.revoked",
+        resource_type="session",
+        resource_id=None,
+        reason="logout",
+    )
+    events = again.audit.list(stream="admin")
+    assert [(e.event_type, e.reason) for e in events] == [
+        ("session.revoked", "logout"),
+        ("policy.created", None),
+    ]
+    with sqlite3.connect(db_path) as con:
+        versions = con.execute("SELECT version FROM schema_version ORDER BY version").fetchall()
+    assert versions == [(1,), (2,)]
+    build_stores(make_settings(db_path))  # an upgraded database opens like a new one
+
+
+def test_free_text_reason_is_refused(stores: Stores) -> None:
+    with pytest.raises(StoreError):
+        stores.audit.admin_event(
+            request_id="req_reason001",
+            actor_ref="act_demoadmin01",
+            event_type="session.revoked",
+            resource_type="session",
+            resource_id=None,
+            reason="free text with spaces",
+        )
+    assert stores.audit.list(stream="admin") == []
 
 
 def test_append_only_tables_reject_update_and_delete(stores: Stores, db_path: Path) -> None:

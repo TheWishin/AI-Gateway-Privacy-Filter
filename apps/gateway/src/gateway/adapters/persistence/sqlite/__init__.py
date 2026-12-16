@@ -43,7 +43,14 @@ def _init_schema(db: Db) -> None:
             conn.execute(
                 insert(s.schema_version).values(version=s.SCHEMA_VERSION, applied_at=enc(now()))
             )
-        elif found != s.SCHEMA_VERSION:
+            return
+        # Known older layout: upgrade in the same transaction (all or nothing).
+        while found in s.UPGRADE_DDL and found < s.SCHEMA_VERSION:
+            for ddl in s.UPGRADE_DDL[found]:
+                conn.exec_driver_sql(ddl)
+            found += 1
+            conn.execute(insert(s.schema_version).values(version=found, applied_at=enc(now())))
+        if found != s.SCHEMA_VERSION:
             # Unknown layout: never run against it (fail closed). Demo reset = delete the file.
             raise StoreError("STORE_SCHEMA_MISMATCH")
 

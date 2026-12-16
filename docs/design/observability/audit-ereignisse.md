@@ -8,7 +8,7 @@ Rolle: Plattform-Ingenieur für Beobachtbarkeit. Maschinenlesbares Schema: [`aud
 
 Dieses Dokument legt Feldtypen, Wertebereiche, Ereignistypen und die Zustandsfolge der Audit-Ereignisse einer Anfrage fest. Es verfeinert die Tabelle `app.request_events` aus `docs/architecture/datenmodell-und-mandantentrennung.md` (Abschnitte 5.3, 6.1 und 8.1) und die Invarianten INV-33/INV-34 aus `docs/security/sicherheitsinvarianten.md`. DDL, Rollen, RLS, Partitionierung, Aufbewahrung und das Verfahren für `actor_ref` stehen dort und werden hier nicht wiederholt.
 
-Nicht Gegenstand: `admin_events`, Protokollierung der Audit-Lesezugriffe (§04), Metriken, Logs, Fehlertexte, `usage_daily`. Diese liegen in anderen Arbeitspaketen dieses Teilbereichs.
+Nicht Gegenstand: `admin_events`, Protokollierung der Audit-Lesezugriffe (§04), Metriken, Logs, Fehlertexte, `usage_daily`. Diese liegen in anderen Arbeitspaketen dieses Teilbereichs. Ausnahme: Abschnitt 10 führt die Sitzungs- und Anmeldeereignisse des Demo-Schnitts D1 (ZU-08, AUD-01), Abschnitt 7 ihre Fehlerbehandlung (A8 bis A10).
 
 ## 2. Ereignistypen
 
@@ -168,6 +168,9 @@ stateDiagram-v2
 | A5 | `completed` nicht schreibbar nach genehmigtem Versand | bereits erfolgt, nicht rückholbar; keine Wiederholung | gepufferte Antwort verwerfen, Fehlerantwort ohne Inhalt | `egress_authorized` bleibt und dient der Rekonstruktion; später `reconciled outcome_unknown` | ja, höchste Stufe | T14 |
 | A6 | `completed` mit unklarem Commit nach Versand | bereits erfolgt | wie A5 | möglich: `completed succeeded` besteht, obwohl der Client einen Fehler erhielt | ja | T14 |
 | A7 | Abgleichsjob läuft nicht oder schreibt nicht | – | – | Waisen bleiben ohne Abschlusszeile | ja, über Alter des ältesten Waisen | – |
+| A8 | D1-Anmeldung: `session.created` (mit `session.revoked`/`replaced`) nicht schreibbar | – | 503 `PRIVACY_UNAVAILABLE`, kein Cookie, kein CSRF-Token; die neue Sitzung wird sofort wieder widerrufen, eine ersetzte Sitzung bleibt widerrufen (fail closed) | keine Zeile; Logzeilen `admin_event_failed` und `admin_login_refused_audit_failed` ohne Inhalt | ja, über Log | `tests/unit/gateway/test_login_events.py`, `tests/integration/control_plane/test_login_audit.py` |
+| A9 | D1-Abmeldung: `session.revoked`/`logout` nicht schreibbar | – | 204 wie sonst: Sitzung beendet, Cookie gelöscht (Sicherheit zuerst, eine Sitzung wird nie wiederhergestellt) | keine Zeile; Logzeile `admin_event_failed` ohne Inhalt | ja, über Log | wie A8 |
+| A10 | D1-Anmeldung: `auth.login_failed` nicht schreibbar | – | 401 `UNAUTHENTICATED` wie sonst (generisch, keine Sitzung) | keine Zeile; Logzeilen `admin_login_failed` und `admin_event_failed` ohne Inhalt | ja, über Log | wie A8 |
 
 Regeln:
 
@@ -178,6 +181,7 @@ Regeln:
 24. Folge von A5: `usage_daily` wird in derselben Transaktion wie `completed` geschrieben und fehlt dann ebenfalls. Der Provider kann die Anfrage trotzdem verrechnen. Die Differenz ist über `reconciled outcome_unknown` zählbar, aber nicht in Tokens bezifferbar.
 25. Folge von A6: `completed succeeded` belegt die Freigabe durch das Gateway, nicht die Zustellung beim Client. Das ist in der Audit-Ansicht und in der Kundendokumentation so zu benennen.
 26. Der HTTP-Status der Fehlerantwort in A1 bis A6 ist in §06 nicht festgelegt (siehe OP-3).
+27. A8 bis A10 betreffen die Demo-Anmeldung (Abschnitt 10). Bei A9 antwortet die Abmeldung bewusst mit 204 und nicht mit 503: Die Sitzung ist auf dem Server bereits beendet und das Cookie gelöscht, ein Fehlerstatus würde der Konsole eine noch gültige Sitzung vortäuschen. Die Lücke in der Audit-Spur zeigt nur das Log.
 
 ## 8. Schema, Beispiele und Prüfung
 
@@ -250,6 +254,29 @@ Nicht geprüft: Übereinstimmung mit einer laufenden Datenbank, Verhalten des Ab
 | AV-2 | Änderungsvorschlag | DB-CHECK für Zählwerte auf 1 bis 999999 anheben oder Nullwerte beim Schreiben entfernen | eine einzige Darstellung für «kein Treffer» |
 | AV-3 | Änderungsvorschlag | DB-CHECKs für die bedingten Regeln aus Abschnitt 3 ergänzen (z. B. keine Provider-Felder bei `blocked_input`) | Schema und Datenbank sollen dieselben Zustände ausschliessen |
 | AV-4 | Änderungsvorschlag | `started` in §05 als eigener Ereignistyp neben dem Start-Ereignis vor dem Egress benennen | §04 spricht von einem Start-Ereignis; für die Rekonstruktion «wurde gesendet oder nicht» braucht es den Zeitpunkt unmittelbar vor dem Versand |
+
+## 10. Sitzungs- und Anmeldeereignisse im Demo-Schnitt D1
+
+Stream `admin` der Lese-API, geschrieben vom Login der Demo (D1-10). Namen nach ZU-08 in `docs/design/platform/auth/oidc-anmeldung-pkce-und-csrf.md` (AUD-01). Mit OIDC (R2, IAM-01) wird der Passwort-Login ersetzt; die Ereignisnamen bleiben.
+
+| `event_type` | Auslöser | `actor_ref` | `resource_type` | `reason` |
+|---|---|---|---|---|
+| `session.created` | erfolgreiche Anmeldung | Demo-Administrator (`act_demoadmin01`) | `session` | – |
+| `session.revoked` | Anmeldung, die eine gültige Sitzung desselben Browsers ersetzt (Schutz vor Session-Fixation, ZU-04) | Akteur der ersetzten Sitzung | `session` | `replaced` |
+| `session.revoked` | Abmeldung | Akteur der Sitzung | `session` | `logout` |
+| `auth.login_failed` | wohlgeformter Versuch mit falschem, leerem oder zu langem Passwort (mehr als 256 Zeichen) | fester Platzhalter `act_anonymous`, keine Identität | `session` | Fehlerklasse `invalid_credentials` |
+
+Regeln:
+
+28. Kein Ereignis trägt Sitzungskennung, CSRF-Token, Passwort, Passwortlänge oder Client-Adresse. `resource_id` bleibt leer, es gibt keine Sitzungsreferenz. `request_id` ist die Referenz der Anfrage.
+29. `reason` ist eine geschlossene Liste (`replaced`, `logout`, `invalid_credentials`) und kommt nur bei Admin-Ereignissen vor. Der SQLite-Store nimmt nur bezeichnerartige Werte an, die Lese-API gibt nur die bekannten Werte aus (Vertrag: `AuditEvent.reason`, Vorschlag D1-10 in `gateway-d1.yaml`). Version 2 des Demo-Schemas ergänzt die Spalte `admin_events.reason`; eine Datenbank der Version 1 wird beim Start in derselben Transaktion erweitert.
+30. `session.revoked` mit `replaced` und `session.created` derselben Anmeldung werden in einer Transaktion geschrieben, ganz oder gar nicht.
+31. Kein Ereignis, nur eine Logzeile ohne Inhalt: gedrosselte Versuche (429, `admin_login_rate_limited`) und Anfragen, die vor dem Zählen abgelehnt werden (403 bei fremder Herkunft, 415 bei falschem Inhaltstyp), sowie fehlerhafte Körper (400 bei fehlendem Feld, falschem JSON-Typ oder ungültigem JSON, 413 bei mehr als 4 KiB). Sonst liesse sich das Protokoll mit solchen Anfragen fluten. Fehlerhafte Körper zählen weiterhin gegen die Drosselung.
+32. Ein leeres oder zu langes Passwort erhält dieselbe generische 401 wie ein falsches und zählt gegen die Drosselung; die Grenzen von Passwort (256 Zeichen) und Körper (4 KiB) bleiben.
+33. Fehlerbehandlung: A8 bis A10 in Abschnitt 7.
+34. Konsole: Das «Protokoll» zeigt die Ereignisse unter «Bereich: Anmeldung und Verwaltung» mit deutschen Namen: «Angemeldet», «Sitzung beendet» mit dem Hinweis «Abmeldung» oder «Ersetzt durch neue Anmeldung», «Anmeldung fehlgeschlagen» mit «Passwort ungültig». Der Filter «Ereignis» bietet alle drei Typen an. Ein unbekannter Typ erscheint mit seinem technischen Namen (offener Katalog).
+
+Tests: `tests/unit/gateway/test_login_events.py`, `tests/integration/control_plane/test_login_audit.py`, `tests/integration/store/test_store.py` (Spalte und Erweiterung von Version 1), `apps/web/src/pages/audit/audit.test.tsx`.
 
 ## Offene Punkte
 

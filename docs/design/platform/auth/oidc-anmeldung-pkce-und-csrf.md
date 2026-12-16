@@ -114,7 +114,7 @@ Umsetzung mit einer etablierten JOSE/OIDC-Bibliothek (INV-26); die Regeln sind d
 | ZU-05 | `authn.create_session(digest, pepper_version, identity_id, mfa, auth_time, idle=30 min, absolut=8 h)` (Vorschläge aus SEC-IDP-42). `mfa` nach MF-01. |
 | ZU-06 | Genau eine aktive Mitgliedschaft: Sitzung wird sofort an diesen Mandanten gebunden; mehrere: ohne Bindung, Auswahl nach MK-20 bis MK-26. Organisations- oder Rollen-Claims haben keine Wirkung (MK-05). |
 | ZU-07 | Abmeldung `POST /bff/auth/logout` (CSRF-pflichtig): `authn.revoke_session`, Cookie mit `Max-Age=0` löschen, 204. RP-initiierte Abmeldung beim IdP ist offen (Offene Punkte Nr. 3). |
-| ZU-08 | Auditereignisse ohne Inhalt: `session.created` (Mandant nach Bindung), `session.revoked`, `auth.login_failed` mit Fehlerklasse, ohne `sub`, nur `actor_ref` sofern Identität bekannt. Annahme: Die Ereignisnamen sind Vorschläge; der Auditkatalog (`docs/design/observability/audit-ereignisse.md`) führt sie noch nicht. |
+| ZU-08 | Auditereignisse ohne Inhalt: `session.created` (Mandant nach Bindung), `session.revoked`, `auth.login_failed` mit Fehlerklasse, ohne `sub`, nur `actor_ref` sofern Identität bekannt. Der Demo-Schnitt D1 schreibt sie für den lokalen Demo-Administrator (D1-10); der Auditkatalog (`docs/design/observability/audit-ereignisse.md`, Abschnitt 10) führt sie mit Gründen `replaced`, `logout` und Fehlerklasse `invalid_credentials`. |
 
 ## 7. Cookie-Spezifikation
 
@@ -254,7 +254,7 @@ Abrufdatum aller URLs: 14.12.2026.
 - **DB-01:** ÄV-1 (`web_login_flows`), ÄV-2 (`authenticated_at` in `resolve_session`).
 - **API-01:** Routen aus A1 und Gründe `CSRF_CHECK_FAILED`, `MFA_REQUIRED`, `REAUTHENTICATION_REQUIRED` im Vertrag (GAP-API-03).
 - **UI-01 / Demo D1:** Cookie- und CSRF-Middleware, `/bff/session`, Fehlerseite `/anmeldung/fehler` schon für den lokalen Demo-Administrator; Tests OL-T13 bis OL-T17 und OL-T24 laufen in D1 ohne IdP, OL-T22 dort nur mit Canary-Werten in Cookie, CSRF-Token und Passwortfeld.
-- **AUD-01:** Ereignisse aus ZU-08 in den Auditkatalog aufnehmen.
+- **AUD-01:** Ereignisse aus ZU-08 in den Auditkatalog aufnehmen (für D1 erledigt, Abschnitt 10 des Katalogs; für OIDC um den Mandanten nach Bindung zu ergänzen).
 
 ## 14. Offene Punkte
 

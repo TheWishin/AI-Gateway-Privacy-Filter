@@ -74,6 +74,35 @@ function event(n: number, extra: Record<string, unknown> = {}) {
   };
 }
 
+/** An event of the admin stream as the read API sends it (absent fields left out). */
+function adminEvent(n: number, eventType: string, extra: Record<string, unknown> = {}) {
+  return {
+    id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+    stream: "admin",
+    event_type: eventType,
+    occurred_at: "2026-12-14T09:00:00Z",
+    request_id: `req_adm${n}`,
+    actor_ref: "act_demoadmin01",
+    resource_type: "session",
+    ...extra,
+  };
+}
+
+/** The admin table body as [event label, reason hint or null, reference]. */
+function adminRows(): Array<Array<string | null>> {
+  return within(screen.getByRole("table", { name: de.audit.adminTableCaption }))
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => {
+      const [, eventCell, reference] = within(row).getAllByRole("cell");
+      return [
+        eventCell?.firstChild?.textContent ?? "",
+        eventCell?.querySelector(".field__hint")?.textContent ?? null,
+        reference?.textContent ?? "",
+      ];
+    });
+}
+
 describe("Audit", () => {
   it("renders metadata columns and no content fields", async () => {
     mockApi({
@@ -163,6 +192,88 @@ describe("Audit", () => {
     const last = calls.filter((call) => call.path === "/api/v1/audit/events").at(-1);
     expect(last?.query.get("decision")).toBe("block");
     expect(last?.query.get("cursor")).toBeNull();
+  });
+
+  it("shows login, logout and failed logins in the admin stream with German labels", async () => {
+    const calls = mockApi({
+      "GET /api/v1/audit/events": (call) =>
+        call.query.get("stream") === "admin"
+          ? json(200, {
+              data: [
+                adminEvent(1, "session.revoked", { reason: "logout" }),
+                adminEvent(2, "auth.login_failed", {
+                  reason: "invalid_credentials",
+                  actor_ref: "act_anonymous",
+                  // Must never be rendered, even if a faulty server sent it.
+                  password: "GEHEIMES-PASSWORT",
+                }),
+                adminEvent(3, "session.created"),
+                adminEvent(4, "session.revoked", { reason: "replaced" }),
+                adminEvent(5, "policy.created", { resource_type: "policy" }),
+                adminEvent(6, "future.event_type", { reason: "not_in_the_list" }),
+              ],
+              next_cursor: null,
+            })
+          : json(200, { data: [event(1)], next_cursor: null }),
+    });
+    const user = userEvent.setup();
+    renderRoute("/audit");
+    await screen.findByText("req_abc1");
+    await user.selectOptions(screen.getByLabelText(de.audit.filter.stream), "admin");
+    expect(await screen.findByText("req_adm1")).toBeTruthy();
+    expect(adminRows()).toEqual([
+      [de.audit.eventType["session.revoked"], de.audit.reason.logout, "req_adm1"],
+      [de.audit.eventType["auth.login_failed"], de.audit.reason.invalid_credentials, "req_adm2"],
+      [de.audit.eventType["session.created"], null, "req_adm3"],
+      [de.audit.eventType["session.revoked"], de.audit.reason.replaced, "req_adm4"],
+      [de.audit.eventType["policy.created"], null, "req_adm5"],
+      // Open catalogue: an unknown type shows its technical name, an unknown reason nothing.
+      ["future.event_type", null, "req_adm6"],
+    ]);
+    const text = screen.getByRole("table").textContent ?? "";
+    for (const hidden of ["GEHEIMES-PASSWORT", "act_anonymous", "act_demoadmin01"]) {
+      expect(text).not.toContain(hidden);
+    }
+    for (const name of Object.values(de.audit.adminColumn)) {
+      expect(screen.getByRole("columnheader", { name })).toBeTruthy();
+    }
+    const last = calls.filter((call) => call.path === "/api/v1/audit/events").at(-1);
+    expect(last?.query.get("stream")).toBe("admin");
+    expect(last?.query.get("decision")).toBeNull();
+    // The decision filter belongs to requests; the admin stream filters by event.
+    expect(screen.queryByLabelText(de.audit.filter.decision)).toBeNull();
+  });
+
+  it("labels the login and session events and offers them in the event filter", async () => {
+    expect(de.audit.eventType["session.created"]).toBe("Angemeldet");
+    expect(de.audit.eventType["session.revoked"]).toBe("Sitzung beendet");
+    expect(de.audit.eventType["auth.login_failed"]).toBe("Anmeldung fehlgeschlagen");
+    const calls = mockApi({
+      "GET /api/v1/audit/events": (call) =>
+        call.query.get("event_type") === "auth.login_failed"
+          ? json(200, { data: [], next_cursor: null })
+          : json(200, { data: [adminEvent(1, "session.created")], next_cursor: "abc" }),
+    });
+    const user = userEvent.setup();
+    renderRoute("/audit");
+    await user.selectOptions(await screen.findByLabelText(de.audit.filter.stream), "admin");
+    await screen.findByText("req_adm1");
+    const select = screen.getByLabelText(de.audit.filter.event);
+    const options = within(select)
+      .getAllByRole("option")
+      .map((option) => [(option as HTMLOptionElement).value, option.textContent]);
+    for (const type of ["session.created", "session.revoked", "auth.login_failed"] as const) {
+      expect(options).toContainEqual([type, de.audit.eventType[type]]);
+    }
+    await user.selectOptions(select, "auth.login_failed");
+    expect(await screen.findByText(de.audit.emptyEventFilter)).toBeTruthy();
+    const last = calls.filter((call) => call.path === "/api/v1/audit/events").at(-1);
+    expect(last?.query.get("stream")).toBe("admin");
+    expect(last?.query.get("event_type")).toBe("auth.login_failed");
+    expect(last?.query.get("cursor")).toBeNull();
+    await user.click(screen.getByRole("button", { name: de.common.button.resetFilters }));
+    expect(await screen.findByText("req_adm1")).toBeTruthy();
+    expect(calls.filter((call) => call.path === "/api/v1/audit/events").at(-1)?.query.get("event_type")).toBeNull();
   });
 
   it("shows the empty state with the next step", async () => {

@@ -41,6 +41,8 @@ from .conftest import (
 )
 
 KEYS_PATH = f"/api/v1/service-accounts/{DEMO_SERVICE_ACCOUNT_ID}/keys"
+#: Admin event of the login of the ``admin`` fixture (D1-10): it comes before every change.
+LOGIN = ("session.created", "session", None)
 CUSTOM_TERM = "Projekt Falkenstein"
 ADMIN_ACTOR = DEMO_ADMIN_ACTOR
 ADMIN = Principal(kind="session", actor_ref=ADMIN_ACTOR)
@@ -106,7 +108,7 @@ def test_policy_creation_is_stored_only_with_its_admin_event(
     created = admin.post("/api/v1/policies", json={"definition": _definition()})
     assert created.status_code == 201
     assert created.json()["version"] == 2
-    assert admin_rows(db_path) == [("policy.created", "policy", created.json()["id"])]
+    assert admin_rows(db_path) == [LOGIN, ("policy.created", "policy", created.json()["id"])]
 
 
 def test_policy_activation_is_stored_only_with_its_admin_event(
@@ -126,6 +128,7 @@ def test_policy_activation_is_stored_only_with_its_admin_event(
     assert activated.status_code == 200
     assert activated.json()["version"] == 2
     assert admin_rows(db_path) == [
+        LOGIN,
         ("policy.created", "policy", created["id"]),
         ("policy.activated", "policy", created["id"]),
     ]
@@ -144,7 +147,7 @@ def test_key_creation_is_stored_only_with_its_admin_event(
 
     created = admin.post(KEYS_PATH, json={"expires_in_days": 30})
     assert created.status_code == 201
-    assert admin_rows(db_path) == [("api_key.created", "api_key", created.json()["id"])]
+    assert admin_rows(db_path) == [LOGIN, ("api_key.created", "api_key", created.json()["id"])]
 
 
 def test_key_revocation_is_stored_only_with_its_admin_event(
@@ -165,6 +168,7 @@ def test_key_revocation_is_stored_only_with_its_admin_event(
     assert admin.delete(f"/api/v1/keys/{created['id']}").status_code == 204
     assert application.get("/v1/models", headers=bearer).status_code == 401
     assert admin_rows(db_path) == [
+        LOGIN,
         ("api_key.created", "api_key", created["id"]),
         ("api_key.revoked", "api_key", created["id"]),
     ]
@@ -181,6 +185,7 @@ def test_a_repeated_revocation_answers_204_without_a_second_event(
     assert admin.delete(f"/api/v1/keys/{created['id']}").status_code == 204
     assert committed_rows(db_path) == first
     assert admin_rows(db_path) == [
+        LOGIN,
         ("api_key.created", "api_key", created["id"]),
         ("api_key.revoked", "api_key", created["id"]),
     ]
@@ -257,7 +262,11 @@ def test_a_revocation_that_the_database_skips_answers_503(
 
     assert admin.delete(f"/api/v1/keys/{created['id']}").status_code == 204
     assert application.get("/v1/models", headers=bearer).status_code == 401
-    assert [row[0] for row in admin_rows(db_path)] == ["api_key.created", "api_key.revoked"]
+    assert [row[0] for row in admin_rows(db_path)] == [
+        LOGIN[0],
+        "api_key.created",
+        "api_key.revoked",
+    ]
 
 
 def test_unchanged_cannot_hide_a_failed_store_call(
@@ -299,7 +308,8 @@ def test_provider_config_creation_is_stored_only_with_its_admin_event(
     assert created.status_code == 201
     assert created.json()["secret_set"] is True
     assert admin_rows(db_path) == [
-        ("provider_config.created", "provider_config", created.json()["id"])
+        LOGIN,
+        ("provider_config.created", "provider_config", created.json()["id"]),
     ]
 
 
@@ -321,12 +331,15 @@ def test_provider_config_update_is_stored_only_with_its_admin_event(
     configs = {c["name"]: c for c in admin.get("/api/v1/provider-configs").json()["data"]}
     assert configs["demo"]["status"] == "approved"
     assert configs["demo"]["approved_at"] == demo["approved_at"]
-    assert admin_rows(db_path) == []
+    assert admin_rows(db_path) == [LOGIN]
 
     updated = admin.post("/api/v1/provider-configs", json=body)
     assert updated.status_code == 201
     assert updated.json()["status"] == "disabled"
-    assert admin_rows(db_path) == [("provider_config.updated", "provider_config", demo["id"])]
+    assert admin_rows(db_path) == [
+        LOGIN,
+        ("provider_config.updated", "provider_config", demo["id"]),
+    ]
 
 
 Setup = Callable[[AdminClient], str]
@@ -442,4 +455,4 @@ def test_audit_is_not_returned_when_its_read_cannot_be_audited(
         response = admin.get("/api/v1/audit/events?stream=admin")
     _assert_unavailable(response)
     assert "api_key" not in response.text
-    assert [row[0] for row in admin_rows(db_path)] == ["api_key.created"]
+    assert [row[0] for row in admin_rows(db_path)] == [LOGIN[0], "api_key.created"]
