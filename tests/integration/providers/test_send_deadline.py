@@ -124,7 +124,11 @@ def test_interim_flood_is_capped() -> None:
 
 def test_slow_interim_flood_ends_at_the_deadline() -> None:
     # Fewer interim answers than the cap before the deadline: the deadline ends the call.
-    with scripted_server(_interim_flood(DEADLINE_S / MAX_INTERIM_RESPONSES)) as server:  # type: ignore[arg-type]
+    # One answer every 2 x deadline / cap, so the answer over the cap comes a full deadline
+    # after the deadline. With deadline / cap it came right at the deadline, and on a busy CI
+    # machine the client read it first and failed with response_unsupported.
+    interval_s = 2 * DEADLINE_S / MAX_INTERIM_RESPONSES
+    with scripted_server(_interim_flood(interval_s)) as server:  # type: ignore[arg-type]
         elapsed = _expect(server.port, ProviderReason.DEADLINE_EXCEEDED)
         assert elapsed < DEADLINE_S + SLACK_S
 
