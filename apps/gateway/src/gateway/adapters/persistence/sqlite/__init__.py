@@ -83,7 +83,8 @@ def _seed(db: Db) -> None:
 
 class SqliteUnitOfWork:
     """``UnitOfWork`` on SQLite: one ``BEGIN IMMEDIATE`` transaction that all stores share.
-    A block that went on after a failed store call is rolled back (``StoreError``)."""
+    A block that went on after a store method raised is rolled back (``StoreError``), wherever
+    in the method the exception came from (``Db.bound()``)."""
 
     def __init__(self, db: Db, pepper: bytes) -> None:
         self._db = db
@@ -97,11 +98,11 @@ class SqliteUnitOfWork:
 
 def _stores(db: Db, pepper: bytes) -> Stores:
     return Stores(
-        policies=SqlitePolicyStore(db),
-        audit=SqliteAuditStore(db),
-        api_keys=SqliteApiKeyStore(db, pepper),
-        provider_configs=SqliteProviderConfigStore(db),
-        usage=SqliteUsageStore(db),
+        policies=db.bound(SqlitePolicyStore(db)),
+        audit=db.bound(SqliteAuditStore(db)),
+        api_keys=db.bound(SqliteApiKeyStore(db, pepper)),
+        provider_configs=db.bound(SqliteProviderConfigStore(db)),
+        usage=db.bound(SqliteUsageStore(db)),
         unit_of_work=SqliteUnitOfWork(db, pepper),
     )
 
