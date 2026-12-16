@@ -191,13 +191,14 @@ usage_categories_daily = Table(
     sqlite_strict=True,
 )
 
-#: Append-only tables: UPDATE and DELETE are rejected by triggers (SQLite has no GRANTs).
 #: Statements that take a database from the version (key) to the next one, oldest first.
-#: Version 2 adds ``admin_events.reason`` (session and login events, D1-10).
+#: Version 2 adds ``admin_events.reason`` (session and login events, D1-10). One-way: an older
+#: build refuses a newer database (``STORE_SCHEMA_MISMATCH``); going back needs a demo reset.
 UPGRADE_DDL: Final[dict[int, tuple[str, ...]]] = {
     1: ("ALTER TABLE admin_events ADD COLUMN reason TEXT",),
 }
 
+#: Append-only tables: UPDATE and DELETE are rejected by triggers (SQLite has no GRANTs).
 IMMUTABLE_TABLES: Final = ("policies", "policy_activations", "request_events", "admin_events")
 
 #: Request events are append-only too, so no ``UPDATE`` trigger exemption is needed.

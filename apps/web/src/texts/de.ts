@@ -983,6 +983,11 @@ export const de = {
     emptyFilter: "Für diesen Filter gibt es keine Einträge. Wählen Sie «Alle Entscheidungen».",
     emptyAdminBody: "Sobald sich jemand anmeldet oder eine Einstellung ändert, erscheint hier ein Eintrag.",
     emptyEventFilter: "Für diesen Filter gibt es keine Einträge. Wählen Sie «Alle Ereignisse».",
+    /** Page without rows but with a next cursor: the server has not scanned every entry yet. */
+    searchMoreTitle: "Bisher keine Treffer",
+    searchMoreBody:
+      "In den bisher durchsuchten Einträgen gibt es keinen Treffer. Ältere Einträge sind noch nicht durchsucht. Wählen Sie «Weiter suchen».",
+    searchMore: "Weiter suchen",
   },
 
   /** Area "Anmeldung": local demo administrator. */

@@ -28,6 +28,7 @@ from gateway.domain.providers import (
     ProviderError,
     ProviderPort,
     ProviderReason,
+    TokenUsage,
 )
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -338,3 +339,152 @@ def test_invalid_json_answer(
         factory(client, secrets).complete(make_request(), timeout_s=5.0)
     assert info.value.reason is ProviderReason.RESPONSE_NOT_JSON
     assert info.value.dispatched is True
+
+
+# --- Usage of refused answers (the provider bills them) ---------------------------------------
+
+
+def _openai_choice(**changes: object) -> dict[str, Any]:
+    choice: dict[str, Any] = {**OPENAI_OK["choices"][0], **changes}
+    return {**OPENAI_OK, "choices": [choice]}
+
+
+def _openai_empty() -> dict[str, Any]:
+    choice = {**OPENAI_OK["choices"][0], "finish_reason": "length"}
+    choice["message"] = {**choice["message"], "content": ""}
+    return {**OPENAI_OK, "choices": [choice]}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(_openai_empty(), id="empty-at-limit"),
+        pytest.param(_openai_choice(finish_reason="content_filter"), id="content-filter"),
+        pytest.param(_openai_choice(finish_reason="tool_calls"), id="tool-calls"),
+        pytest.param({**OPENAI_OK, "choices": []}, id="no-choice"),
+    ],
+)
+def test_openai_refused_answer_keeps_the_reported_tokens(data: dict[str, Any]) -> None:
+    result = _run(parse_chat_completion, data)
+    assert isinstance(result, ProviderError)
+    assert result.usage == TokenUsage(input_tokens=41, output_tokens=24)
+    assert result.__context__ is None
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param({**_openai_empty(), "usage": None}, id="no-usage"),
+        pytest.param(
+            {**_openai_empty(), "usage": {"prompt_tokens": "41", "completion_tokens": 24}},
+            id="implausible-usage",
+        ),
+        pytest.param(
+            {**_openai_empty(), "usage": {"prompt_tokens": 0, "completion_tokens": 0}},
+            id="zero-usage",
+        ),
+        pytest.param({**_openai_empty(), "object": "error"}, id="not-a-chat-completion"),
+    ],
+)
+def test_openai_refused_answer_without_counts_carries_none(data: dict[str, Any]) -> None:
+    result = _run(parse_chat_completion, data)
+    assert isinstance(result, ProviderError)
+    assert result.usage is None
+
+
+def _anthropic_body(**changes: object) -> dict[str, Any]:
+    return {**ANTHROPIC_OK, **changes}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(_anthropic_body(content=[], stop_reason="max_tokens"), id="empty-at-limit"),
+        pytest.param(_anthropic_body(stop_reason="refusal"), id="refusal"),
+        pytest.param(
+            _anthropic_body(content=[{"type": "tool_use", "id": "t1", "name": "x", "input": {}}]),
+            id="tool-use",
+        ),
+    ],
+)
+def test_anthropic_refused_answer_keeps_the_reported_tokens(data: dict[str, Any]) -> None:
+    result = _run(parse_message, data)
+    assert isinstance(result, ProviderError)
+    assert result.usage == TokenUsage(input_tokens=61, output_tokens=27)
+    assert result.__context__ is None
+
+
+def test_anthropic_refused_answer_sums_the_input_counters() -> None:
+    usage = {
+        "input_tokens": 5,
+        "output_tokens": 2048,
+        "cache_creation_input_tokens": 7,
+        "cache_read_input_tokens": None,
+    }
+    result = _run(parse_message, _anthropic_body(content=[], usage=usage))
+    assert isinstance(result, ProviderError)
+    assert result.usage == TokenUsage(input_tokens=12, output_tokens=2048)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(_anthropic_body(content=[], usage=None), id="no-usage"),
+        pytest.param(
+            _anthropic_body(content=[], usage={"input_tokens": -1, "output_tokens": 3}),
+            id="implausible-usage",
+        ),
+        pytest.param(_anthropic_body(content=[], type="error"), id="not-a-message"),
+    ],
+)
+def test_anthropic_refused_answer_without_counts_carries_none(data: dict[str, Any]) -> None:
+    result = _run(parse_message, data)
+    assert isinstance(result, ProviderError)
+    assert result.usage is None
+
+
+@pytest.mark.parametrize(
+    ("factory", "body", "usage"),
+    [
+        (_openai, _openai_empty(), TokenUsage(41, 24)),
+        (_anthropic, _anthropic_body(content=[]), TokenUsage(61, 27)),
+    ],
+    ids=["openai", "anthropic"],
+)
+def test_complete_raises_the_refusal_with_its_tokens(
+    factory: Any,
+    body: dict[str, Any],
+    usage: TokenUsage,
+    mock_client: MockFactory,
+    secrets: InMemoryProviderSecrets,
+) -> None:
+    client = mock_client(lambda request: httpx.Response(200, json=body))
+    with pytest.raises(ProviderError) as info:
+        factory(client, secrets).complete(make_request(), timeout_s=5.0)
+    assert info.value.reason is ProviderReason.RESPONSE_SCHEMA
+    assert info.value.usage == usage
+    assert info.value.__context__ is None
+
+
+@pytest.mark.parametrize("factory", [_openai, _anthropic])
+def test_error_answer_body_is_never_read_for_tokens(
+    factory: Any, mock_client: MockFactory, secrets: InMemoryProviderSecrets
+) -> None:
+    body = {"usage": {"prompt_tokens": 41, "completion_tokens": 24}}
+    client = mock_client(lambda request: httpx.Response(500, json=body))
+    with pytest.raises(ProviderError) as info:
+        factory(client, secrets).complete(make_request(), timeout_s=5.0)
+    assert info.value.reason is ProviderReason.UPSTREAM_UNAVAILABLE
+    assert info.value.usage is None
+
+
+def test_provider_error_usage_rules() -> None:
+    error = ProviderError(ProviderReason.RESPONSE_SCHEMA, upstream_status=200)
+    assert error.usage is None
+    assert error.with_usage(TokenUsage()) is error
+    counted = error.with_usage(TokenUsage(input_tokens=3, output_tokens=0))
+    assert (counted.reason, counted.upstream_status) == (ProviderReason.RESPONSE_SCHEMA, 200)
+    assert counted.usage == TokenUsage(input_tokens=3, output_tokens=0)
+    assert str(counted) == "response_schema"
+    with pytest.raises(ValueError):
+        ProviderError(ProviderReason.RESPONSE_SCHEMA, usage=(1, 2))  # type: ignore[arg-type]
