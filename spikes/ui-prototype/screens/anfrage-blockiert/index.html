@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Anfrage nicht gesendet – Webchat – Gateway AI (Prototyp)</title>
+<!--
+  Static throwaway prototype (concept phase). Screen: web chat after a blocked request.
+  Refs: Master v0.2 §07 User Journey step 3, §03 Fail closed, §06 error contract
+  (403 POLICY_BLOCKED, 503 PRIVACY_UNAVAILABLE); docs/ux/ux-konzept.md sections 4.3 and 4.4.
+  Category counts and stage rely on the proposed optional error.details object
+  (docs/architecture/api-vertrag.md 6.5, API-ABW-02); §06 itself only defines code, message, request_id.
+  All sample data is synthetic. No external resources, no framework, no storage.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #F6F5F0;
+    --surface: #FFFFFF;
+    --text: #101915;
+    --text-muted: #4A554F;
+    --brand: #1F4633;
+    --on-brand: #FFFFFF;
+    --header: #12271D;
+    --on-header: #E8F1EC;
+    --accent-soft: #DCE9DF;
+    --line: #D8DFD9;
+    --field-border: #767F7A;
+    --danger: #B3271E;
+    --focus: #B3271E;
+    --focus-on-header: #B4F5DC;
+    --brand-hover: #173626;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-12: 48px;
+    --radius-control: 10px;
+    --radius-card: 20px;
+    --gutter: 20px;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-code: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0D1411;
+      --surface: #151F1A;
+      --text: #E8F1EC;
+      --text-muted: #A5B5AD;
+      --brand: #7ECBA8;
+      --on-brand: #0D1411;
+      --header: #0A120F;
+      --on-header: #E8F1EC;
+      --accent-soft: #223B2D;
+      --line: #34473B;
+      --field-border: #8D9E94;
+      --danger: #F08A7C;
+      --focus: #B4F5DC;
+      --focus-on-header: #B4F5DC;
+      --brand-hover: #9BDABD;
+    }
+  }
+  @media (min-width: 768px) {
+    :root { --gutter: 32px; }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scroll-padding-top: 16px; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 1rem;
+    line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+  h1, h2, h3, p, ol, ul, dl, dd, table, fieldset, legend { margin: 0; padding: 0; }
+  ol, ul { list-style: none; }
+
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  .meldung:focus { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+  a { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  a:hover { text-decoration-thickness: 2px; }
+
+  code, .code {
+    font-family: var(--font-code);
+    font-size: .9375rem;
+    hyphens: manual;
+    overflow-wrap: anywhere;
+  }
+
+  .nur-vorlesen {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+
+  .sprung {
+    position: absolute; left: var(--gutter); top: -200px; z-index: 2;
+    display: inline-flex; align-items: center; min-height: 48px; padding: 0 var(--space-4);
+    background: var(--surface); color: var(--brand); font-weight: 600;
+    border: 2px solid var(--brand); border-radius: var(--radius-control);
+  }
+  .sprung:focus { top: var(--space-2); outline-color: var(--focus-on-header); }
+
+  /* Shell */
+  .kopf { background: var(--header); color: var(--on-header); }
+  .kopf-innen {
+    max-width: 1144px; margin: 0 auto; padding: var(--space-3) var(--gutter);
+    min-height: 64px; display: flex; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; gap: var(--space-1) var(--space-6);
+  }
+  .marke { font-size: 1.125rem; font-weight: 700; letter-spacing: .01em; }
+  .kopf-konto { font-size: .875rem; }
+
+  .inhalt { max-width: 1144px; margin: 0 auto; padding: var(--space-6) var(--gutter) var(--space-12); }
+  .inhalt > * + * { margin-top: var(--space-6); }
+
+  /* Prototype switch: not part of the product UI */
+  .prototyp {
+    border: 1px dashed var(--field-border); border-radius: var(--radius-card);
+    padding: var(--space-4) var(--space-4) var(--space-4);
+  }
+  .prototyp legend { padding: 0 var(--space-2); font-weight: 700; font-size: .875rem; color: var(--text-muted); }
+  .prototyp-wahl { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin-top: var(--space-1); }
+  .wahl {
+    display: flex; align-items: center; gap: var(--space-3); min-height: 48px;
+    padding: var(--space-2) var(--space-4); flex: 1 1 280px;
+    background: var(--surface); border: 1px solid var(--field-border); border-radius: var(--radius-control);
+    cursor: pointer;
+  }
+  .wahl input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--brand); }
+  .wahl:has(input:checked) { border: 2px solid var(--brand); padding: 7px 15px; background: var(--accent-soft); font-weight: 600; }
+  .wahl:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 3px; }
+  .wahl input:focus-visible { outline: none; }
+  .prototyp-notiz { margin-top: var(--space-3); font-size: .875rem; color: var(--text-muted); }
+
+  /* Chat */
+  .titel { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-6); }
+  h1 { font-size: 1.5rem; line-height: 1.25; font-weight: 700; }
+  .titel p { font-size: .875rem; color: var(--text-muted); max-width: 70ch; }
+
+  .verlauf > li + li { margin-top: var(--space-3); }
+  .beitrag {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card);
+    padding: var(--space-4) var(--space-6); max-width: 76ch;
+  }
+  .beitrag-eigen { background: var(--accent-soft); border-color: var(--accent-soft); margin-left: auto; }
+  .beitrag h3 { font-size: .875rem; font-weight: 700; color: var(--text-muted); }
+  .beitrag-eigen h3 { color: var(--text); }
+  .beitrag-text { margin-top: var(--space-1); white-space: pre-line; }
+  .beitrag-hinweis { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--field-border); font-size: .875rem; }
+  .beitrag:not(.beitrag-eigen) .beitrag-hinweis { border-top-color: var(--line); color: var(--text-muted); }
+  .platzhalter {
+    font-family: var(--font-code); font-size: .9375rem; padding: 0 var(--space-1);
+    border: 1px solid var(--field-border); border-radius: 4px; white-space: nowrap;
+  }
+
+  /* Blocked / unavailable message */
+  .meldung {
+    background: var(--surface); border: 2px solid var(--danger); border-radius: var(--radius-card);
+    padding: var(--space-6);
+  }
+  .meldung-stoerung { border-color: var(--field-border); border-style: solid; }
+  .meldung-raster { display: grid; gap: var(--space-6); }
+  @media (min-width: 960px) {
+    .meldung { padding: var(--space-8); }
+    .meldung-raster { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--space-8); }
+    .meldung-angaben { border-left: 1px solid var(--line); padding-left: var(--space-8); }
+  }
+  @media (max-width: 959px) {
+    .meldung-angaben { border-top: 1px solid var(--line); padding-top: var(--space-6); }
+  }
+  @media (max-width: 480px) {
+    .meldung { padding: var(--space-4) var(--space-4) var(--space-6); }
+    .beitrag { padding: var(--space-4); }
+  }
+
+  .status {
+    display: flex; align-items: center; gap: var(--space-2);
+    font-size: .875rem; font-weight: 700; color: var(--danger);
+  }
+  .meldung-stoerung .status { color: var(--text); }
+  .status svg { width: 24px; height: 24px; flex: none; }
+  .meldung h2 { margin-top: var(--space-2); font-size: 1.5rem; line-height: 1.25; font-weight: 700; max-width: 30ch; }
+  .meldung h3 { margin-top: var(--space-4); font-size: 1rem; font-weight: 700; }
+  .meldung-text p, .meldung-text ol { max-width: 62ch; }
+  .schritte { counter-reset: schritt; }
+  .schritte li { counter-increment: schritt; position: relative; padding-left: var(--space-8); }
+  .schritte li + li { margin-top: var(--space-2); }
+  .schritte li::before {
+    content: counter(schritt) "."; position: absolute; left: 0; top: 0;
+    font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+
+  .meldung-angaben h3 { margin-top: 0; }
+  .kategorien { width: 100%; margin-top: var(--space-3); border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .kategorien caption { text-align: left; font-size: .875rem; color: var(--text-muted); padding-bottom: var(--space-1); }
+  .kategorien th, .kategorien td { text-align: left; vertical-align: top; padding: var(--space-2) 0; border-top: 1px solid var(--line); font-weight: 400; }
+  .kategorien thead th { border-top: 0; font-size: .875rem; font-weight: 700; color: var(--text-muted); }
+  .kategorien .zahl { text-align: right; padding-left: var(--space-4); white-space: nowrap; }
+  .kategorien tbody .zahl { font-weight: 700; }
+  .keine-angabe { margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px dashed var(--field-border); border-radius: var(--radius-control); }
+  .keine-angabe strong { display: block; }
+  .klein { margin-top: var(--space-2); font-size: .875rem; color: var(--text-muted); }
+
+  .angaben { margin-top: var(--space-4); border-top: 1px solid var(--line); }
+  .angaben div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+  .angaben dt { font-size: .875rem; color: var(--text-muted); }
+  .angaben dd { font-variant-numeric: tabular-nums; }
+
+  .aktionen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-6); }
+  .aktionen-status { margin-top: var(--space-2); font-size: .875rem; color: var(--text-muted); }
+  .aktionen-status:empty { margin-top: 0; }
+
+  .knopf {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 48px; padding: var(--space-2) var(--space-6);
+    font: inherit; font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none;
+    border-radius: var(--radius-control); border: 2px solid var(--brand); cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+  .knopf-haupt { background: var(--brand); color: var(--on-brand); }
+  .knopf-haupt:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+  .knopf-neben { background: transparent; color: var(--brand); }
+  .knopf-neben:hover { background: var(--accent-soft); }
+
+  /* Composer */
+  .eingabe {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card);
+    padding: var(--space-6);
+  }
+  @media (max-width: 480px) { .eingabe { padding: var(--space-4); } }
+  .eingabe h2 { font-size: 1.125rem; font-weight: 700; }
+  .feld { margin-top: var(--space-4); }
+  .feld label { display: block; font-weight: 600; }
+  .feld-hinweis { margin-top: var(--space-1); font-size: .875rem; color: var(--text-muted); }
+  .feld-fehler {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4);
+    margin-top: var(--space-1);
+  }
+  .feld-fehler strong { color: var(--danger); }
+  .feld-fehler-stoerung strong { color: var(--text); }
+  .feld-fehler a { display: inline-flex; align-items: center; min-height: 48px; font-weight: 600; }
+  select, textarea {
+    display: block; width: 100%; margin-top: var(--space-1);
+    font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--field-border); border-radius: var(--radius-control);
+  }
+  select { min-height: 48px; padding: 0 var(--space-3); max-width: 360px; }
+  textarea { min-height: 168px; padding: var(--space-3); line-height: 1.5; resize: vertical; }
+  textarea[aria-invalid="true"] { border: 2px solid var(--danger); padding: 11px; }
+  .eingabe-fuss { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); margin-top: var(--space-3); }
+  .eingabe-fuss p { font-size: .875rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .eingabe-fuss .knopf { min-width: 160px; }
+  @media (max-width: 480px) {
+    select { max-width: none; }
+    textarea { min-height: 264px; }
+    .eingabe-fuss .knopf, .aktionen .knopf { width: 100%; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body data-variante="policy">
+<a class="sprung" href="#inhalt">Zum Inhalt springen</a>
+
+<header class="kopf">
+  <div class="kopf-innen">
+    <span class="marke">Gateway AI</span>
+    <span class="kopf-konto">Muster AG (Demo), angemeldet als Demo Person</span>
+  </div>
+</header>
+
+<main class="inhalt" id="inhalt" tabindex="-1">
+
+  <fieldset class="prototyp">
+    <legend>Prototyp: Variante der Meldung</legend>
+    <div class="prototyp-wahl">
+      <label class="wahl">
+        <input type="radio" name="variante" value="policy" checked>
+        <span>Sperre durch Richtlinie <span class="code">(403 POLICY_BLOCKED)</span></span>
+      </label>
+      <label class="wahl">
+        <input type="radio" name="variante" value="unavailable">
+        <span>Prüfung nicht verfügbar <span class="code">(503 PRIVACY_UNAVAILABLE)</span></span>
+      </label>
+    </div>
+    <p class="prototyp-notiz">Dieser Umschalter gehört zum Prototyp, nicht zum Produkt. Alle Angaben sind synthetisch. «Senden» zeigt immer die gewählte Variante; es besteht keine Verbindung zu einem Anbieter.</p>
+  </fieldset>
+
+  <div class="titel">
+    <h1>Webchat</h1>
+    <p>Der Verlauf liegt nur im Arbeitsspeicher dieses Browser-Tabs. Neuladen, Schliessen oder Abmelden löscht ihn. Originaltexte können trotzdem auf Ihrem Gerät vorhanden sein, zum Beispiel in der Zwischenablage.</p>
+  </div>
+
+  <section aria-labelledby="verlauf-titel">
+    <h2 class="nur-vorlesen" id="verlauf-titel">Verlauf</h2>
+    <ol class="verlauf">
+      <li>
+        <article class="beitrag beitrag-eigen">
+          <h3>Sie, 13:58</h3>
+          <p class="beitrag-text">Formuliere eine kurze Terminbestätigung an Demo Person für Donnerstag, 14 Uhr.</p>
+          <p class="beitrag-hinweis">Vor dem Versand ersetzt: Personennamen 1. Die Erkennung ist nicht lückenlos.</p>
+        </article>
+      </li>
+      <li>
+        <article class="beitrag">
+          <h3>Modell approved-general, 13:58</h3>
+          <p class="beitrag-text">Guten Tag <span class="platzhalter">[PERSON_1]</span>
+
+Gerne bestätige ich Ihnen den Termin vom Donnerstag um 14 Uhr.
+
+Freundliche Grüsse</p>
+          <p class="beitrag-hinweis">Angaben in eckigen Klammern sind Platzhalter. Die Originalwerte werden nicht wieder eingesetzt.</p>
+        </article>
+      </li>
+    </ol>
+  </section>
+
+  <!-- Variant 1: 403 POLICY_BLOCKED, stage input -->
+  <section class="meldung" id="meldung-policy" tabindex="-1" aria-labelledby="titel-policy">
+    <div class="meldung-raster">
+      <div class="meldung-text">
+        <div role="alert" aria-live="assertive" aria-atomic="true">
+        <p class="status">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M5.8 5.8l12.4 12.4"/></svg>
+          <span>Gesperrt durch Richtlinie, 14:02</span>
+        </p>
+        <h2 id="titel-policy">Nicht gesendet: Ihre Organisation sperrt diese Art von Inhalt.</h2>
+        </div>
+
+        <h3>Was ist passiert</h3>
+        <p>Die lokale Prüfung hat in Ihrer Nachricht Angaben aus 2 Kategorien erkannt, die Ihre Organisation für dieses Modell sperrt.</p>
+
+        <h3>Was das bedeutet</h3>
+        <p>Es wurde nichts an einen Anbieter übermittelt. Die Sperre lässt sich im Chat nicht aufheben. Ihr Text steht unverändert im Eingabefeld. Die gesperrte Nachricht wird bei der nächsten Anfrage nicht mitgesendet.</p>
+
+        <h3>Was Sie jetzt tun können</h3>
+        <ol class="schritte">
+          <li>Entfernen oder verallgemeinern Sie die betroffenen Angaben im Eingabefeld.</li>
+          <li>Senden Sie den Text erneut. Er wird vor dem Versand neu geprüft.</li>
+          <li>Halten Sie die Sperre für unbegründet, wenden Sie sich an die Person, die in Ihrer Organisation für Richtlinien zuständig ist. Nennen Sie die Referenz, nicht den Text.</li>
+        </ol>
+      </div>
+
+      <div class="meldung-angaben">
+        <h3>Angaben zur Sperre</h3>
+        <table class="kategorien">
+          <caption>Erkannte gesperrte Kategorien</caption>
+          <thead>
+            <tr><th scope="col">Kategorie</th><th scope="col" class="zahl">Anzahl</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Behördliche Identifikatoren (z. B. AHV-Nummer)</th><td class="zahl">1</td></tr>
+            <tr><th scope="row">Besonders schützenswerte Angaben</th><td class="zahl">1</td></tr>
+          </tbody>
+        </table>
+        <p class="klein">Die Meldung nennt nur Bezeichnung und Anzahl. Fundstellen und Werte werden weder angezeigt noch protokolliert.</p>
+        <dl class="angaben">
+          <div><dt>Richtlinie</dt><dd>Version 12</dd></div>
+          <div><dt>Code</dt><dd class="code">403 POLICY_BLOCKED</dd></div>
+          <div><dt>Referenz für den Support</dt><dd class="code" id="ref-policy">req_demo4c1e8a2f</dd></div>
+        </dl>
+        <p class="klein">Die Referenz enthält keine Inhalte Ihrer Nachricht. Geben Sie dem Support nur die Referenz weiter, nicht den Text.</p>
+      </div>
+    </div>
+    <div class="aktionen">
+      <button type="button" class="knopf knopf-haupt" id="bearbeiten-policy" data-zum-feld>Text bearbeiten</button>
+      <button type="button" class="knopf knopf-neben" data-kopieren="ref-policy" data-status="status-policy">Referenz kopieren</button>
+    </div>
+    <p class="aktionen-status" id="status-policy" role="status" aria-live="polite"></p>
+  </section>
+
+  <!-- Variant 2: 503 PRIVACY_UNAVAILABLE, nothing dispatched -->
+  <section class="meldung meldung-stoerung" id="meldung-unavailable" tabindex="-1" aria-labelledby="titel-unavailable" hidden>
+    <div class="meldung-raster">
+      <div class="meldung-text">
+        <div role="alert" aria-live="assertive" aria-atomic="true">
+        <p class="status">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.5L2.5 20h19L12 3.5z"/><path d="M12 10v4.5"/><path d="M12 17.2v.1"/></svg>
+          <span>Prüfung nicht verfügbar, 14:02</span>
+        </p>
+        <h2 id="titel-unavailable">Nicht gesendet: Die lokale Prüfung ist zurzeit nicht verfügbar.</h2>
+        </div>
+
+        <h3>Was ist passiert</h3>
+        <p>Die lokale Datenschutzprüfung konnte Ihre Nachricht nicht bearbeiten, zum Beispiel wegen eines Ausfalls oder einer Überlastung. Ihre Nachricht wurde deshalb nicht geprüft.</p>
+
+        <h3>Was das bedeutet</h3>
+        <p>Ohne abgeschlossene Prüfung wird nichts übermittelt. Es wurde nichts an einen Anbieter gesendet. Ihr Text steht unverändert im Eingabefeld.</p>
+
+        <h3>Was Sie jetzt tun können</h3>
+        <ol class="schritte">
+          <li>Senden Sie die Nachricht in einigen Minuten erneut.</li>
+          <li>Laden Sie die Seite in der Zwischenzeit nicht neu. Dabei gehen Verlauf und Text verloren.</li>
+          <li>Besteht die Störung weiter, wenden Sie sich mit der Referenz an die IT-Verantwortlichen Ihrer Organisation.</li>
+        </ol>
+      </div>
+
+      <div class="meldung-angaben">
+        <h3>Angaben zur Störung</h3>
+        <p class="keine-angabe"><strong>Erkannte Kategorien: keine Angabe</strong> Die Prüfung wurde nicht abgeschlossen.</p>
+        <dl class="angaben">
+          <div><dt>Richtlinie</dt><dd>Version 12</dd></div>
+          <div><dt>Code</dt><dd class="code">503 PRIVACY_UNAVAILABLE</dd></div>
+          <div><dt>Referenz für den Support</dt><dd class="code" id="ref-unavailable">req_demo9b7d3e05</dd></div>
+        </dl>
+        <p class="klein">Die Referenz enthält keine Inhalte Ihrer Nachricht. Geben Sie dem Support nur die Referenz weiter, nicht den Text.</p>
+      </div>
+    </div>
+    <div class="aktionen">
+      <button type="button" class="knopf knopf-haupt" id="bearbeiten-unavailable" data-zum-feld>Zum Eingabefeld</button>
+      <button type="button" class="knopf knopf-neben" data-kopieren="ref-unavailable" data-status="status-unavailable">Referenz kopieren</button>
+    </div>
+    <p class="aktionen-status" id="status-unavailable" role="status" aria-live="polite"></p>
+  </section>
+
+  <form class="eingabe" id="eingabe" aria-labelledby="eingabe-titel" novalidate>
+    <h2 id="eingabe-titel">Neue Nachricht</h2>
+
+    <div class="feld">
+      <label for="modell">Modell</label>
+      <select id="modell" name="modell" aria-describedby="modell-hinweis">
+        <option value="approved-general" selected>approved-general</option>
+        <option value="local-general">local-general</option>
+      </select>
+      <p class="feld-hinweis" id="modell-hinweis">Es stehen nur Modelle zur Wahl, die Ihre Organisation freigegeben hat.</p>
+    </div>
+
+    <div class="feld">
+      <label for="nachricht">Ihre Nachricht</label>
+      <p class="feld-fehler" id="fehler-policy">
+        <span><strong>Nicht gesendet.</strong> Der Text enthält Angaben aus gesperrten Kategorien.</span>
+        <a href="#meldung-policy">Zur Meldung</a>
+      </p>
+      <p class="feld-fehler feld-fehler-stoerung" id="fehler-unavailable" hidden>
+        <span><strong>Nicht gesendet.</strong> Die Prüfung war nicht verfügbar. Der Text ist unverändert.</span>
+        <a href="#meldung-unavailable">Zur Meldung</a>
+      </p>
+      <textarea id="nachricht" name="nachricht" rows="6" spellcheck="true" autocomplete="off" aria-invalid="true" aria-describedby="fehler-policy zaehler">Bitte formuliere eine freundliche Rückmeldung an Demo Person. Ihre AHV-Nummer lautet 756.1234.5678.97. Sie fällt wegen einer Rückenoperation bis Ende Januar aus, die Lohnabrechnung soll trotzdem pünktlich kommen.</textarea>
+    </div>
+
+    <div class="eingabe-fuss">
+      <p><span id="zaehler">212 Zeichen</span>. Die Eingabetaste fügt eine Zeile ein. Senden mit der Schaltfläche oder mit Strg + Eingabetaste.</p>
+      <button type="submit" class="knopf knopf-haupt">Senden</button>
+    </div>
+  </form>
+
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var VARIANTS = ['policy', 'unavailable'];
+  var field = document.getElementById('nachricht');
+  var form = document.getElementById('eingabe');
+  var counter = document.getElementById('zaehler');
+  var radios = document.querySelectorAll('input[name="variante"]');
+  var current = 'policy';
+
+  function show(variant) {
+    if (VARIANTS.indexOf(variant) === -1) { variant = 'policy'; }
+    current = variant;
+    VARIANTS.forEach(function (name) {
+      document.getElementById('meldung-' + name).hidden = name !== variant;
+      document.getElementById('fehler-' + name).hidden = name !== variant;
+    });
+    radios.forEach(function (radio) { radio.checked = radio.value === variant; });
+    if (variant === 'policy') { field.setAttribute('aria-invalid', 'true'); } else { field.removeAttribute('aria-invalid'); }
+    field.setAttribute('aria-describedby', 'fehler-' + variant + ' zaehler');
+    document.body.setAttribute('data-variante', variant);
+  }
+
+  function count() {
+    counter.textContent = Array.from(field.value).length + ' Zeichen';
+  }
+
+  radios.forEach(function (radio) {
+    radio.addEventListener('change', function () { if (radio.checked) { show(radio.value); } });
+  });
+
+  document.querySelectorAll('[data-zum-feld]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    });
+  });
+
+  document.querySelectorAll('[data-kopieren]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var reference = document.getElementById(button.getAttribute('data-kopieren')).textContent;
+      var status = document.getElementById(button.getAttribute('data-status'));
+      function done(ok) {
+        status.textContent = ok
+          ? 'Referenz kopiert.'
+          : 'Kopieren war nicht möglich. Bitte markieren Sie die Referenz von Hand.';
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(reference).then(function () { done(true); }, function () { done(false); });
+      } else {
+        done(false);
+      }
+    });
+  });
+
+  // Static prototype: sending never leaves the page. The message for the chosen variant is shown again.
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    var card = document.getElementById('meldung-' + current);
+    card.hidden = true;
+    window.requestAnimationFrame(function () { card.hidden = false; card.focus(); });
+  });
+
+  field.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); form.requestSubmit(); }
+  });
+  field.addEventListener('input', count);
+
+  show(window.location.hash === '#unavailable' ? 'unavailable' : 'policy');
+  count();
+})();
+</script>
+</body>
+</html>

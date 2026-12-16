@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:gateway-ai:schema:audit-event:1",
+  "title": "Gateway AI request audit event",
+  "description": "Metadata-only audit event of the data plane (one row of request_events). Draft for the concept phase. No field may carry raw text, match text, prompt hashes, headers or query strings.",
+  "oneOf": [
+    { "$ref": "#/$defs/startedEvent" },
+    { "$ref": "#/$defs/egressAuthorizedEvent" },
+    { "$ref": "#/$defs/completedEvent" },
+    { "$ref": "#/$defs/reconciledEvent" }
+  ],
+  "$defs": {
+    "uuid": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "utcTimestamp": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$" },
+    "schemaVersion": { "const": 1 },
+    "actorType": { "enum": ["user", "service_account"] },
+    "actorRef": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "actorKeyVersion": { "type": "integer", "minimum": 1, "maximum": 32767 },
+    "policyVersion": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "engineRelease": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$" },
+    "egressDecision": { "enum": ["allow", "pseudonymize", "redact"] },
+    "decision": { "enum": ["allow", "pseudonymize", "redact", "block"] },
+    "count": { "type": "integer", "minimum": 1, "maximum": 999999 },
+    "categoryCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "SECRET": { "$ref": "#/$defs/count" },
+        "HIGH_RISK": { "$ref": "#/$defs/count" },
+        "CH_AHV": { "$ref": "#/$defs/count" },
+        "CH_ID": { "$ref": "#/$defs/count" },
+        "IBAN": { "$ref": "#/$defs/count" },
+        "CARD": { "$ref": "#/$defs/count" },
+        "ACCOUNT": { "$ref": "#/$defs/count" },
+        "EMAIL": { "$ref": "#/$defs/count" },
+        "PHONE": { "$ref": "#/$defs/count" },
+        "ADDRESS": { "$ref": "#/$defs/count" },
+        "PERSON": { "$ref": "#/$defs/count" },
+        "CONFIDENTIAL": { "$ref": "#/$defs/count" },
+        "UNKNOWN": { "$ref": "#/$defs/count" }
+      }
+    },
+    "latencyMs": { "type": "integer", "minimum": 0, "maximum": 600000 },
+    "tokenCount": { "type": "integer", "minimum": 0, "maximum": 10000000 },
+    "costMicros": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "reasonRejected": { "enum": ["schema_invalid", "payload_too_large", "limit_exceeded", "rate_limited", "budget_exceeded", "route_not_approved", "scope_denied"] },
+    "reasonBlockedInput": { "enum": ["policy_block", "language_unsupported", "uncertain_classification", "encoded_content_unanalyzable", "transform_ambiguous", "egress_recheck_failed"] },
+    "reasonPrivacyUnavailable": { "enum": ["policy_unavailable", "detector_timeout", "detector_unavailable", "detector_invalid_result", "offset_mapping_failed"] },
+    "reasonProviderError": { "enum": ["provider_http_error", "provider_rate_limited", "provider_invalid_response", "provider_connection_failed"] },
+    "reasonProviderTimeout": { "enum": ["provider_timeout"] },
+    "reasonBlockedOutput": { "enum": ["output_sensitive_data", "output_unsupported_type", "output_schema_invalid", "output_filter_failed"] },
+    "reasonInternalError": { "enum": ["audit_start_failed", "internal_failure"] },
+    "reasonReconciled": { "enum": ["start_without_completion", "egress_without_completion"] },
+
+    "startedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "id", "created_at", "tenant_id", "request_id", "event_type", "actor_type", "actor_ref", "actor_key_version", "status", "engine_release"],
+      "properties": {
+        "schema_version": { "$ref": "#/$defs/schemaVersion" },
+        "id": { "$ref": "#/$defs/uuid" },
+        "created_at": { "$ref": "#/$defs/utcTimestamp" },
+        "tenant_id": { "$ref": "#/$defs/uuid" },
+        "request_id": { "$ref": "#/$defs/uuid" },
+        "event_type": { "const": "started" },
+        "actor_type": { "$ref": "#/$defs/actorType" },
+        "actor_ref": { "$ref": "#/$defs/actorRef" },
+        "actor_key_version": { "$ref": "#/$defs/actorKeyVersion" },
+        "status": { "const": "received" },
+        "engine_release": { "$ref": "#/$defs/engineRelease" }
+      }
+    },
+
+    "egressAuthorizedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "id", "created_at", "tenant_id", "request_id", "event_type", "actor_type", "actor_ref", "actor_key_version", "policy_id", "policy_version", "route_id", "decision", "status", "input_category_counts", "engine_release"],
+      "properties": {
+        "schema_version": { "$ref": "#/$defs/schemaVersion" },
+        "id": { "$ref": "#/$defs/uuid" },
+        "created_at": { "$ref": "#/$defs/utcTimestamp" },
+        "tenant_id": { "$ref": "#/$defs/uuid" },
+        "request_id": { "$ref": "#/$defs/uuid" },
+        "event_type": { "const": "egress_authorized" },
+        "actor_type": { "$ref": "#/$defs/actorType" },
+        "actor_ref": { "$ref": "#/$defs/actorRef" },
+        "actor_key_version": { "$ref": "#/$defs/actorKeyVersion" },
+        "policy_id": { "$ref": "#/$defs/uuid" },
+        "policy_version": { "$ref": "#/$defs/policyVersion" },
+        "route_id": { "$ref": "#/$defs/uuid" },
+        "decision": { "$ref": "#/$defs/egressDecision" },
+        "status": { "const": "egress_authorized" },
+        "input_category_counts": { "$ref": "#/$defs/categoryCounts" },
+        "latency_ms": { "$ref": "#/$defs/latencyMs" },
+        "engine_release": { "$ref": "#/$defs/engineRelease" }
+      }
+    },
+
+    "completedEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "id", "created_at", "tenant_id", "request_id", "event_type", "actor_type", "actor_ref", "actor_key_version", "status", "input_category_counts", "latency_ms", "engine_release"],
+      "properties": {
+        "schema_version": { "$ref": "#/$defs/schemaVersion" },
+        "id": { "$ref": "#/$defs/uuid" },
+        "created_at": { "$ref": "#/$defs/utcTimestamp" },
+        "tenant_id": { "$ref": "#/$defs/uuid" },
+        "request_id": { "$ref": "#/$defs/uuid" },
+        "event_type": { "const": "completed" },
+        "actor_type": { "$ref": "#/$defs/actorType" },
+        "actor_ref": { "$ref": "#/$defs/actorRef" },
+        "actor_key_version": { "$ref": "#/$defs/actorKeyVersion" },
+        "policy_id": { "$ref": "#/$defs/uuid" },
+        "policy_version": { "$ref": "#/$defs/policyVersion" },
+        "route_id": { "$ref": "#/$defs/uuid" },
+        "decision": { "$ref": "#/$defs/decision" },
+        "status": { "enum": ["succeeded", "blocked_input", "blocked_output", "rejected", "provider_error", "provider_timeout", "privacy_unavailable", "internal_error"] },
+        "reason_code": { "type": "string" },
+        "input_category_counts": { "$ref": "#/$defs/categoryCounts" },
+        "output_category_counts": { "$ref": "#/$defs/categoryCounts" },
+        "latency_ms": { "$ref": "#/$defs/latencyMs" },
+        "provider_latency_ms": { "$ref": "#/$defs/latencyMs" },
+        "tokens_in": { "$ref": "#/$defs/tokenCount" },
+        "tokens_out": { "$ref": "#/$defs/tokenCount" },
+        "estimated_cost_micros": { "$ref": "#/$defs/costMicros" },
+        "currency": { "$ref": "#/$defs/currency" },
+        "engine_release": { "$ref": "#/$defs/engineRelease" }
+      },
+      "dependentRequired": {
+        "estimated_cost_micros": ["currency"],
+        "currency": ["estimated_cost_micros"],
+        "policy_version": ["policy_id"],
+        "policy_id": ["policy_version"]
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "succeeded" } } },
+          "then": {
+            "required": ["policy_id", "policy_version", "route_id", "decision", "output_category_counts", "provider_latency_ms"],
+            "properties": { "decision": { "$ref": "#/$defs/egressDecision" }, "reason_code": false }
+          },
+          "else": { "required": ["reason_code"] }
+        },
+        {
+          "if": { "properties": { "status": { "enum": ["blocked_input", "rejected", "privacy_unavailable"] } } },
+          "then": {
+            "properties": { "output_category_counts": false, "provider_latency_ms": false, "tokens_in": false, "tokens_out": false, "estimated_cost_micros": false, "currency": false }
+          }
+        },
+        {
+          "if": { "properties": { "status": { "const": "rejected" } } },
+          "then": { "properties": { "decision": false, "reason_code": { "$ref": "#/$defs/reasonRejected" }, "input_category_counts": { "maxProperties": 0 } } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "privacy_unavailable" } } },
+          "then": { "properties": { "decision": false, "reason_code": { "$ref": "#/$defs/reasonPrivacyUnavailable" }, "input_category_counts": { "maxProperties": 0 } } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "blocked_input" } } },
+          "then": {
+            "required": ["policy_id", "policy_version", "decision"],
+            "properties": { "decision": { "const": "block" }, "reason_code": { "$ref": "#/$defs/reasonBlockedInput" } }
+          }
+        },
+        {
+          "if": { "properties": { "status": { "enum": ["provider_error", "provider_timeout", "blocked_output"] } } },
+          "then": {
+            "required": ["policy_id", "policy_version", "route_id", "decision"],
+            "properties": { "decision": { "$ref": "#/$defs/egressDecision" } }
+          }
+        },
+        {
+          "if": { "properties": { "status": { "const": "provider_error" } } },
+          "then": { "properties": { "reason_code": { "$ref": "#/$defs/reasonProviderError" }, "output_category_counts": false } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "provider_timeout" } } },
+          "then": { "properties": { "reason_code": { "$ref": "#/$defs/reasonProviderTimeout" }, "output_category_counts": false } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "blocked_output" } } },
+          "then": {
+            "properties": { "reason_code": { "$ref": "#/$defs/reasonBlockedOutput" } },
+            "allOf": [
+              {
+                "if": { "properties": { "reason_code": { "const": "output_filter_failed" } } },
+                "then": { "properties": { "output_category_counts": false } }
+              },
+              {
+                "if": { "properties": { "reason_code": { "const": "output_sensitive_data" } } },
+                "then": { "required": ["output_category_counts"], "properties": { "output_category_counts": { "minProperties": 1 } } }
+              }
+            ]
+          }
+        },
+        {
+          "if": { "properties": { "status": { "const": "internal_error" } } },
+          "then": { "properties": { "reason_code": { "$ref": "#/$defs/reasonInternalError" } } }
+        }
+      ]
+    },
+
+    "reconciledEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "id", "created_at", "tenant_id", "request_id", "event_type", "actor_type", "actor_ref", "actor_key_version", "status", "reason_code", "engine_release"],
+      "properties": {
+        "schema_version": { "$ref": "#/$defs/schemaVersion" },
+        "id": { "$ref": "#/$defs/uuid" },
+        "created_at": { "$ref": "#/$defs/utcTimestamp" },
+        "tenant_id": { "$ref": "#/$defs/uuid" },
+        "request_id": { "$ref": "#/$defs/uuid" },
+        "event_type": { "const": "reconciled" },
+        "actor_type": { "$ref": "#/$defs/actorType" },
+        "actor_ref": { "$ref": "#/$defs/actorRef" },
+        "actor_key_version": { "$ref": "#/$defs/actorKeyVersion" },
+        "policy_id": { "$ref": "#/$defs/uuid" },
+        "policy_version": { "$ref": "#/$defs/policyVersion" },
+        "route_id": { "$ref": "#/$defs/uuid" },
+        "status": { "enum": ["abandoned", "outcome_unknown"] },
+        "reason_code": { "$ref": "#/$defs/reasonReconciled" },
+        "engine_release": { "$ref": "#/$defs/engineRelease" }
+      },
+      "dependentRequired": { "policy_version": ["policy_id"], "policy_id": ["policy_version"] },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "abandoned" } } },
+          "then": { "properties": { "reason_code": { "const": "start_without_completion" }, "policy_id": false, "policy_version": false, "route_id": false } },
+          "else": { "required": ["policy_id", "policy_version", "route_id"], "properties": { "reason_code": { "const": "egress_without_completion" } } }
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "schema_version": 1,
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "created_at": "2026-12-14T09:15:00.120000Z",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "request_id": "00000000-0000-4000-8000-000000000101",
+      "event_type": "started",
+      "actor_type": "user",
+      "actor_ref": "00112233445566778899aabbccddeeff",
+      "actor_key_version": 1,
+      "status": "received",
+      "engine_release": "0.1.0-synthetic"
+    },
+    {
+      "schema_version": 1,
+      "id": "00000000-0000-4000-8000-0000000000a2",
+      "created_at": "2026-12-14T09:15:01.480000Z",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "request_id": "00000000-0000-4000-8000-000000000101",
+      "event_type": "egress_authorized",
+      "actor_type": "user",
+      "actor_ref": "00112233445566778899aabbccddeeff",
+      "actor_key_version": 1,
+      "policy_id": "00000000-0000-4000-8000-000000000201",
+      "policy_version": 3,
+      "route_id": "00000000-0000-4000-8000-000000000301",
+      "decision": "pseudonymize",
+      "status": "egress_authorized",
+      "input_category_counts": { "PERSON": 1, "EMAIL": 1 },
+      "latency_ms": 1360,
+      "engine_release": "0.1.0-synthetic"
+    },
+    {
+      "schema_version": 1,
+      "id": "00000000-0000-4000-8000-0000000000a3",
+      "created_at": "2026-12-14T09:15:03.900000Z",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "request_id": "00000000-0000-4000-8000-000000000101",
+      "event_type": "completed",
+      "actor_type": "user",
+      "actor_ref": "00112233445566778899aabbccddeeff",
+      "actor_key_version": 1,
+      "policy_id": "00000000-0000-4000-8000-000000000201",
+      "policy_version": 3,
+      "route_id": "00000000-0000-4000-8000-000000000301",
+      "decision": "pseudonymize",
+      "status": "succeeded",
+      "input_category_counts": { "PERSON": 1, "EMAIL": 1 },
+      "output_category_counts": {},
+      "latency_ms": 3780,
+      "provider_latency_ms": 2290,
+      "tokens_in": 28,
+      "tokens_out": 12,
+      "estimated_cost_micros": 420,
+      "currency": "CHF",
+      "engine_release": "0.1.0-synthetic"
+    },
+    {
+      "schema_version": 1,
+      "id": "00000000-0000-4000-8000-0000000000a4",
+      "created_at": "2026-12-14T09:45:00.000000Z",
+      "tenant_id": "00000000-0000-4000-8000-000000000001",
+      "request_id": "00000000-0000-4000-8000-000000000102",
+      "event_type": "reconciled",
+      "actor_type": "service_account",
+      "actor_ref": "ffeeddccbbaa99887766554433221100",
+      "actor_key_version": 1,
+      "policy_id": "00000000-0000-4000-8000-000000000201",
+      "policy_version": 3,
+      "route_id": "00000000-0000-4000-8000-000000000301",
+      "status": "outcome_unknown",
+      "reason_code": "egress_without_completion",
+      "engine_release": "0.1.0-synthetic"
+    }
+  ]
+}

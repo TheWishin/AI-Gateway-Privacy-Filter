@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Probe: Schaltflächen und Links</title>
+<style>
+/* Throwaway spike. Token values copied from the team charter, section 12.
+   Hover/active colors (*-hover, *-active) are a proposal, see the component doc, Ä1. */
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --gw-color-page: #F6F5F0;
+  --gw-color-surface: #FFFFFF;
+  --gw-color-text: #101915;
+  --gw-color-text-muted: #4A554F;
+  --gw-color-brand: #1F4633;
+  --gw-color-on-brand: #FFFFFF;
+  --gw-color-header: #12271D;
+  --gw-color-accent-soft: #DCE9DF;
+  --gw-color-line: #D8DFD9;
+  --gw-color-field-border: #767F7A;
+  --gw-color-danger: #B3271E;
+  --gw-color-focus: #B3271E;
+  --gw-color-on-header: #E8F1EC;
+  --gw-color-on-danger: #FFFFFF;
+  --gw-color-focus-on-header: #B4F5DC;
+  --gw-color-brand-hover: #173828;
+  --gw-color-brand-active: #0F2419;
+  --gw-color-danger-hover: #931F18;
+  --gw-color-danger-active: #76180F;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --gw-color-page: #0D1411;
+    --gw-color-surface: #151F1A;
+    --gw-color-text: #E8F1EC;
+    --gw-color-text-muted: #A5B5AD;
+    --gw-color-brand: #7ECBA8;
+    --gw-color-on-brand: #0D1411;
+    --gw-color-header: #0A120F;
+    --gw-color-accent-soft: #223B2D;
+    --gw-color-line: #34473B;
+    --gw-color-field-border: #8D9E94;
+    --gw-color-danger: #F08A7C;
+    --gw-color-focus: #B4F5DC;
+    --gw-color-on-header: #E8F1EC;
+    --gw-color-on-danger: #0D1411;
+    --gw-color-focus-on-header: #B4F5DC;
+    --gw-color-brand-hover: #9AD8BC;
+    --gw-color-brand-active: #B6E5CF;
+    --gw-color-danger-hover: #F4A497;
+    --gw-color-danger-active: #F8BDB3;
+  }
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --gw-color-page: #0D1411;
+  --gw-color-surface: #151F1A;
+  --gw-color-text: #E8F1EC;
+  --gw-color-text-muted: #A5B5AD;
+  --gw-color-brand: #7ECBA8;
+  --gw-color-on-brand: #0D1411;
+  --gw-color-header: #0A120F;
+  --gw-color-accent-soft: #223B2D;
+  --gw-color-line: #34473B;
+  --gw-color-field-border: #8D9E94;
+  --gw-color-danger: #F08A7C;
+  --gw-color-focus: #B4F5DC;
+  --gw-color-on-header: #E8F1EC;
+  --gw-color-on-danger: #0D1411;
+  --gw-color-focus-on-header: #B4F5DC;
+  --gw-color-brand-hover: #9AD8BC;
+  --gw-color-brand-active: #B6E5CF;
+  --gw-color-danger-hover: #F4A497;
+  --gw-color-danger-active: #F8BDB3;
+}
+:root {
+  --gw-font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --gw-size-control-min: 48px;
+  --gw-radius-control: 10px;
+  --gw-radius-card: 20px;
+  --gw-border-control: 2px;
+  --gw-focus-width: 3px;
+  --gw-focus-offset: 3px;
+  --gw-motion-fast: 120ms;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--gw-font-sans);
+  font-size: 1rem;
+  line-height: 1.5;
+  background: var(--gw-color-page);
+  color: var(--gw-color-text);
+}
+main { max-width: 1200px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 48px 0 12px; }
+h3 { font-size: 1rem; font-weight: 700; margin: 24px 0 8px; }
+p { margin: 0 0 12px; max-width: 70ch; }
+.muted { color: var(--gw-color-text-muted); font-size: .875rem; }
+.theme { background: var(--gw-color-page); color: var(--gw-color-text); padding: 20px; border: 1px solid var(--gw-color-field-border); border-radius: var(--gw-radius-card); }
+.card { background: var(--gw-color-surface); border: 2px solid var(--gw-color-field-border); border-radius: var(--gw-radius-card); padding: 24px; max-width: 640px; }
+.states { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 16px 12px; }
+.states li { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 6px; }
+.states .cap { font-size: .875rem; color: var(--gw-color-text-muted); }
+.bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
+@media (max-width: 767px) { .bar--stack { flex-direction: column; align-items: stretch; } }
+
+/* Button */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: var(--gw-size-control-min); min-width: var(--gw-size-control-min);
+  padding: 8px 20px; margin: 0;
+  border: var(--gw-border-control) solid transparent; border-radius: var(--gw-radius-control);
+  background: transparent; color: var(--gw-color-brand);
+  font: inherit; font-size: 1rem; font-weight: 600; line-height: 1.5; text-align: center; text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--gw-motion-fast), border-color var(--gw-motion-fast), color var(--gw-motion-fast);
+}
+.btn svg { width: 20px; height: 20px; flex: none; }
+.btn--primary { background: var(--gw-color-brand); border-color: var(--gw-color-brand); color: var(--gw-color-on-brand); }
+.btn--secondary { border-color: var(--gw-color-brand); }
+.btn--critical { background: var(--gw-color-danger); border-color: var(--gw-color-danger); color: var(--gw-color-on-danger); }
+.btn--icon { padding: 0; width: var(--gw-size-control-min); }
+
+.btn--primary:not([aria-disabled="true"]):hover, .btn--primary.is-hover { background: var(--gw-color-brand-hover); border-color: var(--gw-color-brand-hover); }
+.btn--primary:not([aria-disabled="true"]):active, .btn--primary.is-active { background: var(--gw-color-brand-active); border-color: var(--gw-color-brand-active); }
+.btn--secondary:not([aria-disabled="true"]):hover, .btn--secondary.is-hover,
+.btn--quiet:not([aria-disabled="true"]):hover, .btn--quiet.is-hover { background: var(--gw-color-accent-soft); }
+.btn--secondary:not([aria-disabled="true"]):active, .btn--secondary.is-active { background: var(--gw-color-accent-soft); box-shadow: inset 0 0 0 1px var(--gw-color-brand); }
+.btn--quiet:not([aria-disabled="true"]):active, .btn--quiet.is-active { background: var(--gw-color-accent-soft); border-color: var(--gw-color-brand); }
+.btn--critical:not([aria-disabled="true"]):hover, .btn--critical.is-hover { background: var(--gw-color-danger-hover); border-color: var(--gw-color-danger-hover); }
+.btn--critical:not([aria-disabled="true"]):active, .btn--critical.is-active { background: var(--gw-color-danger-active); border-color: var(--gw-color-danger-active); }
+
+.btn:focus { outline: none; }
+.btn:focus-visible, .btn.is-focus, .link:focus-visible, .link.is-focus {
+  outline: var(--gw-focus-width) solid var(--gw-color-focus);
+  outline-offset: var(--gw-focus-offset);
+}
+
+/* Disabled (not loading): no fill, muted text, dashed border */
+.btn[aria-disabled="true"]:not([data-state="loading"]) {
+  background: transparent; color: var(--gw-color-text-muted);
+  border-color: var(--gw-color-field-border); border-style: dashed; box-shadow: none; cursor: not-allowed;
+}
+
+/* Loading: rest and busy label share one grid cell, width stays stable */
+.lbl { display: inline-grid; }
+.lbl > span { grid-area: 1 / 1; }
+.lbl .busy { visibility: hidden; }
+.btn[data-state="loading"] { cursor: progress; }
+.btn[data-state="loading"] .lbl .rest { visibility: hidden; }
+.btn[data-state="loading"] .lbl .busy { visibility: visible; }
+.spin { display: none; }
+.btn[data-state="loading"] .spin { display: block; animation: gw-spin 1000ms linear infinite; }
+.btn--icon[data-state="loading"] .ico { display: none; }
+@keyframes gw-spin { to { transform: rotate(360deg); } }
+
+/* Text links: always underlined */
+.link {
+  color: var(--gw-color-brand);
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .15em;
+  border-radius: 2px;
+}
+.link:visited { color: var(--gw-color-brand); }
+.link:hover, .link.is-hover { text-decoration-thickness: 2px; }
+.link--standalone { display: inline-flex; align-items: center; min-height: var(--gw-size-control-min); }
+
+.hdr { background: var(--gw-color-header); color: var(--gw-color-on-header); border-radius: var(--gw-radius-card); padding: 4px 20px; display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: center; }
+.hdr .name { font-weight: 700; margin-right: auto; }
+.hdr .link { color: var(--gw-color-on-header); }
+.hdr .link:focus-visible, .hdr .link.is-focus { outline-color: var(--gw-color-focus-on-header); }
+
+.status { border-left: 4px solid var(--gw-color-brand); padding: 8px 12px; margin-top: 12px; background: var(--gw-color-surface); }
+.reason { font-size: .875rem; color: var(--gw-color-text-muted); margin: 6px 0 0; }
+.ref { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.dialog { border: 2px solid var(--gw-color-field-border); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+  .btn[data-state="loading"] .spin { animation: none; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Schaltflächen und Links</h1>
+<p class="muted">Statische Probe des Designsystems von Gateway AI. Alle Inhalte sind synthetisch. Die Zustände Hover, Fokus und gedrückt sind in den Abschnitten 1 und 2 fest dargestellt; Abschnitt 8 enthält echte Schaltflächen zur Tastaturprüfung.</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="10" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 4H5a2 2 0 0 0-2 2v8" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-spin" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="2" opacity=".35"/><path d="M10 3a7 7 0 0 1 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<section aria-labelledby="s1">
+<h2 id="s1">1. Varianten und Zustände, hell</h2>
+<div class="theme" data-theme="light">
+  <h3>Primär</h3>
+  <ul class="states">
+    <li><button type="button" class="btn btn--primary" tabindex="-1">Schlüssel erstellen</button><span class="cap">Ruhe</span></li>
+    <li><button type="button" class="btn btn--primary is-hover" tabindex="-1">Schlüssel erstellen</button><span class="cap">Hover</span></li>
+    <li><button type="button" class="btn btn--primary is-focus" tabindex="-1">Schlüssel erstellen</button><span class="cap">Fokus</span></li>
+    <li><button type="button" class="btn btn--primary is-active" tabindex="-1">Schlüssel erstellen</button><span class="cap">gedrückt</span></li>
+    <li><button type="button" class="btn btn--primary" data-state="loading" aria-disabled="true" tabindex="-1"><svg class="spin" aria-hidden="true" focusable="false"><use href="#i-spin"/></svg><span class="lbl"><span class="rest">Schlüssel erstellen</span><span class="busy">Wird erstellt</span></span></button><span class="cap">lädt</span></li>
+    <li><button type="button" class="btn btn--primary" aria-disabled="true" tabindex="-1">Schlüssel erstellen</button><span class="cap">deaktiviert</span></li>
+  </ul>
+  <h3>Sekundär</h3>
+  <ul class="states">
+    <li><button type="button" class="btn btn--secondary" tabindex="-1">Vorschau anzeigen</button><span class="cap">Ruhe</span></li>
+    <li><button type="button" class="btn btn--secondary is-hover" tabindex="-1">Vorschau anzeigen</button><span class="cap">Hover</span></li>
+    <li><button type="button" class="btn btn--secondary is-focus" tabindex="-1">Vorschau anzeigen</button><span class="cap">Fokus</span></li>
+    <li><button type="button" class="btn btn--secondary is-active" tabindex="-1">Vorschau anzeigen</button><span class="cap">gedrückt</span></li>
+    <li><button type="button" class="btn btn--secondary" data-state="loading" aria-disabled="true" tabindex="-1"><svg class="spin" aria-hidden="true" focusable="false"><use href="#i-spin"/></svg><span class="lbl"><span class="rest">Vorschau anzeigen</span><span class="busy">Vorschau wird erstellt</span></span></button><span class="cap">lädt</span></li>
+    <li><button type="button" class="btn btn--secondary" aria-disabled="true" tabindex="-1">Vorschau anzeigen</button><span class="cap">deaktiviert</span></li>
+  </ul>
+  <h3>Zurückhaltend</h3>
+  <ul class="states">
+    <li><button type="button" class="btn btn--quiet" tabindex="-1">Abbrechen</button><span class="cap">Ruhe</span></li>
+    <li><button type="button" class="btn btn--quiet is-hover" tabindex="-1">Abbrechen</button><span class="cap">Hover</span></li>
+    <li><button type="button" class="btn btn--quiet is-focus" tabindex="-1">Abbrechen</button><span class="cap">Fokus</span></li>
+    <li><button type="button" class="btn btn--quiet is-active" tabindex="-1">Abbrechen</button><span class="cap">gedrückt</span></li>
+    <li><button type="button" class="btn btn--quiet" data-state="loading" aria-disabled="true" tabindex="-1"><svg class="spin" aria-hidden="true" focusable="false"><use href="#i-spin"/></svg><span class="lbl"><span class="rest">Verlauf leeren</span><span class="busy">Wird geleert</span></span></button><span class="cap">lädt</span></li>
+    <li><button type="button" class="btn btn--quiet" aria-disabled="true" tabindex="-1">Abbrechen</button><span class="cap">deaktiviert</span></li>
+  </ul>
+  <h3>Kritisch (nur im Bestätigungsdialog)</h3>
+  <ul class="states">
+    <li><button type="button" class="btn btn--critical" tabindex="-1">Endgültig widerrufen</button><span class="cap">Ruhe</span></li>
+    <li><button type="button" class="btn btn--critical is-hover" tabindex="-1">Endgültig widerrufen</button><span class="cap">Hover</span></li>
+    <li><button type="button" class="btn btn--critical is-focus" tabindex="-1">Endgültig widerrufen</button><span class="cap">Fokus</span></li>
+    <li><button type="button" class="btn btn--critical is-active" tabindex="-1">Endgültig widerrufen</button><span class="cap">gedrückt</span></li>
+    <li><button type="button" class="btn btn--critical" data-state="loading" aria-disabled="true" tabindex="-1"><svg class="spin" aria-hidden="true" focusable="false"><use href="#i-spin"/></svg><span class="lbl"><span class="rest">Endgültig widerrufen</span><span class="busy">Wird widerrufen</span></span></button><span class="cap">lädt</span></li>
+    <li><button type="button" class="btn btn--critical" aria-disabled="true" tabindex="-1">Endgültig widerrufen</button><span class="cap">deaktiviert</span></li>
+  </ul>
+  <h3>Nur Symbol (zugänglicher Name «Antwort kopieren»)</h3>
+  <ul class="states">
+    <li><button type="button" class="btn btn--secondary btn--icon" aria-label="Antwort kopieren" tabindex="-1"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></button><span class="cap">Ruhe</span></li>
+    <li><button type="button" class="btn btn--secondary btn--icon is-hover" aria-label="Antwort kopieren" tabindex="-1"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></button><span class="cap">Hover</span></li>
+    <li><button type="button" class="btn btn--secondary btn--icon is-focus" aria-label="Antwort kopieren" tabindex="-1"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></button><span class="cap">Fokus</span></li>
+    <li><button type="button" class="btn btn--secondary btn--icon is-active" aria-label="Antwort kopieren" tabindex="-1"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></button><span class="cap">gedrückt</span></li>
+    <li><button type="button" class="btn btn--secondary btn--icon" data-state="loading" aria-disabled="true" aria-label="Antwort kopieren" tabindex="-1"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg><svg class="spin" aria-hidden="true" focusable="false"><use href="#i-spin"/></svg></button><span class="cap">lädt</span></li>
+    <li><button type="button" class="btn btn--secondary btn--icon" aria-disabled="true" aria-label="Antwort kopieren" tabindex="-1"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></button><span class="cap">deaktiviert</span></li>
+  </ul>
+</div>
+</section>
+
+<section aria-labelledby="s2">
+<h2 id="s2">2. Varianten und Zustände, dunkel</h2>
+<div class="theme" data-theme="dark">
+  <h3>Primär</h3>
+  <ul class="states">
+    <li><button type="button" class="btn btn--primary" tabindex="-1">Senden</button><span class="cap">Ruhe</span></li>
+    <li><button type="button" class="btn btn--primary is-hover" tabindex="-1">Senden</button><span class="cap">Hover</span></li>
+    <li><button type="button" class="btn btn--primary is-focus" tabindex="-1">Senden</button><span class="cap">Fokus</span></li>
+    <li><button type="button" class="btn btn--primary is-active" tabindex="-1">Senden</button><span class="cap">gedrückt</span></li>
+    <li><button type="button" class="btn btn--primary" data-state="loading" aria-disabled="true" tabindex="-1"><svg class="spin" aria-hidden="true" focusable="false"><use href="#i-spin"/></svg><span class="lbl"><span class="rest">Senden</span><span class="busy">Wird gesendet</span></span></button><span class="cap">lädt</span></li>
+    <li><button type="button" class="btn btn--primary" aria-disabled="true" tabindex="-1">Senden</button><span class="cap">deaktiviert</span></li>
+  </ul>
+  <h3>Sekundär</h3>
+  <ul class="states">
+    <li><button type="button" class="btn btn--secondary" tabindex="-1">Widerrufen</button><span class="cap">Ruhe</span></li>
+    <li><button type="button" class="btn btn--secondary is-hover" tabindex="-1">Widerrufen</button><span class="cap">Hover</span></li>
+    <li><button type="button" class="btn btn--secondary is-focus" tabindex="-1">Widerrufen</button><span class="cap">Fokus</span></li>
+    <li><button type="button" class="btn btn--secondary is-active" tabindex="-1">Widerrufen</button><span class="cap">gedrückt</span></li>
+    <li><button type="button" class="btn btn--secondary" data-state="loading" aria-disabled="true" tabindex="-1"><svg class="spin" aria-hidden="true" focusable="false"><use href="#i-spin"/></svg><span class="lbl"><span class="rest">Vorschau anzeigen</span><span class="busy">Vorschau wird erstellt</span></span></button><span class="cap">lädt</span></li>
+    <li><button type="button" class="btn btn--secondary" aria-disabled="true" tabindex="-1">Widerrufen</button><span class="cap">deaktiviert</span></li>
+  </ul>
+  <h3>Zurückhaltend</h3>
+  <ul class="states">
+    <li><button type="button" class="btn btn--quiet" tabindex="-1">Abbrechen</button><span class="cap">Ruhe</span></li>
+    <li><button type="button" class="btn btn--quiet is-hover" tabindex="-1">Abbrechen</button><span class="cap">Hover</span></li>
+    <li><button type="button" class="btn btn--quiet is-focus" tabindex="-1">Abbrechen</button><span class="cap">Fokus</span></li>
+    <li><button type="button" class="btn btn--quiet is-active" tabindex="-1">Abbrechen</button><span class="cap">gedrückt</span></li>
+    <li><button type="button" class="btn btn--quiet" aria-disabled="true" tabindex="-1">Abbrechen</button><span class="cap">deaktiviert</span></li>
+  </ul>
+  <h3>Kritisch</h3>
+  <ul class="states">
+    <li><button type="button" class="btn btn--critical" tabindex="-1">Endgültig widerrufen</button><span class="cap">Ruhe</span></li>
+    <li><button type="button" class="btn btn--critical is-hover" tabindex="-1">Endgültig widerrufen</button><span class="cap">Hover</span></li>
+    <li><button type="button" class="btn btn--critical is-focus" tabindex="-1">Endgültig widerrufen</button><span class="cap">Fokus</span></li>
+    <li><button type="button" class="btn btn--critical is-active" tabindex="-1">Endgültig widerrufen</button><span class="cap">gedrückt</span></li>
+    <li><button type="button" class="btn btn--critical" data-state="loading" aria-disabled="true" tabindex="-1"><svg class="spin" aria-hidden="true" focusable="false"><use href="#i-spin"/></svg><span class="lbl"><span class="rest">Endgültig widerrufen</span><span class="busy">Wird widerrufen</span></span></button><span class="cap">lädt</span></li>
+    <li><button type="button" class="btn btn--critical" aria-disabled="true" tabindex="-1">Endgültig widerrufen</button><span class="cap">deaktiviert</span></li>
+  </ul>
+  <h3>Nur Symbol und Link</h3>
+  <ul class="states">
+    <li><button type="button" class="btn btn--quiet btn--icon" aria-label="Referenz kopieren" tabindex="-1"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></button><span class="cap">Symbol Ruhe</span></li>
+    <li><button type="button" class="btn btn--quiet btn--icon is-focus" aria-label="Referenz kopieren" tabindex="-1"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></button><span class="cap">Symbol Fokus</span></li>
+    <li><a class="link link--standalone" href="#s7" tabindex="-1">Protokoll öffnen</a><span class="cap">Link Ruhe</span></li>
+    <li><a class="link link--standalone is-hover" href="#s7" tabindex="-1">Protokoll öffnen</a><span class="cap">Link Hover</span></li>
+    <li><a class="link link--standalone is-focus" href="#s7" tabindex="-1">Protokoll öffnen</a><span class="cap">Link Fokus</span></li>
+  </ul>
+</div>
+</section>
+
+<section aria-labelledby="s3">
+<h2 id="s3">3. Ladezustand mit Statusregion</h2>
+<p>Die Schaltfläche bleibt fokussierbar und ist mit <code>aria-disabled</code> markiert. Den Fortschritt meldet die Statusregion in Worten.</p>
+<div class="card">
+  <div class="bar">
+    <button type="button" class="btn btn--quiet">Abbrechen</button>
+    <button type="button" class="btn btn--primary" data-state="loading" aria-disabled="true" aria-describedby="st3"><svg class="spin" aria-hidden="true" focusable="false"><use href="#i-spin"/></svg><span class="lbl"><span class="rest">Senden</span><span class="busy">Wird gesendet</span></span></button>
+  </div>
+  <p id="st3" class="status" role="status">Text wird geprüft.</p>
+</div>
+</section>
+
+<section aria-labelledby="s4">
+<h2 id="s4">4. Deaktiviert und ausgeblendet</h2>
+<div class="card">
+  <h3>Route «demo-route-2»</h3>
+  <button type="button" class="btn btn--secondary" aria-disabled="true" aria-describedby="r4">Route aktivieren</button>
+  <p id="r4" class="reason">Erst nach erfolgreichem Verbindungstest möglich.</p>
+  <h3>Richtlinie, Entwurf Version 4</h3>
+  <p class="reason">Ihren eigenen Entwurf kann eine andere berechtigte Person aktivieren.</p>
+  <p class="muted">An dieser Stelle fehlt «Version aktivieren» bewusst. Ohne Berechtigung wird die Aktion gar nicht dargestellt.</p>
+</div>
+</section>
+
+<section aria-labelledby="s5">
+<h2 id="s5">5. Sperrkarte ohne Umgehung</h2>
+<div class="card" role="group" aria-labelledby="t5">
+  <h3 id="t5">Nicht gesendet: Ihre Organisation sperrt diese Art von Inhalt.</h3>
+  <p>Die lokale Prüfung hat erkannt: IBAN. Es wurde nichts an das Modell übermittelt. Entfernen oder verallgemeinern Sie die betroffenen Angaben und senden Sie den Text erneut.</p>
+  <p>Referenz: <span class="ref">req_example</span></p>
+  <div class="bar">
+    <button type="button" class="btn btn--secondary">Text bearbeiten</button>
+    <button type="button" class="btn btn--quiet btn--icon" aria-label="Referenz kopieren"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></button>
+    <a class="link link--standalone" href="#s7">Hinweise lesen</a>
+  </div>
+  <p class="muted">Keine Aktion sendet denselben Text ungeprüft. Es gibt keine Schaltfläche «Trotzdem senden», auch nicht deaktiviert.</p>
+</div>
+</section>
+
+<section aria-labelledby="s6">
+<h2 id="s6">6. Bestätigungsdialog (statische Darstellung)</h2>
+<div class="card dialog" role="group" aria-labelledby="t6">
+  <h3 id="t6">Schlüssel «Demo-Integration» widerrufen?</h3>
+  <p>Anfragen mit diesem Schlüssel werden danach abgelehnt. Das lässt sich nicht rückgängig machen.</p>
+  <div class="bar bar--stack">
+    <button type="button" class="btn btn--critical">Endgültig widerrufen</button>
+    <button type="button" class="btn btn--quiet">Abbrechen</button>
+  </div>
+</div>
+</section>
+
+<section aria-labelledby="s7">
+<h2 id="s7">7. Links</h2>
+<p>Im Fliesstext ist ein Link immer unterstrichen, zum Beispiel <a class="link" href="#s1">Varianten und Zustände</a>. Die Unterstreichung macht ihn auch ohne Farbe erkennbar.</p>
+<p><a class="link link--standalone" href="#s3">Zum Ladezustand</a></p>
+<div class="hdr">
+  <span class="name">Gateway AI</span>
+  <a class="link link--standalone" href="#s1">Webchat</a>
+  <a class="link link--standalone is-focus" href="#s2">Protokoll</a>
+  <a class="link link--standalone" href="#s4">Abmelden</a>
+</div>
+<p class="muted">Im Kopf: Text on-header, Fokusring focus-on-header (bei «Protokoll» fest dargestellt).</p>
+</section>
+
+<section aria-labelledby="s8">
+<h2 id="s8">8. Tastaturprüfung</h2>
+<p>Mit der Tabulatortaste erreichbar. Die deaktivierte Schaltfläche bleibt fokussierbar; ihre Begründung steht daneben.</p>
+<div class="card">
+  <div class="bar">
+    <button type="button" class="btn btn--primary">Schlüssel erstellen</button>
+    <button type="button" class="btn btn--secondary">Vorschau anzeigen</button>
+    <button type="button" class="btn btn--quiet">Abbrechen</button>
+    <button type="button" class="btn btn--secondary btn--icon" aria-label="Antwort kopieren"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg></button>
+    <button type="button" class="btn btn--secondary" aria-disabled="true" aria-describedby="r8">Route aktivieren</button>
+  </div>
+  <p id="r8" class="reason">Erst nach erfolgreichem Verbindungstest möglich.</p>
+</div>
+</section>
+</main>
+</body>
+</html>

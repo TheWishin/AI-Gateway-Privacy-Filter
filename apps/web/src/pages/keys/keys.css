@@ -1,0 +1,9 @@
+/* API keys page. Only tokens from tokens.css. */
+/* Narrow number field; beats the generic group control width in base.css. */
+.keys .group .group__control > input.keys__days {
+  width: 6rem;
+}
+
+.keys .cluster > .field__hint {
+  margin: 0;
+}

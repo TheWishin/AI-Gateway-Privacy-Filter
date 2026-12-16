@@ -1,0 +1,66 @@
+{"id": "upu-p01", "text": "Mein Profil: https://www.linkedin.com/in/demo-person-test-000/", "expect": [{"type": "PROFILE_URL", "start": 13, "end": 62}], "tags": ["positiv", "url", "linkedin", "kontext-de"], "note": "LinkedIn /in/<name>; ganze URL inklusive Schrägstrich am Ende."}
+{"id": "upu-p02", "text": "Der Code liegt unter github.com/demo-person-test", "expect": [{"type": "PROFILE_URL", "start": 21, "end": 48}], "tags": ["positiv", "url", "ohne-schema"], "note": "Konfigurierter Host ohne Schema; /<name> als erstes Segment."}
+{"id": "upu-p03", "text": "Repo: https://github.com/demo-person-test/beispiel-repo.", "expect": [{"type": "PROFILE_URL", "start": 6, "end": 55}], "tags": ["positiv", "url", "satzende"], "note": "Weitere Pfadsegmente gehören zur Spanne; Satzpunkt nicht."}
+{"id": "upu-p04", "text": "Auf Mastodon: https://social.example/@demo_person_test", "expect": [{"type": "PROFILE_URL", "start": 14, "end": 54}], "tags": ["positiv", "url", "generisch-at"], "note": "Generisches Muster /@<name> auf beliebigem Host, nur mit Schema."}
+{"id": "upu-p05", "text": "Kanal: https://www.youtube.com/@DemoKanalTest000", "expect": [{"type": "PROFILE_URL", "start": 7, "end": 48}], "tags": ["positiv", "url", "youtube"], "note": "Konfigurierter Host mit @-Segment."}
+{"id": "upu-p06", "text": "Reddit: https://www.reddit.com/u/demo_person_test_000", "expect": [{"type": "PROFILE_URL", "start": 8, "end": 53}], "tags": ["positiv", "url", "u-pfad"], "note": "Muster /u/<name>."}
+{"id": "upu-p07", "text": "Profil (https://x.com/demo_test_000), bitte folgen.", "expect": [{"type": "PROFILE_URL", "start": 8, "end": 35}], "tags": ["positiv", "url", "klammer"], "note": "Unbalancierte schliessende Klammer und Komma liegen ausserhalb."}
+{"id": "upu-p08", "text": "Antworten: https://stackoverflow.com/users/0000000/demo-person-test", "expect": [{"type": "PROFILE_URL", "start": 11, "end": 67}], "tags": ["positiv", "url", "name-pos-3"], "note": "Name an dritter Pfadposition nach numerischer Kennung."}
+{"id": "upu-p09", "text": "Pakete von https://www.npmjs.com/~demo-person-test ansehen", "expect": [{"type": "PROFILE_URL", "start": 11, "end": 50}], "tags": ["positiv", "url", "tilde"], "note": "Muster /~<name>."}
+{"id": "upu-p10", "text": "Siehe [Profil](https://github.com/demo-person-test)", "expect": [{"type": "PROFILE_URL", "start": 15, "end": 50}], "tags": ["positiv", "url", "markdown"], "note": "Markdown-Link: Schema im Token gefunden, schliessende Klammer ausserhalb."}
+{"id": "upu-p11", "text": "Für Rückfragen: https://ch.linkedin.com/in/zoë-demo-test", "expect": [{"type": "PROFILE_URL", "start": 16, "end": 56}], "tags": ["positiv", "url", "nicht-ascii", "offset", "laender-subdomain"], "note": "Nicht-ASCII vor und im Treffer; Länder-Subdomain ch."}
+{"id": "upu-p12", "text": "<https://profil.test/demo.nutzer.test>", "expect": [{"type": "PROFILE_URL", "start": 1, "end": 37}], "tags": ["positiv", "url", "fiktiver-host"], "note": "Fiktiver Konfigurationshost; spitze Klammern ausserhalb."}
+{"id": "upu-p13", "text": "Danke @demo_person_test für den Hinweis.", "expect": [{"type": "USERNAME", "start": 7, "end": 23}], "tags": ["positiv", "mention", "ohne-kontext"], "note": "@-Handle in Prosa ohne Kontextwort; @ nicht in der Spanne."}
+{"id": "upu-p14", "text": "Folgt @demo.person.test.", "expect": [{"type": "USERNAME", "start": 7, "end": 23}], "tags": ["positiv", "mention", "punkte", "satzende"], "note": "Punkte im Handle, Satzpunkt ausserhalb."}
+{"id": "upu-p15", "text": "Grüezi Zoë – schau bei @demo_zoe_test vorbei.", "expect": [{"type": "USERNAME", "start": 24, "end": 37}], "tags": ["positiv", "mention", "nicht-ascii", "offset"], "note": "Offset-Kontrolle: ü, ë und Halbgeviertstrich vor dem Treffer."}
+{"id": "upu-p16", "text": "Kontakt im Fediverse: @demo_person@social.example", "expect": [{"type": "USERNAME", "start": 23, "end": 49}], "tags": ["positiv", "mention", "fediverse", "abgrenzung-email"], "note": "Fediverse-Adresse: ganze Adresse ohne führendes @; Vorrang vor EMAIL (Offener Punkt)."}
+{"id": "upu-p17", "text": "(@demo_test_000) hat geantwortet", "expect": [{"type": "USERNAME", "start": 2, "end": 15}], "tags": ["positiv", "mention", "klammer"], "note": "Handle in Klammern."}
+{"id": "upu-p18", "text": "@demo_person_test\nDanke für die Rückmeldung.", "expect": [{"type": "USERNAME", "start": 1, "end": 17}], "tags": ["positiv", "mention", "zeilenanfang", "grenzfall"], "note": "Allein auf der Zeile, aber keine Deklaration folgt: kein Decorator."}
+{"id": "upu-p19", "text": "cc @demo_anna_test und @demo_beat_test", "expect": [{"type": "USERNAME", "start": 4, "end": 18}, {"type": "USERNAME", "start": 24, "end": 38}], "tags": ["positiv", "mention", "mehrfach"], "note": "Zwei Handles, zwei Spannen."}
+{"id": "upu-p20", "text": "Benutzername: demo.person.test", "expect": [{"type": "USERNAME", "start": 14, "end": 30}], "tags": ["positiv", "kontext", "kontext-de"], "note": "Kontextwort DE mit Doppelpunkt."}
+{"id": "upu-p21", "text": "Mon nom d'utilisateur est demo_utilisateur_test.", "expect": [{"type": "USERNAME", "start": 26, "end": 47}], "tags": ["positiv", "kontext", "kontext-fr"], "note": "Kontext FR mit Trennwort est."}
+{"id": "upu-p22", "text": "Nome utente: utente.demo.test", "expect": [{"type": "USERNAME", "start": 13, "end": 29}], "tags": ["positiv", "kontext", "kontext-it"], "note": "Kontext IT."}
+{"id": "upu-p23", "text": "Username = demo-user-000", "expect": [{"type": "USERNAME", "start": 11, "end": 24}], "tags": ["positiv", "kontext", "kontext-en"], "note": "Kontext EN mit Gleichheitszeichen."}
+{"id": "upu-p24", "text": "Login: «demo.login.test»", "expect": [{"type": "USERNAME", "start": 8, "end": 23}], "tags": ["positiv", "kontext", "anfuehrungszeichen"], "note": "Guillemets ausserhalb der Spanne."}
+{"id": "upu-p25", "text": "Benutzername: @demo_x_test", "expect": [{"type": "USERNAME", "start": 15, "end": 26}], "tags": ["positiv", "kontext", "mention", "dedup"], "note": "Kontext und Handle ergeben genau eine Spanne."}
+{"id": "upu-p26", "text": "Benutzer: Demo_Konto_Test", "expect": [{"type": "USERNAME", "start": 10, "end": 25}], "tags": ["positiv", "kontext", "schwaches-kontextwort"], "note": "Schwaches Kontextwort nur mit Trennzeichen."}
+{"id": "upu-e01", "text": "Schreib ＠ｄｅｍｏ＿ｔｅｓｔ an", "expect": [{"type": "USERNAME", "start": 9, "end": 18}], "tags": ["umgehung", "vollbreite", "nfkc"], "note": "Vollbreite Zeichen: Analyse über NFKC, Spanne am Original."}
+{"id": "upu-e02", "text": "Danke @demo​_person_test!", "expect": [{"type": "USERNAME", "start": 7, "end": 24}], "tags": ["umgehung", "zero-width"], "note": "Zero-Width-Space im Handle wird entfernt; Spanne umfasst ihn im Original."}
+{"id": "upu-e03", "text": "HTTPS://GitHub.com/Demo-Person-Test", "expect": [{"type": "PROFILE_URL", "start": 0, "end": 35}], "tags": ["umgehung", "grossschreibung", "url"], "note": "Schema und Host in Grossbuchstaben."}
+{"id": "upu-e04", "text": "Profil: git​hub.com/demo-person-test", "expect": [{"type": "PROFILE_URL", "start": 8, "end": 36}], "tags": ["umgehung", "zero-width", "url"], "note": "Zero-Width im Hostnamen."}
+{"id": "upu-e05", "text": "Benutzername :   demo.test.000", "expect": [{"type": "USERNAME", "start": 17, "end": 30}], "tags": ["umgehung", "leerraum", "kontext"], "note": "Leerraum vor und nach dem Trennzeichen (je höchstens 3)."}
+{"id": "upu-e06", "text": "Mein Profil: m.facebook.com/demo.person.test000", "expect": [{"type": "PROFILE_URL", "start": 13, "end": 47}], "tags": ["umgehung", "mobile-subdomain", "url"], "note": "Mobile Subdomain m."}
+{"id": "upu-n01", "text": "@property\ndef name(self):\n    return self._name", "expect": [], "tags": ["negativ", "code", "decorator"], "note": "Python-Decorator (Stoppliste und Deklarationszeile)."}
+{"id": "upu-n02", "text": "@dataclass(frozen=True)\nclass Punkt:\n    x: int", "expect": [], "tags": ["negativ", "code", "decorator"], "note": "Decorator mit Argumenten."}
+{"id": "upu-n03", "text": "npm install @demo-scope/paket-test", "expect": [], "tags": ["negativ", "code", "paket-scope"], "note": "Paket-Scope @scope/paket."}
+{"id": "upu-n04", "text": "import { x } from '@types/node';", "expect": [], "tags": ["negativ", "code", "paket-scope"], "note": "Paket-Scope in Import."}
+{"id": "upu-n05", "text": "Schreiben Sie an demo.person@example.test.", "expect": [], "tags": ["negativ", "abgrenzung-email"], "note": "E-Mail-Adresse: eigenes Paket, kein USERNAME."}
+{"id": "upu-n06", "text": "Login: demo@example.test", "expect": [], "tags": ["negativ", "abgrenzung-email", "kontext"], "note": "Kontextwort mit E-Mail-Wert: dem EMAIL-Paket überlassen."}
+{"id": "upu-n07", "text": "Benutzername: root", "expect": [], "tags": ["negativ", "systemname"], "note": "Systemkonto ohne Personenbezug."}
+{"id": "upu-n08", "text": "Login: admin", "expect": [], "tags": ["negativ", "systemname"], "note": "Systemkonto ohne Personenbezug."}
+{"id": "upu-n09", "text": "@channel bitte bis Freitag prüfen", "expect": [], "tags": ["negativ", "gruppen-erwaehnung"], "note": "Gruppen-Erwähnung, keine Person."}
+{"id": "upu-n10", "text": "https://github.com/features/actions", "expect": [], "tags": ["negativ", "url", "reserviert"], "note": "Reservierter Pfad (Produktseite)."}
+{"id": "upu-n11", "text": "https://www.linkedin.com/company/demo-firma-test", "expect": [], "tags": ["negativ", "url", "kein-profilpfad"], "note": "Firmenseite: kein Profilmuster."}
+{"id": "upu-n12", "text": "https://docs.example.org/handbuch/kapitel-3", "expect": [], "tags": ["negativ", "url", "ohne-personenbezug"], "note": "Gewöhnliche URL ohne Profilpfad."}
+{"id": "upu-n13", "text": "https://x.com/home", "expect": [], "tags": ["negativ", "url", "reserviert"], "note": "Reservierter Pfad."}
+{"id": "upu-n14", "text": "Treffen @ 18 Uhr", "expect": [], "tags": ["negativ", "at-zeichen"], "note": "@ mit Leerzeichen danach."}
+{"id": "upu-n15", "text": "Preis: 3 Stück @ CHF 5.00, Abholung @18:00", "expect": [], "tags": ["negativ", "at-zeichen"], "note": "Nur Ziffern nach @."}
+{"id": "upu-n16", "text": "@media (max-width: 600px) {", "expect": [], "tags": ["negativ", "code", "css"], "note": "CSS-At-Regel."}
+{"id": "upu-n17", "text": "Inline-Code `@demo_handle_test` im Text", "expect": [], "tags": ["negativ", "code", "grenzfall"], "note": "Inline-Code: keine Handle-Erkennung ohne Kontext."}
+{"id": "upu-n18", "text": "Datei icon@2x hochladen", "expect": [], "tags": ["negativ", "dateiname"], "note": "@ nach Buchstabe."}
+{"id": "upu-n19", "text": "Login: 08:00 Uhr", "expect": [], "tags": ["negativ", "kontext", "nur-ziffern"], "note": "Wert ohne Buchstaben."}
+{"id": "upu-n20", "text": "Benutzername:", "expect": [], "tags": ["negativ", "kontext", "leer"], "note": "Kontextwort ohne Wert."}
+{"id": "upu-n21", "text": "https://www.instagram.com/explore/", "expect": [], "tags": ["negativ", "url", "reserviert"], "note": "Reservierter Pfad."}
+{"id": "upu-n22", "text": "@app.route('/demo')\ndef demo():", "expect": [], "tags": ["negativ", "code", "decorator"], "note": "Decorator mit Punkt und Argument."}
+{"id": "upu-n23", "text": "https://github.com", "expect": [], "tags": ["negativ", "url", "ohne-pfad"], "note": "Host ohne Pfad."}
+{"id": "upu-n24", "text": "Ping @a bitte", "expect": [], "tags": ["negativ", "grenzfall", "zu-kurz"], "note": "Handle unter Mindestlänge 2."}
+{"id": "upu-n25", "text": "/** @param name Der Name */", "expect": [], "tags": ["negativ", "code", "doc-tag"], "note": "Dokumentations-Tag."}
+{"id": "upu-n26", "text": "https://docs.github.com/en/get-started", "expect": [], "tags": ["negativ", "url", "subdomain"], "note": "Nicht zugelassene Subdomain docs."}
+{"id": "upu-n27", "text": "https://www.linkedin.com/in/", "expect": [], "tags": ["negativ", "url", "ohne-name"], "note": "Profilpräfix ohne Namen."}
+{"id": "upu-n28", "text": "Login-Seite: https://www.example.org/login", "expect": [], "tags": ["negativ", "kontext", "url"], "note": "Kontextwort ohne Trennzeichen direkt danach; URL ohne Profilmuster."}
+{"id": "upu-n29", "text": "Treffen bei https://social.example/u/", "expect": [], "tags": ["negativ", "url", "ohne-name"], "note": "/u/ ohne Namen."}
+{"id": "upu-n30", "text": "Zugang: https://demo.user:geheim-test@intranet.example/", "expect": [], "tags": ["negativ", "url", "userinfo", "grenzfall"], "note": "Userinfo in URL: Sache des Secrets-Pakets, hier keine Spanne."}
+{"id": "upu-g01", "text": "Hallo @demo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaa_test", "expect": [{"type": "USERNAME", "start": 7, "end": 46}], "tags": ["grenzfall", "laenge-max"], "note": "Handle mit genau 39 Zeichen."}
+{"id": "upu-g02", "text": "Hallo @demo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_test", "expect": [], "tags": ["grenzfall", "laenge-ueber-max"], "note": "Handle mit 40 Zeichen wird verworfen, nicht abgeschnitten."}
+{"id": "upu-g03", "text": "Danke @demo_test_zürich", "expect": [], "tags": ["grenzfall", "nicht-ascii-handle", "bekannte-grenze"], "note": "Handle läuft mit Nicht-ASCII-Buchstaben weiter: verworfen (bekannte Grenze)."}
+{"id": "upu-g04", "text": "@demo_person_test(42)", "expect": [], "tags": ["grenzfall", "klammer-direkt"], "note": "Direkt folgende Klammer wird als Code gewertet."}

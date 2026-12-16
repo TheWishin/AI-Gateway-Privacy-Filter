@@ -1,0 +1,26 @@
+{
+  "description": "pause_turn wird blockiert",
+  "expect": {
+    "reason": "response_unsupported"
+  },
+  "response": {
+    "id": "msg_synthetic_0001",
+    "type": "message",
+    "role": "assistant",
+    "model": "test-model-b",
+    "content": [
+      {
+        "type": "text",
+        "text": "Guten Tag [PERSON_1]\n\nGerne bestätigen wir Ihren Termin. Die Einladung senden wir an [EMAIL_1]."
+      }
+    ],
+    "stop_reason": "pause_turn",
+    "stop_sequence": null,
+    "usage": {
+      "input_tokens": 61,
+      "output_tokens": 27,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
+    }
+  }
+}

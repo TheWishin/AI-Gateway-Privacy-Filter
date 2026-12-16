@@ -1,0 +1,119 @@
+[project]
+name = "gateway-ai"
+version = "0.1.0"
+description = "Gateway AI, demo release D1 (workspace root, not a package)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "gateway",
+    "gw-privacy",
+    "gw-inference",
+    "fake-provider",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "hypothesis>=6.120",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "import-linter>=2.1",
+    "pyyaml>=6.0",
+]
+
+[tool.uv]
+package = false
+# Supply-chain guard: only resolve releases that are at least two weeks old.
+exclude-newer = "2026-12-01T00:00:00Z"
+
+[tool.uv.workspace]
+members = ["apps/gateway", "packages/privacy", "packages/inference", "tools/fake_provider"]
+
+[tool.uv.sources]
+gateway = { workspace = true }
+gw-privacy = { workspace = true }
+gw-inference = { workspace = true }
+fake-provider = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["spikes", "apps/web", "docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PL", "T20", "LOG", "G", "BLE", "ASYNC"]
+ignore = [
+    "PLR0913",  # explicit keyword parameters are preferred over parameter objects in ports
+    "PLR2004",  # limits are named where they matter; tests use literals
+    "RUF001", "RUF002", "RUF003",  # German texts contain typographic quotes and dashes
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106", "PLR0915", "PLC0415"]
+"tests/**" = ["S101", "S105", "S106", "PLR0915", "PLC0415"]
+"scripts/**" = ["T201", "S603", "S607", "E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+mypy_path = "packages/privacy/src:packages/inference/src:apps/gateway/src:tools/fake_provider/src"
+packages = ["gw_privacy", "gw_inference", "gateway", "fake_provider"]
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+testpaths = ["packages/privacy/tests", "tests"]
+addopts = "-q --strict-markers -p no:cacheprovider"
+markers = [
+    "ollama: needs a running local Ollama with the pinned model (never in CI)",
+    "e2e: browser end-to-end tests (run with scripts/e2e.sh)",
+]
+
+[tool.importlinter]
+root_packages = ["gw_privacy", "gw_inference", "gateway", "fake_provider"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Privacy core is pure (ADR-014 R-03)"
+type = "forbidden"
+source_modules = ["gw_privacy"]
+forbidden_modules = [
+    "gateway", "gw_inference", "fake_provider",
+    "httpx", "fastapi", "starlette", "sqlalchemy", "pydantic", "uvicorn",
+    "socket", "ssl", "http", "urllib", "sqlite3", "logging", "subprocess", "asyncio",
+]
+
+[[tool.importlinter.contracts]]
+name = "Inference adapter does not depend on the gateway"
+type = "forbidden"
+source_modules = ["gw_inference"]
+forbidden_modules = ["gateway", "fake_provider", "fastapi", "starlette", "sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "Gateway layers"
+type = "layers"
+layers = [
+    "gateway.main",
+    "gateway.bootstrap",
+    "gateway.api | gateway.adapters",
+    "gateway.application",
+    "gateway.domain",
+]
+containers = []
+
+[[tool.importlinter.contracts]]
+name = "Domain is framework-free"
+type = "forbidden"
+source_modules = ["gateway.domain"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "httpx", "uvicorn", "gateway.platform"]
+
+[[tool.importlinter.contracts]]
+name = "Only provider and inference adapters use HTTP clients"
+type = "forbidden"
+source_modules = ["gateway.api", "gateway.application", "gateway.domain", "gateway.platform", "gateway.adapters.persistence"]
+forbidden_modules = ["httpx"]

@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Text-Vergleich für die Datenschutz-Vorschau – Komponentenprobe</title>
+<style>
+/* Static component probe. Throwaway code, synthetic content only. Token values from the team charter, section 12. */
+:root {
+  color-scheme: light dark;
+  --page:#F6F5F0; --surface:#FFFFFF; --text:#101915; --text-muted:#4A554F;
+  --brand:#1F4633; --on-brand:#FFFFFF; --header:#12271D; --accent-soft:#DCE9DF;
+  --line:#D8DFD9; --field-border:#767F7A; --danger:#B3271E; --focus:#B3271E;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px; --space-12:48px;
+  --radius-control:10px; --radius-card:20px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page:#0D1411; --surface:#151F1A; --text:#E8F1EC; --text-muted:#A5B5AD;
+    --brand:#7ECBA8; --on-brand:#0D1411; --header:#0A120F; --accent-soft:#223B2D;
+    --line:#34473B; --field-border:#8D9E94; --danger:#F08A7C; --focus:#B4F5DC;
+  }
+}
+/* Forced themes for the side-by-side acceptance sections */
+.theme-light {
+  color-scheme: light;
+  --page:#F6F5F0; --surface:#FFFFFF; --text:#101915; --text-muted:#4A554F;
+  --brand:#1F4633; --on-brand:#FFFFFF; --header:#12271D; --accent-soft:#DCE9DF;
+  --line:#D8DFD9; --field-border:#767F7A; --danger:#B3271E; --focus:#B3271E;
+}
+.theme-dark {
+  color-scheme: dark;
+  --page:#0D1411; --surface:#151F1A; --text:#E8F1EC; --text-muted:#A5B5AD;
+  --brand:#7ECBA8; --on-brand:#0D1411; --header:#0A120F; --accent-soft:#223B2D;
+  --line:#34473B; --field-border:#8D9E94; --danger:#F08A7C; --focus:#B4F5DC;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--page); color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 1rem; line-height: 1.5;
+}
+main { max-width: 1200px; margin: 0 auto; padding: var(--space-8) 20px var(--space-12); }
+@media (min-width: 768px) { main { padding-inline: var(--space-8); } }
+h1 { font-size: 2rem; line-height: 1.2; font-weight: 700; margin: 0 0 var(--space-3); }
+h2 { font-size: 1.5rem; line-height: 1.3; font-weight: 700; margin: var(--space-12) 0 var(--space-2); }
+h3 { font-size: 1.25rem; line-height: 1.3; font-weight: 700; margin: 0 0 var(--space-3); }
+h4 { font-size: 1rem; line-height: 1.5; font-weight: 600; margin: 0 0 var(--space-2); }
+p { margin: 0 0 var(--space-3); }
+.lead { max-width: 70ch; color: var(--text-muted); }
+.probe-note { max-width: 70ch; color: var(--text-muted); font-size: .875rem; }
+.vh {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; border: 0;
+  -webkit-user-select: none; user-select: none;
+}
+.num { font-variant-numeric: tabular-nums; }
+
+/* Component: text comparison */
+.tv {
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--field-border); border-radius: var(--radius-card);
+  padding: var(--space-4);
+}
+@media (min-width: 768px) { .tv { padding: var(--space-6); } }
+.tv-status { font-weight: 600; }
+.badge {
+  display: inline-block; padding: 0 var(--space-2); margin-right: var(--space-2);
+  border-radius: 6px; font-size: .875rem; font-weight: 700; line-height: 1.5;
+}
+.badge-ok { border: 2px solid var(--brand); color: var(--text); background: var(--accent-soft); }
+.badge-none { border: 2px dotted var(--text-muted); color: var(--text); }
+.badge-block { border: 4px double var(--danger); color: var(--danger); }
+.badge-error { border: 2px solid var(--danger); color: var(--danger); }
+.badge-stale { border: 2px dashed var(--text-muted); color: var(--text); }
+
+.tv-legend { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: var(--space-3) 0; margin-bottom: var(--space-4); }
+.tv-legend-title { font-size: .875rem; font-weight: 700; margin-bottom: var(--space-2); }
+.tv-legend ul { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: grid; gap: var(--space-2); }
+.tv-legend li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.tv-cats { margin: 0; color: var(--text-muted); }
+.tv-cats strong { color: var(--text); }
+
+.tv-grid { display: grid; gap: var(--space-4); margin-bottom: var(--space-4); }
+@media (min-width: 768px) { .tv-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.tv-panel { border: 1px solid var(--field-border); border-radius: var(--radius-control); padding: var(--space-3) var(--space-4); min-width: 0; }
+.tv-panel-result { border-width: 2px; border-color: var(--brand); }
+.tv-sub { display: block; font-size: .875rem; font-weight: 400; color: var(--text-muted); }
+.tv-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.9; max-width: 75ch; }
+
+/* Placeholder marks: action is carried by token text and border style, colour is secondary */
+.ph {
+  display: inline-block; padding: 0 var(--space-1); border-radius: 4px;
+  font-weight: 600; line-height: 1.4; white-space: nowrap; color: var(--text);
+}
+.ph-pseudo { border: 2px solid var(--brand); background: var(--accent-soft); }
+.ph-redact { border: 2px dashed var(--text); background: transparent; letter-spacing: .02em; }
+
+.tv-notes { max-width: 75ch; }
+.tv-notes p { margin-bottom: var(--space-2); }
+details { margin-top: var(--space-2); }
+summary {
+  cursor: pointer; min-height: 48px; display: inline-flex; align-items: center;
+  color: var(--brand); font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
+  border-radius: var(--radius-control); padding-right: var(--space-2);
+}
+details p { margin-top: var(--space-2); }
+
+.tv-actions { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin-top: var(--space-4); }
+.btn {
+  font: inherit; font-weight: 600; min-height: 48px; padding: 0 var(--space-4);
+  border-radius: var(--radius-control); cursor: pointer; transition: background-color 140ms;
+}
+.btn-secondary { background: transparent; color: var(--brand); border: 2px solid var(--brand); }
+.btn-secondary:hover { background: var(--accent-soft); }
+.btn-text { background: transparent; color: var(--brand); border: 2px solid transparent; text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 479px) { .tv-actions .btn { width: 100%; } }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+.tv-empty, .tv-loading { color: var(--text-muted); max-width: 75ch; }
+.tv-blocked { border: 4px double var(--danger); border-radius: var(--radius-control); padding: var(--space-4); margin-bottom: var(--space-4); max-width: 80ch; }
+.tv-blocked-title { font-weight: 700; }
+.tv-blocked p:last-child { margin-bottom: 0; }
+.tv-error { border: 2px solid var(--danger); border-radius: var(--radius-control); padding: var(--space-4); margin-bottom: var(--space-4); max-width: 80ch; }
+.tv-error p:last-child { margin-bottom: 0; }
+.tv-ref { font-size: .875rem; color: var(--text-muted); }
+
+/* Acceptance aids */
+.gray { filter: grayscale(1); }
+.swatch { background: var(--page); color: var(--text); border-radius: var(--radius-card); padding: var(--space-4); }
+.styles-row { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; margin: var(--space-3) 0 var(--space-4); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Text-Vergleich für die Datenschutz-Vorschau</h1>
+  <p class="lead">Komponentenprobe für Gateway AI. Statische Seite ohne Skript, alle Inhalte sind synthetisch. Jeder Abschnitt zeigt einen Zustand der Komponente. Die Schaltflächen sind ohne Funktion.</p>
+
+  <h2>1. Leer</h2>
+  <section class="tv" aria-labelledby="s1-h">
+    <h3 id="s1-h">Lokale Vorschau</h3>
+    <p class="tv-empty">Noch keine Vorschau. Geben Sie einen Text ein und wählen Sie «Lokale Vorschau». Der Text wird geprüft, aber nicht an das gewählte Modell gesendet.</p>
+  </section>
+
+  <h2>2. Lädt</h2>
+  <section class="tv" aria-labelledby="s2-h" aria-busy="true">
+    <h3 id="s2-h">Lokale Vorschau</h3>
+    <p class="tv-loading" role="status">Die lokale Prüfung läuft. Es wird nichts an das gewählte Modell gesendet.</p>
+    <div class="tv-actions"><button type="button" class="btn btn-secondary">Abbrechen</button></div>
+  </section>
+
+  <h2>3. Transformiert</h2>
+  <p class="probe-note">Ab 768 px stehen Original und geprüfter Text nebeneinander, darunter gestapelt mit dem Original zuerst.</p>
+  <section class="tv" aria-labelledby="s3-h">
+        <h3 id="s3-h">Lokale Vorschau</h3>
+        <p class="tv-status" role="status"><span class="badge badge-ok">Geprüft</span> 5 Stellen ersetzt, 1 Stelle geschwärzt. Es wurde nichts an das gewählte Modell gesendet.</p>
+        <div class="tv-legend" role="group" aria-label="Legende">
+          <p class="tv-legend-title">Legende</p>
+          <ul>
+            <li><span class="ph ph-pseudo" aria-hidden="true">[PERSON_1]</span> <span><strong>Ersetzt</strong> durch einen nummerierten Platzhalter, durchgezogener Rahmen: <span class="num">5 Stellen</span></span></li>
+            <li><span class="ph ph-redact" aria-hidden="true">[REDACTED]</span> <span><strong>Geschwärzt</strong>, gestrichelter Rahmen: <span class="num">1 Stelle</span></span></li>
+          </ul>
+          <p class="tv-cats"><strong>Erkannt nach Kategorie:</strong> Finanzangaben (z. B. IBAN, Kartennummer) <span class="num">1</span>, Kontaktangaben <span class="num">2</span>, Personennamen <span class="num">3</span></p>
+        </div>
+        <div class="tv-grid">
+          <div class="tv-panel" role="group" aria-labelledby="s3-o">
+            <h4 id="s3-o">Ihr Text <span class="tv-sub">aus Ihrem Eingabefeld, ohne Markierung</span></h4>
+            <p class="tv-text">Bitte schreibe an Demo Person (demo@example.test). Demo Person erwartet die Rückzahlung auf das Konto CH90 0099 9000 0123 4567 8 bis Freitag.
+
+Rückfragen an Test Kundin, Telefon 044 000 00 00.</p>
+          </div>
+          <div class="tv-panel tv-panel-result" role="group" aria-labelledby="s3-t">
+            <h4 id="s3-t">So würde der Text gesendet <span class="tv-sub">Stand dieser Vorschau</span></h4>
+            <p class="tv-text">Bitte schreibe an <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 1</span><span aria-hidden="true">[PERSON_1]</span></span> (<span class="ph ph-pseudo"><span class="vh">Platzhalter für E-Mail-Adresse 1</span><span aria-hidden="true">[EMAIL_1]</span></span>). <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 1</span><span aria-hidden="true">[PERSON_1]</span></span> erwartet die Rückzahlung auf das Konto <span class="ph ph-redact"><span class="vh">Geschwärzte Angabe</span><span aria-hidden="true">[REDACTED]</span></span> bis Freitag.
+
+Rückfragen an <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 2</span><span aria-hidden="true">[PERSON_2]</span></span>, Telefon <span class="ph ph-pseudo"><span class="vh">Platzhalter für Telefonnummer 1</span><span aria-hidden="true">[PHONE_1]</span></span>.</p>
+          </div>
+        </div>
+        <div class="tv-notes">
+          <p>Die Erkennung ist nicht lückenlos. Prüfen Sie den Text im Feld «So würde der Text gesendet» selbst, bevor Sie senden.</p>
+          <p>Beim Senden wird der Text erneut geprüft. Das Ergebnis kann von dieser Vorschau abweichen.</p>
+          <details>
+            <summary>Was bedeuten die Platzhalter?</summary>
+            <p>Angaben in eckigen Klammern wie [PERSON_1] oder [REDACTED] sind Platzhalter. Das Modell erhält an diesen Stellen nicht den Originalwert. Gleiche Nummer bedeutet gleiche Angabe innerhalb einer Anfrage.</p>
+            <p>Die Originalwerte werden nicht gespeichert und nicht wieder eingesetzt. Auch in der Antwort des Modells bleiben die Platzhalter stehen; ersetzen Sie sie bei Bedarf selbst.</p>
+            <p>Auch ein Text mit Platzhaltern kann Rückschlüsse auf Personen zulassen.</p>
+          </details>
+        </div>
+        <div class="tv-actions">
+          <button type="button" class="btn btn-secondary">Geprüften Text kopieren</button>
+          <button type="button" class="btn btn-secondary">Text bearbeiten</button>
+          <button type="button" class="btn btn-text">Vorschau schliessen</button>
+        </div>
+      </section>
+
+  <h2>4. Ohne Treffer</h2>
+  <section class="tv" aria-labelledby="s4-h">
+    <h3 id="s4-h">Lokale Vorschau</h3>
+    <p class="tv-status" role="status"><span class="badge badge-none">Geprüft, keine Treffer</span> Die lokale Prüfung hat keine Angaben erkannt, die ersetzt oder geschwärzt würden.</p>
+    <div class="tv-grid">
+      <div class="tv-panel tv-panel-result" role="group" aria-labelledby="s4-t">
+        <h4 id="s4-t">So würde der Text gesendet <span class="tv-sub">Stand dieser Vorschau</span></h4>
+        <p class="tv-text">Fasse die drei wichtigsten Punkte aus dem Protokoll der Teamsitzung in einfachen Sätzen zusammen.</p>
+      </div>
+    </div>
+    <div class="tv-notes">
+      <p>Das heisst nicht, dass der Text keine Personendaten enthält. Die Erkennung ist nicht lückenlos. Prüfen Sie den Text selbst, bevor Sie senden.</p>
+      <p>Beim Senden wird der Text erneut geprüft.</p>
+    </div>
+    <div class="tv-actions">
+      <button type="button" class="btn btn-secondary">Text bearbeiten</button>
+      <button type="button" class="btn btn-text">Vorschau schliessen</button>
+    </div>
+  </section>
+
+  <h2>5. Gesperrt</h2>
+  <p class="probe-note">Kein transformierter Text, keine Schaltfläche zum Senden.</p>
+  <section class="tv" aria-labelledby="s5-h">
+        <h3 id="s5-h">Lokale Vorschau</h3>
+        <div class="tv-blocked" role="status">
+          <p class="tv-blocked-title"><span class="badge badge-block">Gesperrt</span> Dieser Text würde nicht gesendet: Ihre Organisation sperrt diese Art von Inhalt.</p>
+          <p>Die lokale Prüfung hat erkannt: Behördliche Identifikatoren (z. B. AHV-Nummer) <span class="num">1</span>, Personennamen <span class="num">1</span>. Mindestens eine dieser Kategorien ist gesperrt.</p>
+          <p>Es wurde nichts an das gewählte Modell gesendet. Entfernen oder verallgemeinern Sie die betroffenen Angaben und starten Sie die Vorschau erneut.</p>
+        </div>
+        <div class="tv-notes"><p>Ein gesperrter Text wird nicht in veränderter Form angezeigt. Die Erkennung ist nicht lückenlos.</p></div>
+        <div class="tv-actions">
+          <button type="button" class="btn btn-secondary">Text bearbeiten</button>
+          <button type="button" class="btn btn-text">Vorschau schliessen</button>
+        </div>
+      </section>
+
+  <h2>6. Fehler: Dienst nicht verfügbar</h2>
+  <section class="tv" aria-labelledby="s6-h">
+    <h3 id="s6-h">Lokale Vorschau</h3>
+    <div class="tv-error" role="alert">
+      <p class="tv-blocked-title"><span class="badge badge-error">Fehler</span> Vorschau nicht möglich: Die lokale Prüfung ist zurzeit nicht verfügbar.</p>
+      <p>Ohne Prüfung wird nichts übermittelt, auch nicht beim Senden. Versuchen Sie es später erneut.</p>
+      <p class="tv-ref">Referenz: req_example</p>
+    </div>
+    <div class="tv-actions">
+      <button type="button" class="btn btn-secondary">Erneut versuchen</button>
+      <button type="button" class="btn btn-secondary">Referenz kopieren</button>
+      <button type="button" class="btn btn-text">Vorschau schliessen</button>
+    </div>
+  </section>
+
+  <h2>7. Veraltet</h2>
+  <section class="tv" aria-labelledby="s7-h">
+    <h3 id="s7-h">Lokale Vorschau</h3>
+    <p class="tv-status" role="status"><span class="badge badge-stale">Veraltet</span> Sie haben den Text seit der Vorschau geändert. Das frühere Ergebnis wird nicht mehr angezeigt.</p>
+    <div class="tv-actions">
+      <button type="button" class="btn btn-secondary">Vorschau erneut starten</button>
+      <button type="button" class="btn btn-text">Vorschau schliessen</button>
+    </div>
+  </section>
+
+  <h2>8. Graustufen-Probe</h2>
+  <p class="probe-note">Derselbe Inhalt mit Graustufenfilter. Die drei Aktionen bleiben über Wortlaut und Linienart unterscheidbar: durchgezogen, gestrichelt, doppelt.</p>
+  <div class="gray">
+    <div class="styles-row">
+      <span class="ph ph-pseudo">[PERSON_1]</span> <span>Ersetzt</span>
+      <span class="ph ph-redact">[REDACTED]</span> <span>Geschwärzt</span>
+      <span class="badge badge-block">Gesperrt</span> <span>Gesperrt, ohne Text</span>
+    </div>
+    <section class="tv" aria-labelledby="s8-h">
+        <h3 id="s8-h">Lokale Vorschau</h3>
+        <p class="tv-status" role="status"><span class="badge badge-ok">Geprüft</span> 5 Stellen ersetzt, 1 Stelle geschwärzt. Es wurde nichts an das gewählte Modell gesendet.</p>
+        <div class="tv-legend" role="group" aria-label="Legende">
+          <p class="tv-legend-title">Legende</p>
+          <ul>
+            <li><span class="ph ph-pseudo" aria-hidden="true">[PERSON_1]</span> <span><strong>Ersetzt</strong> durch einen nummerierten Platzhalter, durchgezogener Rahmen: <span class="num">5 Stellen</span></span></li>
+            <li><span class="ph ph-redact" aria-hidden="true">[REDACTED]</span> <span><strong>Geschwärzt</strong>, gestrichelter Rahmen: <span class="num">1 Stelle</span></span></li>
+          </ul>
+          <p class="tv-cats"><strong>Erkannt nach Kategorie:</strong> Finanzangaben (z. B. IBAN, Kartennummer) <span class="num">1</span>, Kontaktangaben <span class="num">2</span>, Personennamen <span class="num">3</span></p>
+        </div>
+        <div class="tv-grid">
+          <div class="tv-panel" role="group" aria-labelledby="s8-o">
+            <h4 id="s8-o">Ihr Text <span class="tv-sub">aus Ihrem Eingabefeld, ohne Markierung</span></h4>
+            <p class="tv-text">Bitte schreibe an Demo Person (demo@example.test). Demo Person erwartet die Rückzahlung auf das Konto CH90 0099 9000 0123 4567 8 bis Freitag.
+
+Rückfragen an Test Kundin, Telefon 044 000 00 00.</p>
+          </div>
+          <div class="tv-panel tv-panel-result" role="group" aria-labelledby="s8-t">
+            <h4 id="s8-t">So würde der Text gesendet <span class="tv-sub">Stand dieser Vorschau</span></h4>
+            <p class="tv-text">Bitte schreibe an <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 1</span><span aria-hidden="true">[PERSON_1]</span></span> (<span class="ph ph-pseudo"><span class="vh">Platzhalter für E-Mail-Adresse 1</span><span aria-hidden="true">[EMAIL_1]</span></span>). <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 1</span><span aria-hidden="true">[PERSON_1]</span></span> erwartet die Rückzahlung auf das Konto <span class="ph ph-redact"><span class="vh">Geschwärzte Angabe</span><span aria-hidden="true">[REDACTED]</span></span> bis Freitag.
+
+Rückfragen an <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 2</span><span aria-hidden="true">[PERSON_2]</span></span>, Telefon <span class="ph ph-pseudo"><span class="vh">Platzhalter für Telefonnummer 1</span><span aria-hidden="true">[PHONE_1]</span></span>.</p>
+          </div>
+        </div>
+        <div class="tv-notes">
+          <p>Die Erkennung ist nicht lückenlos. Prüfen Sie den Text im Feld «So würde der Text gesendet» selbst, bevor Sie senden.</p>
+          <p>Beim Senden wird der Text erneut geprüft. Das Ergebnis kann von dieser Vorschau abweichen.</p>
+          <details>
+            <summary>Was bedeuten die Platzhalter?</summary>
+            <p>Angaben in eckigen Klammern wie [PERSON_1] oder [REDACTED] sind Platzhalter. Das Modell erhält an diesen Stellen nicht den Originalwert. Gleiche Nummer bedeutet gleiche Angabe innerhalb einer Anfrage.</p>
+            <p>Die Originalwerte werden nicht gespeichert und nicht wieder eingesetzt. Auch in der Antwort des Modells bleiben die Platzhalter stehen; ersetzen Sie sie bei Bedarf selbst.</p>
+            <p>Auch ein Text mit Platzhaltern kann Rückschlüsse auf Personen zulassen.</p>
+          </details>
+        </div>
+        
+      </section>
+    <p></p>
+    <section class="tv" aria-labelledby="s8b-h">
+        <h3 id="s8b-h">Lokale Vorschau</h3>
+        <div class="tv-blocked" role="status">
+          <p class="tv-blocked-title"><span class="badge badge-block">Gesperrt</span> Dieser Text würde nicht gesendet: Ihre Organisation sperrt diese Art von Inhalt.</p>
+          <p>Die lokale Prüfung hat erkannt: Behördliche Identifikatoren (z. B. AHV-Nummer) <span class="num">1</span>, Personennamen <span class="num">1</span>. Mindestens eine dieser Kategorien ist gesperrt.</p>
+          <p>Es wurde nichts an das gewählte Modell gesendet. Entfernen oder verallgemeinern Sie die betroffenen Angaben und starten Sie die Vorschau erneut.</p>
+        </div>
+        <div class="tv-notes"><p>Ein gesperrter Text wird nicht in veränderter Form angezeigt. Die Erkennung ist nicht lückenlos.</p></div>
+        
+      </section>
+  </div>
+
+  <h2>9. Helle und dunkle Fassung nebeneinander</h2>
+  <p class="probe-note">Feste Token-Sätze, unabhängig von der Einstellung des Systems.</p>
+  <div class="theme-light swatch">
+    <section class="tv" aria-labelledby="s9l-h">
+        <h3 id="s9l-h">Lokale Vorschau</h3>
+        <p class="tv-status" role="status"><span class="badge badge-ok">Geprüft</span> 5 Stellen ersetzt, 1 Stelle geschwärzt. Es wurde nichts an das gewählte Modell gesendet.</p>
+        <div class="tv-legend" role="group" aria-label="Legende">
+          <p class="tv-legend-title">Legende</p>
+          <ul>
+            <li><span class="ph ph-pseudo" aria-hidden="true">[PERSON_1]</span> <span><strong>Ersetzt</strong> durch einen nummerierten Platzhalter, durchgezogener Rahmen: <span class="num">5 Stellen</span></span></li>
+            <li><span class="ph ph-redact" aria-hidden="true">[REDACTED]</span> <span><strong>Geschwärzt</strong>, gestrichelter Rahmen: <span class="num">1 Stelle</span></span></li>
+          </ul>
+          <p class="tv-cats"><strong>Erkannt nach Kategorie:</strong> Finanzangaben (z. B. IBAN, Kartennummer) <span class="num">1</span>, Kontaktangaben <span class="num">2</span>, Personennamen <span class="num">3</span></p>
+        </div>
+        <div class="tv-grid">
+          <div class="tv-panel" role="group" aria-labelledby="s9l-o">
+            <h4 id="s9l-o">Ihr Text <span class="tv-sub">aus Ihrem Eingabefeld, ohne Markierung</span></h4>
+            <p class="tv-text">Bitte schreibe an Demo Person (demo@example.test). Demo Person erwartet die Rückzahlung auf das Konto CH90 0099 9000 0123 4567 8 bis Freitag.
+
+Rückfragen an Test Kundin, Telefon 044 000 00 00.</p>
+          </div>
+          <div class="tv-panel tv-panel-result" role="group" aria-labelledby="s9l-t">
+            <h4 id="s9l-t">So würde der Text gesendet <span class="tv-sub">Stand dieser Vorschau</span></h4>
+            <p class="tv-text">Bitte schreibe an <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 1</span><span aria-hidden="true">[PERSON_1]</span></span> (<span class="ph ph-pseudo"><span class="vh">Platzhalter für E-Mail-Adresse 1</span><span aria-hidden="true">[EMAIL_1]</span></span>). <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 1</span><span aria-hidden="true">[PERSON_1]</span></span> erwartet die Rückzahlung auf das Konto <span class="ph ph-redact"><span class="vh">Geschwärzte Angabe</span><span aria-hidden="true">[REDACTED]</span></span> bis Freitag.
+
+Rückfragen an <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 2</span><span aria-hidden="true">[PERSON_2]</span></span>, Telefon <span class="ph ph-pseudo"><span class="vh">Platzhalter für Telefonnummer 1</span><span aria-hidden="true">[PHONE_1]</span></span>.</p>
+          </div>
+        </div>
+        <div class="tv-notes">
+          <p>Die Erkennung ist nicht lückenlos. Prüfen Sie den Text im Feld «So würde der Text gesendet» selbst, bevor Sie senden.</p>
+          <p>Beim Senden wird der Text erneut geprüft. Das Ergebnis kann von dieser Vorschau abweichen.</p>
+          <details>
+            <summary>Was bedeuten die Platzhalter?</summary>
+            <p>Angaben in eckigen Klammern wie [PERSON_1] oder [REDACTED] sind Platzhalter. Das Modell erhält an diesen Stellen nicht den Originalwert. Gleiche Nummer bedeutet gleiche Angabe innerhalb einer Anfrage.</p>
+            <p>Die Originalwerte werden nicht gespeichert und nicht wieder eingesetzt. Auch in der Antwort des Modells bleiben die Platzhalter stehen; ersetzen Sie sie bei Bedarf selbst.</p>
+            <p>Auch ein Text mit Platzhaltern kann Rückschlüsse auf Personen zulassen.</p>
+          </details>
+        </div>
+        
+      </section>
+    <p></p>
+    <section class="tv" aria-labelledby="s9lb-h">
+        <h3 id="s9lb-h">Lokale Vorschau</h3>
+        <div class="tv-blocked" role="status">
+          <p class="tv-blocked-title"><span class="badge badge-block">Gesperrt</span> Dieser Text würde nicht gesendet: Ihre Organisation sperrt diese Art von Inhalt.</p>
+          <p>Die lokale Prüfung hat erkannt: Behördliche Identifikatoren (z. B. AHV-Nummer) <span class="num">1</span>, Personennamen <span class="num">1</span>. Mindestens eine dieser Kategorien ist gesperrt.</p>
+          <p>Es wurde nichts an das gewählte Modell gesendet. Entfernen oder verallgemeinern Sie die betroffenen Angaben und starten Sie die Vorschau erneut.</p>
+        </div>
+        <div class="tv-notes"><p>Ein gesperrter Text wird nicht in veränderter Form angezeigt. Die Erkennung ist nicht lückenlos.</p></div>
+        <div class="tv-actions">
+          <button type="button" class="btn btn-secondary">Text bearbeiten</button>
+          <button type="button" class="btn btn-text">Vorschau schliessen</button>
+        </div>
+      </section>
+  </div>
+  <p></p>
+  <div class="theme-dark swatch">
+    <section class="tv" aria-labelledby="s9d-h">
+        <h3 id="s9d-h">Lokale Vorschau</h3>
+        <p class="tv-status" role="status"><span class="badge badge-ok">Geprüft</span> 5 Stellen ersetzt, 1 Stelle geschwärzt. Es wurde nichts an das gewählte Modell gesendet.</p>
+        <div class="tv-legend" role="group" aria-label="Legende">
+          <p class="tv-legend-title">Legende</p>
+          <ul>
+            <li><span class="ph ph-pseudo" aria-hidden="true">[PERSON_1]</span> <span><strong>Ersetzt</strong> durch einen nummerierten Platzhalter, durchgezogener Rahmen: <span class="num">5 Stellen</span></span></li>
+            <li><span class="ph ph-redact" aria-hidden="true">[REDACTED]</span> <span><strong>Geschwärzt</strong>, gestrichelter Rahmen: <span class="num">1 Stelle</span></span></li>
+          </ul>
+          <p class="tv-cats"><strong>Erkannt nach Kategorie:</strong> Finanzangaben (z. B. IBAN, Kartennummer) <span class="num">1</span>, Kontaktangaben <span class="num">2</span>, Personennamen <span class="num">3</span></p>
+        </div>
+        <div class="tv-grid">
+          <div class="tv-panel" role="group" aria-labelledby="s9d-o">
+            <h4 id="s9d-o">Ihr Text <span class="tv-sub">aus Ihrem Eingabefeld, ohne Markierung</span></h4>
+            <p class="tv-text">Bitte schreibe an Demo Person (demo@example.test). Demo Person erwartet die Rückzahlung auf das Konto CH90 0099 9000 0123 4567 8 bis Freitag.
+
+Rückfragen an Test Kundin, Telefon 044 000 00 00.</p>
+          </div>
+          <div class="tv-panel tv-panel-result" role="group" aria-labelledby="s9d-t">
+            <h4 id="s9d-t">So würde der Text gesendet <span class="tv-sub">Stand dieser Vorschau</span></h4>
+            <p class="tv-text">Bitte schreibe an <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 1</span><span aria-hidden="true">[PERSON_1]</span></span> (<span class="ph ph-pseudo"><span class="vh">Platzhalter für E-Mail-Adresse 1</span><span aria-hidden="true">[EMAIL_1]</span></span>). <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 1</span><span aria-hidden="true">[PERSON_1]</span></span> erwartet die Rückzahlung auf das Konto <span class="ph ph-redact"><span class="vh">Geschwärzte Angabe</span><span aria-hidden="true">[REDACTED]</span></span> bis Freitag.
+
+Rückfragen an <span class="ph ph-pseudo"><span class="vh">Platzhalter für Person 2</span><span aria-hidden="true">[PERSON_2]</span></span>, Telefon <span class="ph ph-pseudo"><span class="vh">Platzhalter für Telefonnummer 1</span><span aria-hidden="true">[PHONE_1]</span></span>.</p>
+          </div>
+        </div>
+        <div class="tv-notes">
+          <p>Die Erkennung ist nicht lückenlos. Prüfen Sie den Text im Feld «So würde der Text gesendet» selbst, bevor Sie senden.</p>
+          <p>Beim Senden wird der Text erneut geprüft. Das Ergebnis kann von dieser Vorschau abweichen.</p>
+          <details>
+            <summary>Was bedeuten die Platzhalter?</summary>
+            <p>Angaben in eckigen Klammern wie [PERSON_1] oder [REDACTED] sind Platzhalter. Das Modell erhält an diesen Stellen nicht den Originalwert. Gleiche Nummer bedeutet gleiche Angabe innerhalb einer Anfrage.</p>
+            <p>Die Originalwerte werden nicht gespeichert und nicht wieder eingesetzt. Auch in der Antwort des Modells bleiben die Platzhalter stehen; ersetzen Sie sie bei Bedarf selbst.</p>
+            <p>Auch ein Text mit Platzhaltern kann Rückschlüsse auf Personen zulassen.</p>
+          </details>
+        </div>
+        
+      </section>
+    <p></p>
+    <section class="tv" aria-labelledby="s9db-h">
+        <h3 id="s9db-h">Lokale Vorschau</h3>
+        <div class="tv-blocked" role="status">
+          <p class="tv-blocked-title"><span class="badge badge-block">Gesperrt</span> Dieser Text würde nicht gesendet: Ihre Organisation sperrt diese Art von Inhalt.</p>
+          <p>Die lokale Prüfung hat erkannt: Behördliche Identifikatoren (z. B. AHV-Nummer) <span class="num">1</span>, Personennamen <span class="num">1</span>. Mindestens eine dieser Kategorien ist gesperrt.</p>
+          <p>Es wurde nichts an das gewählte Modell gesendet. Entfernen oder verallgemeinern Sie die betroffenen Angaben und starten Sie die Vorschau erneut.</p>
+        </div>
+        <div class="tv-notes"><p>Ein gesperrter Text wird nicht in veränderter Form angezeigt. Die Erkennung ist nicht lückenlos.</p></div>
+        <div class="tv-actions">
+          <button type="button" class="btn btn-secondary">Text bearbeiten</button>
+          <button type="button" class="btn btn-text">Vorschau schliessen</button>
+        </div>
+      </section>
+  </div>
+</main>
+</body>
+</html>
