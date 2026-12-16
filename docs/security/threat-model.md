@@ -227,7 +227,7 @@ Jede Zeile nennt eine Stelle, an der Rohtext (A-01) oder ein Secret ungewollt pe
 | LP-17 | HTTP-Client-Umgebung | httpx liest standardmässig Proxy- und Zertifikatsvariablen (`trust_env=True`); Python aktiviert TLS-Key-Logging, wenn `SSLKEYLOGFILE` gesetzt ist; `trust_env=False` ändert daran nichts, weil httpx den TLS-Kontext über `ssl.create_default_context()` erzeugt [Q-01, Q-02, Q-14] | Client nur über Factory mit `trust_env=False`, festem CA-Bundle, `follow_redirects=False`; Start-Selbsttest bricht bei gesetzten Variablen ab | T-SEC-06, T-SEC-10 |
 | LP-18 | Temporäre Dateien | Multipart-Parser von Starlette lagert Uploads in `SpooledTemporaryFile` aus [Q-15] | Nur `application/json` akzeptieren; Formular- und Multipart-Parsing nie aufrufen; Root-FS read-only | T-SEC-09 (falscher Content-Type wird abgelehnt), T-SEC-24 |
 | LP-19 | Queues und Hintergrundjobs | Auslagerung der Prüfung in einen Broker würde Rohtext persistieren | Pipeline läuft im Request-Prozess; `packages/privacy` ohne Netz-, DB- und Logging-Importe (Charter H3) | T-SEC-02 |
-| LP-20 | In-Prozess-Caches | Memoisierung auf Textargumenten, Resultat-Cache des Klassifizierers | Keine Caches mit Text als Schlüssel oder Wert; keine Wiederverwendung zwischen Requests (§10 T18) | T18; Lint-Regel gegen `lru_cache` auf Textparametern |
+| LP-20 | In-Prozess-Caches | Memoisierung auf Textargumenten, Resultat-Cache des Klassifizierers | Keine Caches mit Text als Schlüssel oder Wert; keine Wiederverwendung zwischen Requests (§10 T18) | T18; Ruff-Regel TID251 gegen `functools.lru_cache` und `functools.cache` in `packages/privacy/src` und `packages/inference/src`, dazu `tests/architecture/test_core_purity.py` (PR #50) |
 | LP-21 | Felder an den Provider | `user`-Parameter, Client-IP, weitergereichte Header, Trace-Kontext | Payload und Header ausschliesslich aus Allowlist neu aufgebaut (§02 Lifecycle 6) | T-SEC-05 |
 | LP-22 | Entwicklungs- und CI-Artefakte | Testausgaben, Snapshots, CI-Logs, KI-Coding-Tools | Nur synthetische Daten (§10 Testdaten, §12 Arbeitsweise 4); Fixture-Linter; keine Produktionskopien (§08) | T-SEC-23 |
 | LP-23 | Client-gesteuerte Kennungen und frei wählbare Bezeichnungen | Werte wie `X-Request-Id`, `traceparent`/`baggage`, `User-Agent` oder frei vergebene Namen (Servicekonto, Key-Bezeichnung, Team) können Personendaten tragen und gelangen als vermeintliche Metadaten in Logs, Spans, Audit und Exporte | request_id ausschliesslich serverseitig erzeugt (§06); Client-Kennungen werden weder übernommen noch protokolliert; frei wählbare Bezeichnungen gelten als Mandantendaten: nicht in Logs, Spans oder Metrik-Labels, im Audit nur die Ressourcen-ID | T-SEC-08: Canary in Kopfzeilen und Ressourcennamen, Scan aller Senken |
@@ -654,7 +654,7 @@ Geprüft wurde `main` mit Stand `d83b1c4` in fünf Dimensionen: Anmeldung und We
 | egress-providers-01 | Klassifizierer: Name `ollama` ging bei fehlendem Container an LAN- oder Upstream-DNS | mittel | behoben, PR #39 (gemergt) |
 | egress-providers-02 | Klassifizierer: Grössengrenze erst nach dem Entpacken, keine Gesamtfrist | niedrig | behoben, PR #39 (gemergt) |
 | egress-providers-03 | Anbieter-Ausgang: Gesamtfrist je Aufruf nicht durchgesetzt | niedrig | behoben, PR #39 (gemergt) |
-| dos-limits-01 | Datenschutz-Kern: Rechenzeit des Regel-Scanners je Anfrage | mittel | behoben, PR #50 (gemergt); Frist und Kandidatengrenzen nach ADR-015 E5 fehlen weiterhin (ADR-023 AB-12) |
+| dos-limits-01 | Datenschutz-Kern: Rechenzeit des Regel-Scanners je Anfrage | mittel | behoben (Laufzeit linear), PR #50 (gemergt); Frist und Kandidatengrenzen nach ADR-015 E5 fehlen weiterhin (ADR-023 AB-12) |
 | dos-limits-02 | Datenschutz-Kern: Klassifizierer-Aufrufe je Anfrage ohne Gesamtfrist | mittel | behoben, PR #47 (gemergt); Grenzen des Tors (je Prozess, kein `Retry-After`) im PR beschrieben |
 | privacy-invariants-text-memoization | Datenschutz-Kern: Caches auf Fragmenten von Anfragetext (LP-20) | niedrig | behoben, PR #50 (gemergt) |
 | privacy-invariants-canary-coverage-gaps | Tests: Kanarien-Suite ohne Fehlerinjektion in der Privacy-Vorschau | niedrig | behoben, PR #50 (gemergt) |
@@ -662,7 +662,7 @@ Geprüft wurde `main` mit Stand `d83b1c4` in fünf Dimensionen: Anmeldung und We
 | secrets-ci-ops-03 | Betrieb: Ausschlüsse im Build-Kontext des Images | niedrig | behoben, PR #44 (gemergt) |
 | secrets-ci-ops-05 | Betrieb: optionaler Dienst `ollama` ohne Container-Härtung | niedrig | behoben, PR #44 (gemergt) |
 
-PR #41 hat einen Testkonflikt zwischen PR #38 und PR #40 auf `main` behoben (nur Testcode). Die Spalte «Status» gibt den Stand beim Schreiben wieder und wird beim Merge der offenen PRs nachgeführt.
+PR #41 hat einen Testkonflikt zwischen PR #38 und PR #40 auf `main` behoben (nur Testcode). Die Spalte «Status» gibt den Stand vom 16.12.2026 wieder; alle genannten PRs sind gemergt.
 
 **Befunde im Einzelnen.** Stand der Prüfung von `d83b1c4`, ohne die schon mit PR #37 bis #39 behobenen. Beschrieben sind Bereich, Wirkung und Abhilfe, keine Nachstellung. Den aktuellen Status nennt die Tabelle.
 
@@ -681,3 +681,4 @@ PR #41 hat einen Testkonflikt zwischen PR #38 und PR #40 auf `main` behoben (nur
 - Sitzungs-Cookie auf Loopback nicht nach Port getrennt (Abschnitt 9.3, ADR-023 AB-2 Präzisierung 4).
 - `translate="no"` und `writingsuggestions="false"` sind Hinweise an den Browser: Übersetzer-Erweiterungen und Schreibassistenten können sie übergehen, KI-Assistenten, die den Seiteninhalt lesen, hält kein Attribut auf (LP-11, RISK-UX-01 im UX-Konzept, nicht verifizierte Punkte in Abschnitt 15).
 - Bindung im Container: `GATEWAY_PUBLISHED_ON_LOOPBACK_ONLY=true` ist eine Zusicherung des Betreibers; das Gateway kann die Veröffentlichung des Container-Ports nicht prüfen und schreibt eine Warnung ins Log (ADR-023 AB-10, Präzisierung 5).
+- Regelstufe ohne Frist und Kandidatengrenzen: Die Rechenzeit wächst linear, ist aber nicht gedeckelt; eine Anfrage mit 64 KiB kann rund 1 s CPU je Prüfung binden (ADR-015 E5, ADR-023 AB-12).
