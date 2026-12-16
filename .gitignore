@@ -14,6 +14,8 @@ coverage.xml
 htmlcov/
 dist/
 build/
+# Local environment of the supply-chain tools (docs/infrastructure/lieferketten-gate.md)
+.supply-chain-tools/
 
 # Node
 node_modules/

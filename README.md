@@ -50,6 +50,8 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run lin
 cd apps/web && npm ci && npm run typecheck && npm test && npm run build
 ```
 
+Das Lieferketten-Gate der CI (Secret-Scan, Abhängigkeitsprüfung, SBOM mit Lizenzprüfung, SAST) und seine lokalen Befehle beschreibt [`docs/infrastructure/lieferketten-gate.md`](docs/infrastructure/lieferketten-gate.md).
+
 Aufbau nach ADR-014: `apps/gateway` (Dienst), `packages/privacy` (reiner Kern `gw_privacy`), `packages/inference` (lokales Modell), `packages/contracts` (OpenAPI und TypeScript-Typen), `apps/web` (Oberfläche), `tools/fake_provider` (Testanbieter).
 
 Die Dokumentation ist auf Deutsch (Schweizer Rechtschreibung), Code und Commits sind auf Englisch.

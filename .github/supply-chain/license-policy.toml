@@ -1,0 +1,141 @@
+# Licence policy for the CI licence check (SEC-01), read by scripts/check_licenses.py.
+#
+# Basis: docs/architecture/tech-stack-und-lizenzen.md, section 6 (proposal SEC-STK-01).
+# Process and examples: docs/infrastructure/lieferketten-gate.md.
+# Changes to this file are sensitive changes (engineering handbook 9.3): they need the review
+# of the supply-chain/licence role and must never weaken the policy silently.
+
+[licenses]
+# Licences that every dependency may use, shipped or not (SPDX ids, case-insensitive).
+allowed = [
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Apache-2.0",
+    "PostgreSQL",
+    "Python-2.0",
+    "PSF-2.0",
+    "Unlicense",
+    "0BSD",
+    "CC0-1.0",
+    "AFL-3.0",
+    "blessing",
+    # Package metadata that only carries the generic classifier "OSI Approved :: BSD License"
+    # (see license_names). Every OSI-approved BSD variant is permissive (class A).
+    "LicenseRef-BSD-unspecified",
+]
+# SPDX licence exceptions that do not add obligations; none are needed yet.
+allowed_exceptions = []
+# Licences that can never be excepted for shipped (runtime) code: strong copyleft,
+# source-available and non-commercial licences (denylist in section 6). Prefix match.
+denied_prefixes = [
+    "GPL-",
+    "AGPL-",
+    "SSPL-",
+    "BUSL-",
+    "CC-BY-NC-",
+    "CC-BY-ND-",
+    "CC-BY-SA-",
+]
+# Licences that need a review ("Review-pflichtig" in section 6). Prefix match. Only these
+# can be excepted for shipped (runtime) code, each with an exception below. Every other
+# licence outside the allowlist (for example BlueOak-1.0.0, EUPL-1.2, RSAL, a Commons
+# Clause), and a missing or unknown licence, is never allowed in shipped code; an exception
+# can cover it for development tools only.
+review_required_prefixes = [
+    "MPL-2.0",
+    "LGPL-",
+    "CC-BY-4.0",
+]
+
+[license_names]
+# Licence names that cyclonedx-py takes from trove classifiers. They only count when a
+# package declares no SPDX licence (PEP 639). Map only names with an unambiguous meaning.
+"License :: OSI Approved :: MIT License" = "MIT"
+# The classifier names no version. The packages that only declare this classifier
+# (arrow, pip-api, pip-audit, sortedcontainers) ship the Apache License 2.0 text (checked
+# on 2026-12-16); a different version would also be permissive.
+"License :: OSI Approved :: Apache Software License" = "Apache-2.0"
+"License :: OSI Approved :: BSD License" = "LicenseRef-BSD-unspecified"
+"License :: OSI Approved :: ISC License (ISCL)" = "ISC"
+"License :: OSI Approved :: Python Software Foundation License" = "PSF-2.0"
+"License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)" = "MPL-2.0"
+
+[first_party]
+# Workspace packages of this repository (licence decision pending, see README). They are
+# skipped only when the SBOM shows a local source; a registry package with the same name
+# is checked like any other dependency. The list must equal the members of the uv workspace
+# ([tool.uv.workspace] in pyproject.toml); check_licenses.py refuses any other name.
+names = ["gateway", "gw-privacy", "gw-inference", "fake-provider"]
+
+# Exceptions: one entry per reviewed case. "license" is the licence that the SBOM declares
+# (SPDX expression, or NOASSERTION for a missing licence); if the package changes its
+# licence, the exception no longer matches and the check fails again. "scopes" lists where
+# the package may appear: "runtime" (shipped) and/or "dev" (development and CI only).
+# "expires" (optional, YYYY-MM-DD) forces a new review on that date.
+
+[[exceptions]]
+ecosystem = "pypi"
+packages = ["certifi"]
+license = "MPL-2.0"
+scopes = ["runtime", "dev"]
+reason = """CA certificate bundle used by httpx (runtime) and requests (CI tools), used \
+unmodified. MPL-2.0 is a file-level copyleft: obligations arise only for modified MPL files, \
+and the source is public on PyPI. Releases must ship the licence text (THIRD_PARTY_NOTICES, \
+tech-stack section 6). Class B, allowed by section 6 when unmodified."""
+
+[[exceptions]]
+ecosystem = "pypi"
+packages = ["hypothesis"]
+license = "MPL-2.0"
+scopes = ["dev"]
+reason = """Property-based testing library (dev group), used unmodified in tests only and \
+never shipped. Listed in tech-stack section 6 as MPL-2.0, dev only."""
+
+[[exceptions]]
+ecosystem = "pypi"
+packages = ["pathspec"]
+license = "MPL-2.0"
+scopes = ["dev"]
+reason = """Dependency of the type checker mypy (dev group), used unmodified and never \
+shipped."""
+
+[[exceptions]]
+ecosystem = "pypi"
+packages = ["fqdn"]
+license = "MPL-2.0"
+scopes = ["dev"]
+reason = """Format checker of jsonschema, pulled in by cyclonedx-bom for SBOM validation in \
+the CI only (supply-chain group); used unmodified and never shipped."""
+
+[[exceptions]]
+ecosystem = "npm"
+packages = [
+    "lightningcss",
+    "lightningcss-android-arm64",
+    "lightningcss-darwin-arm64",
+    "lightningcss-darwin-x64",
+    "lightningcss-freebsd-x64",
+    "lightningcss-linux-arm-gnueabihf",
+    "lightningcss-linux-arm64-gnu",
+    "lightningcss-linux-arm64-musl",
+    "lightningcss-linux-x64-gnu",
+    "lightningcss-linux-x64-musl",
+    "lightningcss-win32-arm64-msvc",
+    "lightningcss-win32-x64-msvc",
+]
+license = "MPL-2.0"
+scopes = ["dev"]
+reason = """CSS transformer that Vite runs at build time (with its platform binaries). Its \
+code is not part of the shipped web bundle; used unmodified."""
+
+[[exceptions]]
+ecosystem = "npm"
+packages = ["lru-cache"]
+license = "BlueOak-1.0.0"
+scopes = ["dev"]
+reason = """Cache helper of the test and build tooling (dev only, never shipped). The Blue Oak \
+Model License 1.0.0 is permissive (class E in the dependency policy, \
+docs/design/platform/supply-chain/abhaengigkeitsrichtlinie-und-lizenz-erlaubnisliste.md) but \
+not on the SEC-STK-01 allowlist; adding it to the allowlist is open for the licence role."""

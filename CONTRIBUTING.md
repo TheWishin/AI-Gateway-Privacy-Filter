@@ -57,7 +57,7 @@ Vor «Ready for review»: Format, Lint, Typprüfung und Tests lokal ausführen, 
 python3 scripts/check_repo_hygiene.py
 ```
 
-Weitere Prüfschritte kommen mit dem Aufbau der Pipeline hinzu (Infrastrukturplanung, Abschnitt 8).
+Dazu kommen die Python- und Web-Prüfungen aus dem README (Abschnitt «Entwicklung») und das Lieferketten-Gate (Secret-Scan, Abhängigkeitsprüfung, SBOM mit Lizenzprüfung, SAST). Dessen lokale Befehle stehen in [`docs/infrastructure/lieferketten-gate.md`](docs/infrastructure/lieferketten-gate.md), Abschnitt 8. Weitere Prüfschritte kommen mit dem Aufbau der Pipeline hinzu (Infrastrukturplanung, Abschnitt 8).
 
 ## Offene Punkte und Entscheidungen für den Auftraggeber
 

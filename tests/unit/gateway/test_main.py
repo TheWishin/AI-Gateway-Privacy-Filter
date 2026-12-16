@@ -19,7 +19,7 @@ from gateway.platform.process_hardening import ProcessHardeningError
 from tests.conftest import TEST_ENV
 
 #: Configuration value under test only; nothing binds in these tests.
-ALL_INTERFACES = "0.0.0.0"  # noqa: S104
+ALL_INTERFACES = "0.0.0.0"  # noqa: S104 - config value under test, nothing binds
 SECRETS = (TEST_ENV["GATEWAY_ADMIN_PASSWORD"], TEST_ENV["GATEWAY_KEY_PEPPER"])
 
 

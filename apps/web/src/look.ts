@@ -86,6 +86,7 @@ export function resolveLook(
 
 /** Sets `data-look` on the root element. Call once before the first render. */
 export function applyLook(doc: Document = document, win: LookWindow = window): Look {
+  // sast-allow browser-storage: stores only the look name ("mac" or "windows"), never content (D1-15)
   const storage = quietly(() => win.localStorage) ?? null;
   const look = resolveLook(win.location.search, storage, win.navigator);
   doc.documentElement.dataset.look = look;
