@@ -575,6 +575,15 @@ def check_entries_are_the_keys(
     assert set(entries) == expected
 
 
+def extension_problems(settings: str) -> list[str]:
+    """Problems of linter.extension in --show-settings: it occurs once and maps nothing."""
+    if settings.count("\nlinter.extension = ") != 1:
+        return ["linter.extension must occur once in ruff's settings"]
+    if "\nlinter.extension = ExtensionMapping({})\n" not in settings:
+        return ["linter.extension maps a file type to another language"]
+    return []
+
+
 def ruff_setting_problems(ruff: dict[str, Any]) -> list[str]:
     """What the ruff settings of pyproject.toml set beyond the documented exclusions."""
     problems = [f"extend-exclude = {ruff.get('extend-exclude')}"] * (
@@ -687,9 +696,24 @@ class TestRuffConfiguration:
 
     def test_ruff_maps_no_file_type_to_another_language(self) -> None:
         for run, selection in RUFF_RUNS.items():
-            settings = resolved_settings(*selection)
-            assert settings.count("\nlinter.extension = ") == 1, run
-            assert "\nlinter.extension = ExtensionMapping({})\n" in settings, run
+            assert extension_problems(resolved_settings(*selection)) == [], run
+
+    def test_a_second_extension_line_fails(self) -> None:
+        # A free-text value with a line feed could print a forged copy of the setting.
+        settings = resolved_settings(*RUFF_RUNS["SAST job"])
+        forged = settings.replace(
+            "\nlinter.extension = ",
+            "\nlinter.extension = ExtensionMapping({})\nlinter.extension = ",
+            1,
+        )
+        assert forged.count("\nlinter.extension = ") == 2
+        assert extension_problems(forged) != []
+
+    @pytest.mark.parametrize("character", ["\x85", "\x9f", "\u2028", "\u2029", "\x7f", "\n"])
+    def test_a_key_with_a_control_character_or_separator_fails(self, character: str) -> None:
+        # U+0085 (C1) passed before; ruff splits nothing there, but the rule is "no Cc".
+        key = f"apps/gateway/src/gateway/api{character}/**"
+        assert unsafe_per_file_ignore_keys([key]) == [key]
 
     def test_security_aliases_are_the_redirects_of_ruff(self) -> None:
         # The codes that check_sast_suppressions.py treats as their security rule: in ruff
