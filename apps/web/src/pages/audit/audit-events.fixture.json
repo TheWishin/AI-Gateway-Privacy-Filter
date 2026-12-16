@@ -1,0 +1,92 @@
+{
+  "data": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "stream": "request",
+      "event_type": "request.failed",
+      "occurred_at": "2026-12-15T12:00:05Z",
+      "request_id": "req_demofailed01",
+      "actor_ref": "act_demoadmin01",
+      "policy_version": "1",
+      "route": "demo",
+      "status": "failed",
+      "error_code": "PROVIDER_ERROR",
+      "provider_dispatched": true,
+      "latency_ms": 1500
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "stream": "request",
+      "event_type": "request.started",
+      "occurred_at": "2026-12-15T12:00:04Z",
+      "request_id": "req_demofailed01",
+      "actor_ref": "act_demoadmin01",
+      "policy_version": "1",
+      "decision": "allow",
+      "route": "demo",
+      "status": "started"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "stream": "request",
+      "event_type": "request.blocked",
+      "occurred_at": "2026-12-15T12:00:03Z",
+      "request_id": "req_demoblocked01",
+      "actor_ref": "act_demoadmin01",
+      "policy_version": "1",
+      "route": "demo",
+      "status": "blocked",
+      "error_code": "POLICY_BLOCKED",
+      "provider_dispatched": false,
+      "latency_ms": 4
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "stream": "request",
+      "event_type": "request.started",
+      "occurred_at": "2026-12-15T12:00:02Z",
+      "request_id": "req_demoblocked01",
+      "actor_ref": "act_demoadmin01",
+      "policy_version": "1",
+      "decision": "block",
+      "category_counts": {
+        "CH_ID": 1
+      },
+      "route": "demo",
+      "status": "started"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "stream": "request",
+      "event_type": "request.succeeded",
+      "occurred_at": "2026-12-15T12:00:01Z",
+      "request_id": "req_demoaccepted01",
+      "actor_ref": "act_demoadmin01",
+      "policy_version": "1",
+      "decision": "allow",
+      "route": "demo",
+      "status": "succeeded",
+      "provider_dispatched": true,
+      "latency_ms": 840,
+      "tokens_in": 31,
+      "tokens_out": 42
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "stream": "request",
+      "event_type": "request.started",
+      "occurred_at": "2026-12-15T12:00:00Z",
+      "request_id": "req_demoaccepted01",
+      "actor_ref": "act_demoadmin01",
+      "policy_version": "1",
+      "decision": "pseudonymize",
+      "category_counts": {
+        "CONTACT": 1,
+        "PERSON": 1
+      },
+      "route": "demo",
+      "status": "started"
+    }
+  ],
+  "next_cursor": null
+}

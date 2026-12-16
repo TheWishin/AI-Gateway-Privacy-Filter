@@ -188,5 +188,6 @@ def test_me_with_api_key_shows_service_account(admin: AdminClient, bare: TestCli
     body = response.json()
     assert body["actor_type"] == "service_account"
     assert body["memberships"] == []
-    assert body["csrf_token"] is None
+    # gateway-d1.yaml: csrf_token is a string, "absent for API keys" (left out, not null).
+    assert "csrf_token" not in body
     assert set(body["permissions"]) == {"chat:invoke", "models:read", "privacy:preview"}

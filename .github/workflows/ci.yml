@@ -84,6 +84,17 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Build with only the files of the image's web stage
+        # The web stage of the Dockerfile copies apps/web and packages/contracts/generated and
+        # nothing else (.dockerignore leaves out tests and docs). A build that reaches beyond
+        # these two folders, for example a test file importing from tests/, breaks the image.
+        run: |
+          stage="$RUNNER_TEMP/web-stage"
+          mkdir -p "$stage"
+          git -C "$GITHUB_WORKSPACE" archive HEAD apps/web packages/contracts/generated | tar -x -C "$stage"
+          cd "$stage/apps/web"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
 
   e2e:
     name: e2e (browser, demo flow)

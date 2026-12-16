@@ -75,6 +75,41 @@ describe("Overview", () => {
     expect(usageCall?.query.get("from")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it("sums usage rows whose counts are absent or null", async () => {
+    mockApi({
+      "GET /api/v1/usage": () =>
+        json(
+          200,
+          usage([
+            // Shape of the API: a row without findings has no category_counts.
+            {
+              day: "2026-12-14",
+              route: "demo",
+              requests: 3,
+              tokens_in: 30,
+              tokens_out: 60,
+              decision_counts: { allow: 2, block: 1 },
+            },
+            // Answer of an older gateway, which sent missing counts as null.
+            {
+              day: "2026-12-15",
+              route: "demo",
+              requests: 1,
+              tokens_in: 0,
+              tokens_out: 0,
+              decision_counts: null,
+              category_counts: null,
+            },
+          ]),
+        ),
+      "GET /api/v1/provider-configs": () => json(200, CONFIGS),
+    });
+    renderRoute("/overview");
+    expect(await screen.findByText(de.overview.metrics.blockRate)).toBeTruthy();
+    // 1 of 4 requests blocked -> 25 %
+    expect(screen.getByText(/25\s?%/)).toBeTruthy();
+  });
+
   it("shows the empty state with the next step when there are no requests", async () => {
     mockApi({
       "GET /api/v1/usage": () => json(200, usage([])),

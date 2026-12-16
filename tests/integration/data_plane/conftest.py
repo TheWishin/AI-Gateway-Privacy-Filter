@@ -121,6 +121,7 @@ def make_plane(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[
             api_keys=UnusedStore(),
             provider_configs=UnusedStore(),
             usage=usage,
+            unit_of_work=UnusedStore(),
         )
         used_detector = detector or StaticDetector(label="heuristic")
         services = Services(

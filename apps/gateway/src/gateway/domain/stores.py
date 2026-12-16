@@ -7,6 +7,7 @@ D1 implementation: SQLite (ADR-023 AB-1), single tenant ``t_demo``.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Final, Literal, Protocol
@@ -142,7 +143,8 @@ class AuditStore(Protocol):
         resource_type: str,
         resource_id: str | None,
     ) -> None:
-        """Record a control plane mutation without content (D1-10 acceptance 4)."""
+        """Record a control plane mutation without content (D1-10 acceptance 4). Write it through
+        the stores of ``UnitOfWork.atomic()``, together with the change it records (INV-35)."""
         ...
 
     def list(
@@ -270,6 +272,26 @@ class ProviderSecretStore(Protocol):
     def clear(self, provider_id: str) -> None: ...
 
 
+# --- Unit of work (INV-35, ADR-006) ------------------------------------------------------------
+
+
+class UnitOfWork(Protocol):
+    def atomic(self) -> AbstractContextManager[Stores]:
+        """Open one transaction over all stores and yield stores bound to it.
+
+        Writes through the yielded stores commit together when the block ends without an
+        exception and are all rolled back when it raises, so a control plane change and its
+        admin event are stored together or not at all. Raises ``StoreError`` if the transaction
+        cannot be opened, was lost or cannot be committed; nothing of the block is stored then.
+        A store call that raises may already have written part of its change: let its
+        exception end the block instead of going on (an implementation may refuse to commit a
+        block that went on). Writes through other store objects are not part of the
+        transaction. The yielded stores are unusable after the block, and units of work do not
+        nest.
+        """
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class Stores:
     policies: PolicyStore
@@ -277,6 +299,7 @@ class Stores:
     api_keys: ApiKeyStore
     provider_configs: ProviderConfigStore
     usage: UsageStore
+    unit_of_work: UnitOfWork
 
     def ping(self) -> bool:
         """Cheap readiness check used by ``/health/ready``."""
