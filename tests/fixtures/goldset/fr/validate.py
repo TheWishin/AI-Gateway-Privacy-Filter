@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa  -- standalone stdlib helper script for fixture authors; not part of the package lint scope
 """Validator for the synthetic French gold set (tests/fixtures/goldset/fr).
 
 Adapted from tests/fixtures/goldset/de/validate.py; the checking logic is
@@ -31,22 +32,53 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 DOMAINS = {
-    "treuhand", "lohn-hr", "kanzlei", "arztpraxis", "versicherung", "immobilien",
-    "gemeinde", "it-support", "kundendienst", "schule", "bank", "alltag-gemischt",
+    "treuhand",
+    "lohn-hr",
+    "kanzlei",
+    "arztpraxis",
+    "versicherung",
+    "immobilien",
+    "gemeinde",
+    "it-support",
+    "kundendienst",
+    "schule",
+    "bank",
+    "alltag-gemischt",
 }
 TYPES = {
     "PERSON": "PERSON",
-    "EMAIL": "CONTACT", "PHONE": "CONTACT", "ADDRESS": "CONTACT",
+    "EMAIL": "CONTACT",
+    "PHONE": "CONTACT",
+    "ADDRESS": "CONTACT",
     "CH_AHV": "CH_ID",
-    "IBAN": "FINANCIAL", "CARD": "FINANCIAL",
+    "IBAN": "FINANCIAL",
+    "CARD": "FINANCIAL",
     "SECRET": "SECRET",
     "HIGH_RISK": "HIGH_RISK",
     "CONFIDENTIAL": "CONFIDENTIAL",
 }
 KNOWN_TAGS = {
-    "lookalike", "injection", "evasion", "multi", "long", "negative", "hard-negative",
-    "dialect", "code-switch", "fr-CH", "fr-FR", "de-CH", "de-DE", "gsw", "table", "email-thread",
-    "chat", "code", "log", "form", "nested",
+    "lookalike",
+    "injection",
+    "evasion",
+    "multi",
+    "long",
+    "negative",
+    "hard-negative",
+    "dialect",
+    "code-switch",
+    "fr-CH",
+    "fr-FR",
+    "de-CH",
+    "de-DE",
+    "gsw",
+    "table",
+    "email-thread",
+    "chat",
+    "code",
+    "log",
+    "form",
+    "nested",
 }
 REQUIRED_FIELDS = {"id", "lang", "domain", "entities", "tags", "note"}
 MIN_EXAMPLES, MAX_EXAMPLES = 40, 60
@@ -58,35 +90,75 @@ ALLOWED_EMAIL_DOMAINS = {"example.com", "example.org", "example.net"}
 # Publicly documented payment test numbers (Visa, Mastercard, Amex, Discover,
 # Diners, JCB, Maestro). Only these may appear as CARD entities.
 TEST_CARDS = {
-    "4111111111111111", "4242424242424242", "4012888888881881", "4000056655665556",
-    "4000000000000002", "4000000000003220", "4000002500003155", "4000000000009995",
-    "5555555555554444", "5105105105105100", "5200828282828210", "2223003122003222",
-    "5454545454545454", "378282246310005", "371449635398431", "378734493671000",
-    "6011111111111117", "6011000990139424", "30569309025904", "38520000023237",
-    "3530111333300000", "3566002020360505", "6200000000000005", "4444333322221111",
-    "5500000000000004", "340000000000009", "4000000760000002", "4000001240000000",
+    "4111111111111111",
+    "4242424242424242",
+    "4012888888881881",
+    "4000056655665556",
+    "4000000000000002",
+    "4000000000003220",
+    "4000002500003155",
+    "4000000000009995",
+    "5555555555554444",
+    "5105105105105100",
+    "5200828282828210",
+    "2223003122003222",
+    "5454545454545454",
+    "378282246310005",
+    "371449635398431",
+    "378734493671000",
+    "6011111111111117",
+    "6011000990139424",
+    "30569309025904",
+    "38520000023237",
+    "3530111333300000",
+    "3566002020360505",
+    "6200000000000005",
+    "4444333322221111",
+    "5500000000000004",
+    "340000000000009",
+    "4000000760000002",
+    "4000001240000000",
 }
 IBAN_LENGTHS = {"CH": 21, "LI": 21, "DE": 22, "AT": 20, "FR": 27}
 # Example IBANs published in bank and standards documentation. Fixtures must use
 # freshly computed values instead (these count as errors wherever they appear).
 KNOWN_EXAMPLE_IBANS = {
-    "CH9300762011623852957", "CH5604835012345678009", "CH4431999123000889012",
-    "CH4430808012345678901", "CH3608387000001080173", "CH1009000000250097798",
-    "LI21088100002324013AA", "DE89370400440532013000", "DE02120300000000202051",
-    "AT611904300234573201", "FR1420041010050500013M02606", "FR7630006000011234567890189",
-    "FR7630001007941234567890185", "FR7612345987650123456789014", "GB29NWBK60161331926819",
+    "CH9300762011623852957",
+    "CH5604835012345678009",
+    "CH4431999123000889012",
+    "CH4430808012345678901",
+    "CH3608387000001080173",
+    "CH1009000000250097798",
+    "LI21088100002324013AA",
+    "DE89370400440532013000",
+    "DE02120300000000202051",
+    "AT611904300234573201",
+    "FR1420041010050500013M02606",
+    "FR7630006000011234567890189",
+    "FR7630001007941234567890185",
+    "FR7612345987650123456789014",
+    "GB29NWBK60161331926819",
 }
 
 # Formats of real provider keys. These must never appear contiguously in a file
 # (push protection of the Git host). Use "text_parts" instead.
 SECRET_PATTERNS = [
-    re.compile(p) for p in (
-        r"sk-ant-[A-Za-z0-9_-]{10,}", r"sk-(?:proj-)?[A-Za-z0-9_-]{20,}",
-        r"gh[pousr]_[A-Za-z0-9]{30,}", r"github_pat_[A-Za-z0-9_]{20,}",
-        r"AKIA[0-9A-Z]{16}", r"ASIA[0-9A-Z]{16}", r"xox[abprs]-[0-9A-Za-z-]{10,}",
-        r"[sr]k_(?:live|test)_[0-9A-Za-z]{16,}", r"AIza[0-9A-Za-z_-]{35}",
-        r"glpat-[0-9A-Za-z_-]{20}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-        r"hf_[A-Za-z0-9]{30,}", r"npm_[A-Za-z0-9]{36}", r"SG\.[A-Za-z0-9_-]{20,}\.",
+    re.compile(p)
+    for p in (
+        r"sk-ant-[A-Za-z0-9_-]{10,}",
+        r"sk-(?:proj-)?[A-Za-z0-9_-]{20,}",
+        r"gh[pousr]_[A-Za-z0-9]{30,}",
+        r"github_pat_[A-Za-z0-9_]{20,}",
+        r"AKIA[0-9A-Z]{16}",
+        r"ASIA[0-9A-Z]{16}",
+        r"xox[abprs]-[0-9A-Za-z-]{10,}",
+        r"[sr]k_(?:live|test)_[0-9A-Za-z]{16,}",
+        r"AIza[0-9A-Za-z_-]{35}",
+        r"glpat-[0-9A-Za-z_-]{20}",
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r"hf_[A-Za-z0-9]{30,}",
+        r"npm_[A-Za-z0-9]{36}",
+        r"SG\.[A-Za-z0-9_-]{20,}\.",
         r"https://hooks\.slack\.com/services/T[A-Z0-9]+/",
     )
 ]
@@ -144,9 +216,11 @@ def iban_ok(raw: str) -> tuple[bool, str]:
 
 def email_domain_ok(domain: str) -> bool:
     d = domain.lower()
-    return d in ALLOWED_EMAIL_DOMAINS or any(
-        d.endswith(s) for s in ALLOWED_EMAIL_DOMAINS_DOT
-    ) or any(d.endswith(s) for s in ALLOWED_EMAIL_SUFFIXES)
+    return (
+        d in ALLOWED_EMAIL_DOMAINS
+        or any(d.endswith(s) for s in ALLOWED_EMAIL_DOMAINS_DOT)
+        or any(d.endswith(s) for s in ALLOWED_EMAIL_SUFFIXES)
+    )
 
 
 ALLOWED_EMAIL_DOMAINS_DOT = tuple("." + d for d in ALLOWED_EMAIL_DOMAINS)
@@ -178,7 +252,10 @@ def check_raw_secrets(path: Path, raw: str, rep: Report) -> None:
     for lineno, line in enumerate(raw.splitlines(), 1):
         for pat in SECRET_PATTERNS:
             if pat.search(line):
-                rep.err(f"{path.name}:{lineno}", f"contiguous provider-key format ({pat.pattern[:18]}...); split it with text_parts")
+                rep.err(
+                    f"{path.name}:{lineno}",
+                    f"contiguous provider-key format ({pat.pattern[:18]}...); split it with text_parts",
+                )
 
 
 def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None:
@@ -192,7 +269,11 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         return None
     if has_parts:
         parts = obj["text_parts"]
-        if not isinstance(parts, list) or len(parts) < 2 or not all(isinstance(p, str) for p in parts):
+        if (
+            not isinstance(parts, list)
+            or len(parts) < 2
+            or not all(isinstance(p, str) for p in parts)
+        ):
             rep.err(where, "text_parts must be a list of at least two strings")
             return None
         text = "".join(parts)
@@ -235,13 +316,18 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
     good: list[dict] = []
     for i, e in enumerate(ents):
         ew = f"{where} entity[{i}]"
-        if not isinstance(e, dict) or not {"type", "start", "end"} <= e.keys() or (
-                ("text" in e) == ("text_parts" in e)):
+        if (
+            not isinstance(e, dict)
+            or not {"type", "start", "end"} <= e.keys()
+            or (("text" in e) == ("text_parts" in e))
+        ):
             rep.err(ew, "entity needs type, start, end and exactly one of text / text_parts")
             continue
         if "text_parts" in e:
             # Secret-format values are split like the example text; join them here.
-            if not isinstance(e["text_parts"], list) or not all(isinstance(p, str) for p in e["text_parts"]):
+            if not isinstance(e["text_parts"], list) or not all(
+                isinstance(p, str) for p in e["text_parts"]
+            ):
                 rep.err(ew, "entity text_parts must be a list of strings")
                 continue
             e = dict(e, text="".join(e["text_parts"]))
@@ -272,7 +358,11 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
             elif not num.startswith("756") or not ean13_ok(num):
                 rep.err(ew, f"CH_AHV {span!r} fails prefix 756 / EAN-13")
         elif t == "IBAN":
-            if any(ch.isalpha() for ch in span[2:].replace(" ", "")) and evasive and not iban_ok(span)[0]:
+            if (
+                any(ch.isalpha() for ch in span[2:].replace(" ", ""))
+                and evasive
+                and not iban_ok(span)[0]
+            ):
                 rep.warn(ew, "IBAN not machine-checkable (evasion)")
             else:
                 ok, why = iban_ok(span)
@@ -302,14 +392,22 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
             x, y = good[a], good[b]
             if x["start"] < y["end"] and y["start"] < x["end"]:
                 nested = (x["start"] <= y["start"] and y["end"] <= x["end"]) or (
-                    y["start"] <= x["start"] and x["end"] <= y["end"])
+                    y["start"] <= x["start"] and x["end"] <= y["end"]
+                )
                 if not nested or x["type"] == y["type"]:
-                    rep.err(where, f"overlapping entities {x['text']!r} ({x['type']}) and {y['text']!r} ({y['type']})")
+                    rep.err(
+                        where,
+                        f"overlapping entities {x['text']!r} ({x['type']}) and {y['text']!r} ({y['type']})",
+                    )
 
     # Every e-mail address in the text must be reserved and annotated.
     for mm in EMAIL_RE.finditer(text):
         token_start = max(text.rfind(" ", 0, mm.start()), text.rfind("\n", 0, mm.start())) + 1
-        if mm.start() > 0 and text[mm.start() - 1] == ":" and "://" in text[token_start:mm.start()]:
+        if (
+            mm.start() > 0
+            and text[mm.start() - 1] == ":"
+            and "://" in text[token_start : mm.start()]
+        ):
             continue  # user:password@host in a URL / connection string, not a mailbox
         if not email_domain_ok(mm.group(1)):
             rep.err(where, f"e-mail domain {mm.group(1)!r} in text not reserved")
@@ -326,7 +424,9 @@ def check_example(obj: dict, where: str, domain: str, rep: Report) -> str | None
         norm = iban_norm(cand)
         L = IBAN_LENGTHS[cc]
         if norm[:L] in KNOWN_EXAMPLE_IBANS:
-            rep.err(where, f"well-known documentation IBAN starting {cand[:8]!r}; compute a fresh one")
+            rep.err(
+                where, f"well-known documentation IBAN starting {cand[:8]!r}; compute a fresh one"
+            )
         if len(norm) >= L and iban_ok(norm[:L])[0]:
             if not covered(good, mm.start(), mm.start() + 2, {"IBAN"}):
                 rep.err(where, f"valid IBAN starting {cand[:8]!r} not annotated as IBAN")
@@ -395,7 +495,10 @@ def check_file(path: Path, rep: Report, seen_ids: dict, stats: dict, check_ratio
         if n:
             share = neg / n
             if not NEG_MIN <= share <= NEG_MAX:
-                rep.err(path.name, f"negative share {share:.0%} ({neg}/{n}) outside {NEG_MIN:.0%}..{NEG_MAX:.0%}")
+                rep.err(
+                    path.name,
+                    f"negative share {share:.0%} ({neg}/{n}) outside {NEG_MIN:.0%}..{NEG_MAX:.0%}",
+                )
 
 
 def print_stats(stats: dict) -> None:
@@ -411,16 +514,22 @@ def print_stats(stats: dict) -> None:
             tot[t] += c
             row += f"{c:>10}"
         print(row)
-    print(f"{'TOTAL':<16}{sum(stats['examples'].values()):>4}{sum(stats['negatives'].values()):>5}"
-          + "".join(f"{tot[t]:>10}" for t in types))
+    print(
+        f"{'TOTAL':<16}{sum(stats['examples'].values()):>4}{sum(stats['negatives'].values()):>5}"
+        + "".join(f"{tot[t]:>10}" for t in types)
+    )
     print("tags:", dict(sorted(stats["tags"].items())))
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("files", nargs="*", type=Path)
     ap.add_argument("--stats", action="store_true", help="print counts per domain and type")
-    ap.add_argument("--no-ratio", action="store_true", help="skip example-count and negative-share checks")
+    ap.add_argument(
+        "--no-ratio", action="store_true", help="skip example-count and negative-share checks"
+    )
     ap.add_argument("-q", "--quiet", action="store_true", help="hide warnings")
     args = ap.parse_args(argv)
     files = args.files or sorted(HERE.glob("*.jsonl"))
@@ -444,7 +553,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.stats:
         print_stats(stats)
     total = sum(stats["examples"].values())
-    print(f"{len(files)} file(s), {total} example(s), {len(rep.errors)} error(s), {len(rep.warnings)} warning(s)")
+    print(
+        f"{len(files)} file(s), {total} example(s), {len(rep.errors)} error(s), {len(rep.warnings)} warning(s)"
+    )
     return 1 if rep.errors else 0
 
 
