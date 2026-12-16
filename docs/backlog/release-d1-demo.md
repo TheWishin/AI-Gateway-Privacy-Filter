@@ -43,7 +43,7 @@ Summe rund 55 Entwicklerstunden (**Annahme**). Mit sechs Teams und zusammen rund
 
 ## 4. Fixierte Schnittstellen (Freeze am Ende von Welle 0)
 
-Ab dem Merge von D1-02 gelten diese Signaturen. Änderungen nur per eigenem PR auf `packages/contracts` bzw. die Port-Datei, mit Review je eines Mitglieds aller betroffenen Teams.
+Ab dem Merge von D1-02 gelten diese Signaturen. Änderungen nur per eigenem PR auf `packages/contracts` bzw. die Port-Datei, mit Review je eines Mitglieds aller betroffenen Teams. Dieser Freeze gehörte zum Wellenplan von D1 und endete mit der Abnahme von D1 am 15.12.2026; seither braucht eine Änderung an einem Port ein Review aus der Sicht jedes Nutzers dieses Ports (Spalte «Nutzer»), wie für I-5 in PR #35.
 
 | ID | Schnittstelle | Ort (Vorschlag) | Inhalt | Nutzer |
 |---|---|---|---|---|

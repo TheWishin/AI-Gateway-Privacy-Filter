@@ -204,6 +204,7 @@ Alle Schlüssel entstehen zur Laufzeit; «kein Provideraufruf» wird am Fake Pro
 | Journal, Restore-Abgleich | nein (kein Backup im Demo) | MVP (B1 bis B7) |
 | Audit | `api_key.created`, `api_key.revoked` | übrige Ereignisse |
 | Audit nicht schreibbar | Schlüssel und Widerruf werden nur zusammen mit ihrem Ereignis gespeichert (eine Transaktion, INV-35). Sonst antwortet die API mit 503: Ein neuer Schlüssel wird weder gespeichert noch angezeigt, ein widerrufener bleibt gültig. Das ist Variante B von OP-LZ-06; D1 hat kein Journal, aus dem sich ein Widerruf ohne Ereignis rekonstruieren liesse | Widerruf gemäss Entscheid OP-LZ-06 (Abschnitt 8 Regel 2) |
+| Erneuter Widerruf | W1 gilt: 204, kein zweites `api_key.revoked`; `revoked_at` und `revoked_by` bleiben beim ersten Widerruf. Ob ein Aufruf den Schlüssel geändert hat, meldet der Store in derselben Schreibtransaktion (`ApiKeyStore.revoke_once`); ohne Änderung wird die Transaktion ohne Ereignis zurückgerollt, und die API antwortet mit 204 (`AdminChange.unchanged`). Zwei gleichzeitige Widerrufe schreiben genau ein Ereignis. LZ-T15 ist damit als Code-Test abgedeckt (`tests/integration/store/test_admin_change_atomicity.py`), als Testfall unter `docs/quality` noch nicht beschrieben | – |
 
 ## 11. Änderungsvorschläge
 

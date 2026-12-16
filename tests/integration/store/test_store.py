@@ -9,6 +9,7 @@ import re
 import sqlite3
 import stat
 import threading
+from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -336,6 +337,22 @@ def test_revoked_key_is_rejected_immediately(stores: Stores) -> None:
     assert stores.api_keys.revoke("00000000-0000-4000-8000-00000000dead", actor="a") is False
     (record,) = stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID)
     assert record.revoked_at is not None
+
+
+def test_revoke_once_reports_whether_this_call_revoked(stores: Stores, db_path: Path) -> None:
+    """W1: only the first revocation changes the key; ``revoked_at`` and ``revoked_by`` keep
+    their first values."""
+    issued = stores.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=5, actor="act_a")
+    key_id = issued.record.key_id
+    assert stores.api_keys.revoke_once(key_id, actor="act_a") == "revoked"
+    with closing(sqlite3.connect(db_path)) as con:
+        first = con.execute("SELECT revoked_at, revoked_by FROM api_keys").fetchall()
+    assert stores.api_keys.revoke_once(key_id, actor="act_b") == "already_revoked"
+    assert stores.api_keys.revoke(key_id, actor="act_b") is True
+    with closing(sqlite3.connect(db_path)) as con:
+        assert con.execute("SELECT revoked_at, revoked_by FROM api_keys").fetchall() == first
+    assert first[0][1] == "act_a"
+    assert stores.api_keys.revoke_once("00000000-0000-4000-8000-00000000dead", actor="a") is None
 
 
 def test_expired_key_is_rejected(stores: Stores) -> None:

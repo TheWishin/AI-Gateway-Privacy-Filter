@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -13,7 +14,7 @@ from gateway.platform.config import Settings, load_settings
 
 from tests.conftest import TEST_ENV
 from tests.integration.control_plane.conftest import AdminClient, build_app
-from tests.integration.control_plane.fakes import FakeStores
+from tests.integration.control_plane.fakes import FakeClock, FakeStores
 
 KEYS_PATH = f"/api/v1/service-accounts/{DEMO_SERVICE_ACCOUNT_ID}/keys"
 OTHER_ACCOUNT = "00000000-0000-4000-8000-0000000000b2"
@@ -57,7 +58,7 @@ def test_service_account_list_shows_demo_account(admin: AdminClient) -> None:
 
 
 def test_issue_and_revoke_keys_with_admin_events(
-    admin: AdminClient, fake_stores: FakeStores
+    admin: AdminClient, fake_stores: FakeStores, clock: FakeClock
 ) -> None:
     created = admin.post(KEYS_PATH, json={"expires_in_days": 90})
     assert created.status_code == 201
@@ -81,11 +82,14 @@ def test_issue_and_revoke_keys_with_admin_events(
     assert body["secret"] not in repr(fake_stores.audit.records)
 
     assert admin.delete(f"/api/v1/keys/{body['id']}").status_code == 204
-    assert admin.delete(f"/api/v1/keys/{body['id']}").status_code == 204  # idempotent
-    listed = admin.get(KEYS_PATH).json()["data"]
-    assert listed[0]["revoked_at"] is not None
-    assert [e.event_type for e in fake_stores.audit.admin_events()][-2:] == [
-        "api_key.revoked",
+    (listed,) = admin.get(KEYS_PATH).json()["data"]
+    assert listed["revoked_at"] is not None
+    clock.advance(timedelta(minutes=5))
+    # W1: a repeated revocation answers 204, changes nothing and writes no second event.
+    assert admin.delete(f"/api/v1/keys/{body['id']}").status_code == 204
+    assert admin.get(KEYS_PATH).json()["data"] == [listed]
+    assert [e.event_type for e in fake_stores.audit.admin_events()] == [
+        "api_key.created",
         "api_key.revoked",
     ]
 
@@ -129,8 +133,6 @@ def test_key_is_not_handed_out_without_admin_event(
 
 
 def test_key_list_pagination(admin: AdminClient, clock: Any) -> None:
-    from datetime import timedelta
-
     ids = []
     for _ in range(3):
         ids.append(admin.post(KEYS_PATH, json={"expires_in_days": 30}).json()["id"])

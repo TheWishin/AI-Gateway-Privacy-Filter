@@ -1,11 +1,13 @@
 """In-memory fakes of the store ports (I-5) for control plane tests. Synthetic data only.
 
-The SQLite store (D1-09) is built in parallel; these fakes follow the port docstrings, including
-the all-or-nothing contract of ``UnitOfWork.atomic()``.
+The fakes follow the port docstrings. ``UnitOfWork.atomic()`` is as strict as on the SQLite
+store (D1-09): all or nothing, no writes through other stores while a block runs, no nesting,
+and the stores of a block are unusable after it.
 """
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import json
@@ -27,6 +29,7 @@ from gateway.domain.stores import (
     ProviderConfigRecord,
     RequestEventEnd,
     RequestEventStart,
+    RevokeOutcome,
     StoredPolicy,
     StoreError,
     Stores,
@@ -55,15 +58,30 @@ def _digest(definition: Mapping[str, object]) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+class _Access:
+    """Whether a fake may be used now (see ``FakeUnitOfWork``). The outer fakes refuse writes
+    while ``unit`` has a block open; the copies of a block refuse every call once it ended."""
+
+    def __init__(self, unit: FakeUnitOfWork | None = None) -> None:
+        self.unit = unit
+        self.closed = False
+
+    def check(self, *, write: bool) -> None:
+        if self.closed or (write and self.unit is not None and self.unit.open):
+            raise StoreError
+
+
 class FakePolicyStore:
     def __init__(self, clock: Clock) -> None:
         self._clock = clock
         self._items: list[StoredPolicy] = []
         self.fail = False
+        self.access = _Access()
         seeded = self.create(default_policy_document(), actor=DEMO_ADMIN_ACTOR)
         self.activate(seeded.policy_id, actor=DEMO_ADMIN_ACTOR)
 
-    def _check(self) -> None:
+    def _check(self, *, write: bool = False) -> None:
+        self.access.check(write=write)
         if self.fail:
             raise StoreError
 
@@ -80,7 +98,7 @@ class FakePolicyStore:
         return sorted(self._items, key=lambda p: p.version, reverse=True)[:limit]
 
     def create(self, definition: Mapping[str, object], *, actor: str) -> StoredPolicy:
-        self._check()
+        self._check(write=True)
         policy = StoredPolicy(
             policy_id=str(uuid.uuid4()),
             version=max((p.version for p in self._items), default=0) + 1,
@@ -96,7 +114,7 @@ class FakePolicyStore:
         return policy
 
     def activate(self, policy_id: str, *, actor: str) -> StoredPolicy:
-        self._check()
+        self._check(write=True)
         target = self.get(policy_id)
         if target is None:
             raise KeyError(policy_id)
@@ -119,8 +137,10 @@ class FakeAuditStore:
     clock: Clock
     records: list[AuditRecord] = field(default_factory=list)
     fail_admin: bool = False
+    access: _Access = field(default_factory=_Access, repr=False, compare=False)
 
     def start(self, event: RequestEventStart) -> None:
+        self.access.check(write=True)
         self.records.append(
             AuditRecord(
                 event_id=str(uuid.uuid4()),
@@ -138,6 +158,7 @@ class FakeAuditStore:
         )
 
     def finish(self, event: RequestEventEnd) -> None:
+        self.access.check(write=True)
         self.records.append(
             AuditRecord(
                 event_id=str(uuid.uuid4()),
@@ -161,6 +182,7 @@ class FakeAuditStore:
         resource_type: str,
         resource_id: str | None,
     ) -> None:
+        self.access.check(write=True)
         if self.fail_admin:
             raise StoreError
         self.records.append(
@@ -183,6 +205,7 @@ class FakeAuditStore:
         before: datetime | None = None,
         stream: Literal["request", "admin"] | None = None,
     ) -> Sequence[AuditRecord]:
+        self.access.check(write=False)
         selected = [
             r
             for r in self.records
@@ -203,11 +226,13 @@ class FakeApiKeyStore:
         self._clock = clock
         self._records: dict[str, ApiKeyRecord] = {}
         self._digests: dict[str, bytes] = {}
+        self.access = _Access()
 
     def _mac(self, secret: str) -> bytes:
         return hmac.new(self._pepper, secret.encode(), hashlib.sha256).digest()
 
     def issue(self, service_account_id: str, *, expires_in_days: int, actor: str) -> IssuedApiKey:
+        self.access.check(write=True)
         prefix = "gwk_" + "".join(secrets.choice(_PREFIX_ALPHABET) for _ in range(8))
         secret = f"{prefix}_{secrets.token_urlsafe(32)}"
         now = self._clock()
@@ -223,6 +248,7 @@ class FakeApiKeyStore:
         return IssuedApiKey(record=record, secret=secret)
 
     def verify(self, presented: str, *, now: datetime) -> ApiKeyRecord | None:
+        self.access.check(write=False)
         digest = self._mac(presented)
         for key_id, record in self._records.items():
             if record.prefix != presented[:12]:
@@ -235,14 +261,20 @@ class FakeApiKeyStore:
         return None
 
     def revoke(self, key_id: str, *, actor: str) -> bool:
+        return self.revoke_once(key_id, actor=actor) is not None
+
+    def revoke_once(self, key_id: str, *, actor: str) -> RevokeOutcome | None:
+        self.access.check(write=True)
         record = self._records.get(key_id)
         if record is None:
-            return False
-        if record.revoked_at is None:
-            self._records[key_id] = replace(record, revoked_at=self._clock())
-        return True
+            return None
+        if record.revoked_at is not None:
+            return "already_revoked"
+        self._records[key_id] = replace(record, revoked_at=self._clock())
+        return "revoked"
 
     def list(self, service_account_id: str) -> Sequence[ApiKeyRecord]:
+        self.access.check(write=False)
         return [r for r in self._records.values() if r.service_account_id == service_account_id]
 
 
@@ -250,6 +282,7 @@ class FakeProviderConfigStore:
     def __init__(self, clock: Clock) -> None:
         self._clock = clock
         self._items: dict[str, ProviderConfigRecord] = {}
+        self.access = _Access()
         self.upsert(
             name="demo",
             adapter_type="demo_offline",
@@ -261,9 +294,11 @@ class FakeProviderConfigStore:
         )
 
     def list(self) -> Sequence[ProviderConfigRecord]:
+        self.access.check(write=False)
         return list(self._items.values())
 
     def get(self, name: str) -> ProviderConfigRecord | None:
+        self.access.check(write=False)
         return self._items.get(name)
 
     def upsert(
@@ -277,6 +312,7 @@ class FakeProviderConfigStore:
         model: str | None,
         actor: str,
     ) -> ProviderConfigRecord:
+        self.access.check(write=True)
         existing = self._items.get(name)
         now = self._clock()
         record = ProviderConfigRecord(
@@ -297,6 +333,7 @@ class FakeProviderConfigStore:
 @dataclass
 class FakeUsageStore:
     rows: list[UsageDay] = field(default_factory=list)
+    access: _Access = field(default_factory=_Access, repr=False, compare=False)
 
     def record(
         self,
@@ -308,6 +345,7 @@ class FakeUsageStore:
         tokens_in: int,
         tokens_out: int,
     ) -> None:
+        self.access.check(write=True)
         self.rows.append(
             UsageDay(
                 day=day,
@@ -321,11 +359,19 @@ class FakeUsageStore:
         )
 
     def report(self, *, start: date, end: date) -> Sequence[UsageDay]:
+        self.access.check(write=False)
         return [row for row in self.rows if start <= row.day <= end]
 
 
 class FakeUnitOfWork:
-    """All-or-nothing writes over the fakes: their state is restored when the block raises.
+    """``UnitOfWork`` over the fakes, as strict as on the SQLite store (D1-09):
+
+    * The block works on copies of the fakes. Their state becomes the state of the fakes when
+      the block ends normally and is dropped when it raises: a rollback never undoes a write
+      made outside the block, and reads outside the block see the state from before it.
+    * While a block runs, every write through the outer fakes raises ``StoreError`` (on SQLite
+      it would wait for the block's write lock and fail), so the commit cannot lose one either.
+    * Blocks do not nest, and the stores of a block raise ``StoreError`` once it has ended.
 
     ``fail_commit`` makes the commit itself fail after the block (the port raises
     ``StoreError`` and nothing of the block is kept)."""
@@ -333,17 +379,23 @@ class FakeUnitOfWork:
     def __init__(self, stores: FakeStores) -> None:
         self._stores = stores
         self.fail_commit = False
+        self.open = False
 
     @contextmanager
     def atomic(self) -> Iterator[Stores]:
-        saved = self._stores.snapshot()
+        if self.open:
+            raise StoreError  # units do not nest: the open block owns the transaction
+        access = _Access()
+        copied = self._stores.copy_for_unit(access)
+        self.open = True
         try:
-            yield self._stores.container()
+            yield copied.container()
             if self.fail_commit:
                 raise StoreError
-        except BaseException:
-            self._stores.restore(saved)
-            raise
+        finally:
+            self.open = False
+            access.closed = True
+        self._stores.load(copied.snapshot())  # commit
 
 
 @dataclass(frozen=True)
@@ -369,6 +421,7 @@ class FakeStores:
 
     def __post_init__(self) -> None:
         self.unit_of_work = FakeUnitOfWork(self)
+        self._grant(_Access(self.unit_of_work))
 
     @classmethod
     def build(cls, clock: Clock, pepper: bytes) -> FakeStores:
@@ -390,6 +443,28 @@ class FakeStores:
             unit_of_work=self.unit_of_work,
         )
 
+    def _grant(self, access: _Access) -> None:
+        self.policies.access = access
+        self.audit.access = access
+        self.api_keys.access = access
+        self.provider_configs.access = access
+        self.usage.access = access
+
+    def copy_for_unit(self, access: _Access) -> FakeStores:
+        """Copies of the fakes for one block of ``unit_of_work``: same clock, pepper and fault
+        switches, a state of their own, and the same ``unit_of_work`` (units do not nest)."""
+        copied = FakeStores(
+            policies=copy.copy(self.policies),
+            audit=copy.copy(self.audit),
+            api_keys=copy.copy(self.api_keys),
+            provider_configs=copy.copy(self.provider_configs),
+            usage=copy.copy(self.usage),
+        )
+        copied.load(self.snapshot())
+        copied.unit_of_work = self.unit_of_work
+        copied._grant(access)
+        return copied
+
     # Records are frozen and replaced, never changed in place: shallow copies suffice.
     def snapshot(self) -> _Snapshot:
         return _Snapshot(
@@ -401,7 +476,8 @@ class FakeStores:
             usage=list(self.usage.rows),
         )
 
-    def restore(self, saved: _Snapshot) -> None:
+    def load(self, saved: _Snapshot) -> None:
+        """Replace the state of the fakes with ``saved`` (copies, so that the two stay apart)."""
         self.policies._items = list(saved.policies)
         self.audit.records = list(saved.audit)
         self.api_keys._records = dict(saved.key_records)

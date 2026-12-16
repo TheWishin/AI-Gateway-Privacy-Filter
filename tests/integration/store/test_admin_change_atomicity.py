@@ -9,6 +9,7 @@ Synthetic data only.
 from __future__ import annotations
 
 import copy
+import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,9 +17,11 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from gateway.application.control import use_cases
 from gateway.application.services import Services
 from gateway.bootstrap import build_services, create_app
-from gateway.domain.stores import DEMO_SERVICE_ACCOUNT_ID
+from gateway.domain.auth import Principal
+from gateway.domain.stores import DEMO_ADMIN_ACTOR, DEMO_SERVICE_ACCOUNT_ID
 from gw_privacy.policy.defaults import default_policy_document
 from httpx import Response
 
@@ -35,6 +38,8 @@ from .conftest import (
 
 KEYS_PATH = f"/api/v1/service-accounts/{DEMO_SERVICE_ACCOUNT_ID}/keys"
 CUSTOM_TERM = "Projekt Falkenstein"
+ADMIN_ACTOR = DEMO_ADMIN_ACTOR
+ADMIN = Principal(kind="session", actor_ref=ADMIN_ACTOR)
 
 
 def _provider_secret() -> str:
@@ -152,6 +157,53 @@ def test_key_revocation_is_stored_only_with_its_admin_event(
         ("api_key.created", "api_key", created["id"]),
         ("api_key.revoked", "api_key", created["id"]),
     ]
+
+
+def test_a_repeated_revocation_answers_204_without_a_second_event(
+    admin: AdminClient, db_path: Path
+) -> None:
+    """W1, LZ-T15: revoking a revoked key changes nothing; ``revoked_at`` keeps the first time
+    and there is exactly one ``api_key.revoked``."""
+    created = admin.post(KEYS_PATH, json={"expires_in_days": 30}).json()
+    assert admin.delete(f"/api/v1/keys/{created['id']}").status_code == 204
+    first = committed_rows(db_path)
+    assert admin.delete(f"/api/v1/keys/{created['id']}").status_code == 204
+    assert committed_rows(db_path) == first
+    assert admin_rows(db_path) == [
+        ("api_key.created", "api_key", created["id"]),
+        ("api_key.revoked", "api_key", created["id"]),
+    ]
+
+
+def test_parallel_revocations_of_one_key_write_one_event(
+    sqlite_services: Services, db_path: Path
+) -> None:
+    """LZ-T15, in parallel: both calls succeed, one revokes and records the event, the other
+    finds the key revoked inside its own write transaction and records nothing."""
+    stores = sqlite_services.stores
+    assert stores is not None
+    key = stores.api_keys.issue(DEMO_SERVICE_ACCOUNT_ID, expires_in_days=30, actor=ADMIN_ACTOR)
+    start = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def revoke(request_id: str) -> None:
+        start.wait()
+        try:
+            use_cases.revoke_api_key(
+                sqlite_services, ADMIN, request_id=request_id, key_id=key.record.key_id
+            )
+        except BaseException as exc:  # noqa: BLE001 - reported by the assertion below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=revoke, args=(f"req_parallel{n}",)) for n in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert errors == []
+    assert admin_rows(db_path) == [("api_key.revoked", "api_key", key.record.key_id)]
+    (listed,) = stores.api_keys.list(DEMO_SERVICE_ACCOUNT_ID)
+    assert listed.revoked_at is not None
 
 
 def test_provider_config_creation_is_stored_only_with_its_admin_event(

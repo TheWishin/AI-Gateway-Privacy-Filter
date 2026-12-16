@@ -5,7 +5,8 @@ Rules for every use case here:
 * Missing stores or a ``StoreError`` -> 503 (fail closed); nothing is skipped.
 * Every mutation writes one admin event (actor, action, target id; no content) in the same
   transaction as the change (``admin_change``, INV-35, ADR-006). If the event cannot be written,
-  nothing is stored, the call fails with 503 and no secret is handed out.
+  nothing is stored, the call fails with 503 and no secret is handed out. A request that changes
+  nothing (a repeated revocation, W1) writes no event (``AdminChange.unchanged``).
 * Policy definitions contain custom terms: they are never logged and never echoed in errors;
   a ``PolicyError`` is mapped to reason and pointer only.
 * Provider secrets are write-only: they go to ``services.secrets`` and are never returned.
@@ -183,9 +184,13 @@ class AdminChange:
     principal: Principal
     request_id: str
     recorded: bool = False
+    #: Set by ``unchanged()``: the block ends without a change and without an event.
+    no_change: bool = False
 
     def record(self, event_type: str, resource_type: str, resource_id: str | None) -> None:
         """Write the admin event of this change into its transaction. Failure -> 503."""
+        if self.no_change:
+            raise StoreError("ADMIN_CHANGE_CONFLICT")
         record_admin_event(
             self.stores,
             self.principal,
@@ -196,6 +201,20 @@ class AdminChange:
         )
         self.recorded = True
 
+    def unchanged(self) -> None:
+        """End the block without a change and without an admin event, for a request that
+        changes nothing, such as a repeated revocation (W1). Call it only after the store
+        calls of the block reported that they changed nothing: the block is rolled back, so
+        nothing it wrote is stored. After ``record()`` it fails (503), and so does
+        ``record()`` after it."""
+        if self.recorded:
+            raise StoreError("ADMIN_CHANGE_CONFLICT")
+        self.no_change = True
+
+
+class _NoChange(Exception):
+    """Ends the transaction of a block that called ``AdminChange.unchanged()``."""
+
 
 @contextlib.contextmanager
 def admin_change(stores: Stores, principal: Principal, *, request_id: str) -> Iterator[AdminChange]:
@@ -203,14 +222,19 @@ def admin_change(stores: Stores, principal: Principal, *, request_id: str) -> It
 
     Both commit together when the block ends. If the event, the change or the commit fails,
     nothing is stored and the call fails with 503; an exception of the block (404, 503) is
-    passed on after the rollback. A block that recorded no event is not committed either.
+    passed on after the rollback. A block that recorded no event is not committed either; it
+    fails with 503 unless it called ``unchanged()``, which rolls it back and ends it normally.
     """
     try:
         with stores.unit_of_work.atomic() as tx:
             change = AdminChange(tx, principal, request_id)
             yield change
+            if change.no_change:
+                raise _NoChange  # roll back: a block without a change stores nothing
             if not change.recorded:
                 raise StoreError("ADMIN_EVENT_MISSING")
+    except _NoChange:
+        return
     except StoreError as exc:
         logger.error(
             "admin_change_failed", extra={"request_id": request_id, "error_type": exc.code}
@@ -564,13 +588,19 @@ def issue_api_key(
 def revoke_api_key(
     services: Services, principal: Principal, *, request_id: str, key_id: str
 ) -> None:
-    """Immediate and idempotent for known keys; unknown -> 404. Without its admin event the
-    key stays valid and the call fails with 503 (INV-35; D1 has no revocation journal)."""
+    """Immediate and idempotent for known keys; unknown -> 404. Revoking a revoked key changes
+    nothing and writes no second admin event; ``revoked_at`` keeps the first time (W1).
+    Without its admin event the key stays valid and the call fails with 503 (INV-35; D1 has no
+    revocation journal)."""
     stores = require_stores(services)
     with admin_change(stores, principal, request_id=request_id) as change:
-        if not change.stores.api_keys.revoke(key_id, actor=principal.actor_ref):
+        outcome = change.stores.api_keys.revoke_once(key_id, actor=principal.actor_ref)
+        if outcome is None:
             raise not_found()
-        change.record("api_key.revoked", "api_key", key_id)
+        if outcome == "already_revoked":
+            change.unchanged()
+        else:
+            change.record("api_key.revoked", "api_key", key_id)
 
 
 # --- Provider configs -----------------------------------------------------------------------------

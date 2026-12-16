@@ -178,6 +178,11 @@ class IssuedApiKey:
     secret: str = field(repr=False)
 
 
+#: What ``ApiKeyStore.revoke_once`` did: revoked the key now, or nothing because it was revoked
+#: before (``revoked_at`` keeps the first time).
+RevokeOutcome = Literal["revoked", "already_revoked"]
+
+
 class ApiKeyStore(Protocol):
     def issue(self, service_account_id: str, *, expires_in_days: int, actor: str) -> IssuedApiKey:
         """At least 256 bits of randomness; store prefix and HMAC-SHA256(pepper, secret)."""
@@ -189,6 +194,11 @@ class ApiKeyStore(Protocol):
 
     def revoke(self, key_id: str, *, actor: str) -> bool:
         """Effective immediately. ``False`` if unknown."""
+        ...
+
+    def revoke_once(self, key_id: str, *, actor: str) -> RevokeOutcome | None:
+        """``revoke`` that reports whether this call changed the key: ``already_revoked`` if
+        it was revoked before (nothing is written), ``None`` if unknown."""
         ...
 
     def list(self, service_account_id: str) -> Sequence[ApiKeyRecord]: ...
@@ -286,7 +296,8 @@ class UnitOfWork(Protocol):
         A store call that raises may already have written part of its change: let its
         exception end the block instead of going on (an implementation may refuse to commit a
         block that went on). Writes through other store objects are not part of the
-        transaction. The yielded stores are unusable after the block, and units of work do not
+        transaction. Inside a block, such a write can wait for the block's own write lock and
+        then fail. The yielded stores are unusable after the block, and units of work do not
         nest.
         """
         ...
