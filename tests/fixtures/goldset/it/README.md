@@ -92,7 +92,7 @@ Eine Datei pro Domäne (`<domaene>.jsonl`), JSON Lines in UTF-8, ein Objekt pro 
   green»).
 - Ein Nachname allein ist `PERSON`, wenn er eine bestimmte Person oder Familie bezeichnet
   («famiglia Esposito», «successione …», «signora Bernasconi», «Herr Huber»). In Vertrags-,
-  Gruppen- und Firmennamen («contratto Ferretti», «gruppo Ferretti», «Studio Legale
+  Gruppen- und Firmennamen («contratto Ferretti», «gruppo Morvaldi», «Studio Legale
   Pedrazzini & Partner») ist er keine Entität.
 
 ## Prüfung
@@ -186,7 +186,8 @@ Notizen eingeschlossen).
 Angaben nach Teststrategie, Abschnitt 8.5:
 
 - **Zweck:** siehe «Verwendung»; Split: Calibration für alle Beispiele.
-- **Version:** 1.2 (Dezember 2026). Bei jeder inhaltlichen Änderung einer Datei werden
+- **Version:** 1.3 (Dezember 2026; in 1.3 ein Gruppenname neben vertraulichen Angaben durch einen
+  Kunstnamen ersetzt). Bei jeder inhaltlichen Änderung einer Datei werden
   Version und Hash nachgeführt.
 - **Erzeugung:** handgeschrieben-synthetisch, verfasst und geprüft von Sprachmodell-Agenten
   eines Cloud-Anbieters; die Modellbezeichnung führt das öffentliche Repository nach
@@ -216,7 +217,7 @@ Angaben nach Teststrategie, Abschnitt 8.5:
 | `lohn-hr.jsonl` | `e31f5a180e3ff9ef54e89a924d1948a6851d1653da154c8f21620de95080fcd8` |
 | `schule.jsonl` | `94ff699b100d74e3be6bec56b446da97aac3f9483555689ba84597c7b1438fd9` |
 | `treuhand.jsonl` | `979a506542808c7e88c27b7ed5afa29b62146d8a2d7fdc584fdc1f1bf88bc872` |
-| `versicherung.jsonl` | `8742beab17fb9488ca76164ae2a1e74859f4aedfa18e8a217864b9564b44f56b` |
+| `versicherung.jsonl` | `8b3fce0e054e93079167ca982747b7db25a8a9ffaedb2d7a867b4ec72d7edb3f` |
 
 ## Bekannte Grenzen
 
