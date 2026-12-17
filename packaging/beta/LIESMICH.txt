@@ -1,0 +1,74 @@
+Gateway AI - Beta zum Ausprobieren
+==================================
+
+Gateway AI läuft lokal auf Ihrem Rechner und steht zwischen Ihren Anwendungen
+und einem KI-Anbieter. Es erkennt Personendaten in Texten und ersetzt sie nach
+Regeln durch Platzhalter oder sperrt die Anfrage, bevor etwas an den Anbieter
+geht. Die Erkennung kann Fehler machen.
+
+Diese Beta ist nur zum Ausprobieren mit erfundenen Daten gedacht. Verwenden Sie
+keine echten Personendaten und keine Kundendaten. Nicht für den produktiven
+Einsatz.
+
+
+Voraussetzung
+-------------
+- macOS, Windows oder Linux
+- das Programm uv: https://docs.astral.sh/uv/getting-started/installation/
+    macOS und Linux (Terminal):  curl -LsSf https://astral.sh/uv/install.sh | sh
+                         oder:   brew install uv
+    Windows (PowerShell):        powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+                         oder:   winget install --id=astral-sh.uv -e
+- Internet beim ersten Start: uv lädt die nötigen Pakete (etwa 1 bis 2 Minuten)
+
+
+Starten
+-------
+macOS und Linux: Terminal öffnen, "cd " eingeben (mit Leerzeichen), diesen
+Ordner aus dem Finder ins Terminal ziehen, Enter drücken, dann eingeben:
+    sh starten.sh
+Windows: Doppelklick auf starten.cmd
+
+Danach im Browser öffnen: http://127.0.0.1:8080/
+Ist Port 8080 belegt, starten Sie mit einem anderen Port:
+    sh starten.sh --port 8090       (Windows: starten.cmd --port 8090)
+
+
+Anmelden
+--------
+Beim ersten Start zeigt das Fenster ein neues Passwort. Es steht auch in der
+Datei var/demo.env in diesem Ordner (Zeile GATEWAY_ADMIN_PASSWORD). Geben Sie es
+nicht weiter.
+
+
+Beenden und neu beginnen
+------------------------
+Beenden: im Fenster von Gateway AI Ctrl+C drücken.
+Neu beginnen: Gateway AI beenden und den Ordner var löschen. Beim nächsten Start
+gibt es ein neues Passwort; alle bisherigen Daten (Schlüssel, Einstellungen,
+Protokoll) sind dann gelöscht.
+
+
+Eigener KI-Anbieter (freiwillig)
+--------------------------------
+Ohne weitere Angaben antwortet ein eingebauter Demo-Anbieter, und Gateway AI
+sendet keine Anfrage an einen KI-Anbieter. Mit eigenem Schlüssel von OpenAI oder
+Anthropic:
+    sh starten.sh --openai          (Windows: starten.cmd --openai)
+    sh starten.sh --anthropic       (Windows: starten.cmd --anthropic)
+Gateway AI fragt dann nach Schlüssel und Modell-ID. Der Schlüssel gilt nur für
+diesen Start und wird nicht gespeichert. Schalten Sie den Anbieter danach in der
+Konsole unter «Anbieter» ein («OpenAI aktivieren» oder «Anthropic aktivieren»,
+dann «Speichern»). Auch dann nur erfundene Daten verwenden: Die Anfragen gehen
+an den Anbieter, die Kosten richten sich nach Ihrem eigenen Vertrag mit ihm.
+
+
+Mehr Informationen und Rückmeldung
+----------------------------------
+Ausführliche Anleitung: TESTANLEITUNG.md in diesem Ordner
+Rückmeldung (Formular):
+https://github.com/TheWishin/AI-Gateway-Privacy-Filter/issues/new?template=beta-rueckmeldung.yml
+
+
+Beta-Version, nicht für den produktiven Einsatz.
+LeLu KLG. Alle Rechte vorbehalten.
