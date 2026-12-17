@@ -90,7 +90,7 @@ Veröffentlicht wird nur dieser Commit, auch wenn `main` inzwischen weiter ist. 
 
 ### Schritt 4: Artefakt herunterladen
 
-Ohne lokalen Klon zuerst `export GH_REPO=<owner>/<repo>` setzen. Dann füllt `gh` die Platzhalter `{owner}` und `{repo}` in allen Befehlen der Schritte 4 bis 7, und `gh release download` in Schritt 7 findet das Repository ohne `--repo`. In einem neuen Terminal-Fenster muss die Zeile erneut gesetzt werden.
+Ohne lokalen Klon zuerst `export GH_REPO=<owner>/<repo>` setzen. Dann füllt `gh` die Platzhalter `{owner}` und `{repo}` in allen Befehlen der Schritte 4 bis 7, und `gh release download` in Schritt 7 findet das Repository ohne `--repo`. In einem neuen Terminal-Fenster müssen `GH_REPO` und die Variable `PAKET` (unten) erneut gesetzt werden, `PAKET` ohne erneutes `mkdir`.
 
 Das Paket kommt in ein neues, leeres Verzeichnis ausserhalb des Klons, damit nichts davon in git landet:
 
@@ -154,7 +154,7 @@ test "$(git cat-file -t v0.1.0-beta.1)" = tag &&
   git push origin v0.1.0-beta.1
 ```
 
-Gepusht ist der Tag nur, wenn `git push` «[new tag]» meldet. Gibt der Befehl nichts oder nur einen Fehler aus, ist nichts gepusht. Ein gepushter Tag wird nie verschoben oder gelöscht.
+Neu gepusht ist der Tag, wenn `git push` «[new tag]» meldet; «Everything up-to-date» heisst, dass genau dieser Tag schon auf GitHub liegt. Gibt der Befehl nichts oder nur einen Fehler aus, hat er nichts gepusht. Ob der Tag auf GitHub liegt und stimmt, zeigen die beiden Tag-Abfragen aus Variante B, Schritt 3 (`tag` und `<SHA>`). Ein gepushter Tag wird nie verschoben oder gelöscht.
 
 Ohne lokalen Klon geht dasselbe über REST, mit `GH_REPO` wie zu Beginn von Schritt 4 (sonst füllt `gh` die Platzhalter `{owner}` und `{repo}` nur im Klon): zuerst das Tag-Objekt, dann die Referenz darauf. Die zweite Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`, und die dritte `<SHA>`:
 
@@ -180,6 +180,8 @@ Ohne Klon, mit `GH_REPO`:
 gh api "repos/{owner}/{repo}/contents/docs/beta/release-notes-0.1.0-beta.1.md?ref=<SHA>" \
   -H "Accept: application/vnd.github.raw" > "$PAKET/release-notes.md"
 ```
+
+Danach muss `head -n 1 "$PAKET/release-notes.md"` genau `# Gateway AI 0.1.0-beta.1` ausgeben. Sonst ist die Datei nicht der Release-Text (zum Beispiel leer oder eine Fehlermeldung von GitHub); dann nicht weitermachen.
 
 **3. Pre-Release erstellen**, mit einer der beiden Varianten.
 
@@ -219,12 +221,12 @@ gh api "repos/{owner}/{repo}/contents/docs/beta/release-notes-0.1.0-beta.1.md?re
 
    ```bash
    gh api "repos/{owner}/{repo}/releases/<RELEASE_ID>" \
-     --jq '.draft, .prerelease, .tag_name, .name, [.assets[].name]'
+     --jq '.draft, .prerelease, .tag_name, .name, (.body // "" | split("\n") | .[0]), [.assets[].name]'
    gh api "repos/{owner}/{repo}/git/ref/tags/v0.1.0-beta.1" --jq '.object.type'
    gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'
    ```
 
-   Die zweite Abfrage muss `tag` ausgeben, die dritte `<SHA>`.
+   Die erste Abfrage zeigt nach dem Titel die erste Zeile des Release-Texts; sie muss `# Gateway AI 0.1.0-beta.1` lauten. Die zweite Abfrage muss `tag` ausgeben, die dritte `<SHA>`.
 
 4. Nur wenn die beiden Tag-Prüfungen `tag` und `<SHA>` ausgeben, veröffentlichen; sonst nicht veröffentlichen (Abschnitt 7). Der Befehl prüft den Tag noch einmal und veröffentlicht nur, wenn beides stimmt:
 
@@ -234,7 +236,7 @@ gh api "repos/{owner}/{repo}/contents/docs/beta/release-notes-0.1.0-beta.1.md?re
      gh api --method PATCH "repos/{owner}/{repo}/releases/<RELEASE_ID>" -F draft=false --jq '.html_url'
    ```
 
-   Gibt der Befehl keine Adresse der Release-Seite aus, im Browser unter «Releases» nachsehen, ob das Release trotzdem veröffentlicht ist (zum Beispiel, wenn die Antwort von GitHub verloren ging), und erst dann weitermachen (Abschnitt 7).
+   Gibt der Befehl keine Adresse der Release-Seite aus, im Browser unter «Releases» nachsehen. Steht beim Release «Pre-release» und nicht mehr «Draft», ist es trotzdem veröffentlicht (zum Beispiel, weil die Antwort von GitHub verloren ging): weiter mit Schritt 7. Steht dort noch «Draft», ist nichts veröffentlicht: die beiden Tag-Abfragen aus Schritt 3 einzeln ausführen; stimmen sie, den Befehl wiederholen, sonst Abschnitt 7.
 
 ### Schritt 7: Release-Seite und Downloads prüfen
 
@@ -258,7 +260,7 @@ Die Release-Verantwortliche schreibt den Testerinnen und Testern:
 - wie sie die Datei mit `SHA256SUMS` prüfen (Testanleitung, Abschnitt 2);
 - dass sie nur uv installieren und dann nach `LIESMICH.txt` und `TESTANLEITUNG.md` im Archiv starten;
 - dass sie nur erfundene Testdaten verwenden und in Rückmeldungen nie Passwörter, API-Schlüssel oder echte Personendaten einfügen;
-- dass Rückmeldungen über die Issue-Vorlage «Beta-Rückmeldung» gehen und Sicherheitsprobleme nicht in ein öffentliches Issue, sondern nach `SECURITY.md`;
+- dass Rückmeldungen über die Issue-Vorlage «Beta-Rückmeldung» gehen und Sicherheitsprobleme nicht ins Formular, sondern nach `SECURITY.md` (in öffentlichen Issues nie technische Details);
 - den Satz «Die Beta ist zum Testen mit erfundenen Daten gedacht, nicht für den produktiven Einsatz.»
 
 Für diese Nachricht gelten dieselben Regeln wie für den Release-Text (Abschnitt 6). Namen und Kontaktdaten der Testerinnen und Tester gehören nicht ins Repository.
@@ -269,7 +271,7 @@ Jeder Workflow läuft mit einem Token, das nur den Inhalt des Repositorys lesen 
 
 Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten-Gate Abschnitt 9): eigener PR mit Label `review:security`, Begründung, Ticket, Security-Review und Freigabe durch zwei Menschen. Zudem setzen nach Handbuch 12.3 nur Menschen Tags, und Agenten erstellen weder Tags noch Releases (Handbuch 15.2). Deshalb baut und prüft der Workflow das Paket, und ein Mensch veröffentlicht es.
 
-**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 in seinem Auftrag aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Kann der Agent keinen Tag setzen, führt der Owner die Schritte 4 bis 7 selbst aus. Für `0.1.0-beta.1` sind `<SHA>` der Merge-Commit `74095068f7734de4898de74fd991462344902345` und `<RUN_ID>` der Lauf `50083325526`. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
+**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 in seinem Auftrag aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Kann der Agent keinen Tag setzen, führt der Owner die Schritte 4 bis 7 selbst aus. Für `0.1.0-beta.1` sind `<SHA>` der Merge-Commit `74095068f7734de4898de74fd991462344902345` und `<RUN_ID>` der Lauf `50083325526`. Bricht dabei etwas ab, löscht der Owner nichts im Release und schickt die Ausgabe dem Integrator; wie es nach Abschnitt 7 weitergeht, entscheiden beide danach gemeinsam. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
 
 ## 6. Regeln
 
