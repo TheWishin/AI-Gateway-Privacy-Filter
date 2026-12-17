@@ -75,6 +75,7 @@ REPO_FILES = {
     "packaging/beta/starten.sh": (REPO_ROOT / "packaging/beta/starten.sh").read_text("utf-8"),
     "packaging/beta/starten.cmd": (REPO_ROOT / "packaging/beta/starten.cmd").read_text("utf-8"),
     "packaging/beta/LIESMICH.txt": (REPO_ROOT / "packaging/beta/LIESMICH.txt").read_text("utf-8"),
+    "packaging/beta/README.md": (REPO_ROOT / "packaging/beta/README.md").read_text("utf-8"),
     "docs/beta/testanleitung.md": "# Testanleitung\n\nNur erfundene Daten.\n",
     "docs/beta/release-notes-0.1.0-beta.1.md": "# Gateway AI 0.1.0-beta.1\n",
     "docs/adr/adr-001.md": "# ADR\n",
@@ -292,6 +293,21 @@ def test_nothing_else_goes_in_the_package(build: Builder, forbidden: str) -> Non
     out = build()
     names = set(zip_files(out / f"{TOP}.zip")) | set(tar_members(out))
     assert [name for name in names if forbidden in name.removeprefix(TOP)] == []
+
+
+def test_the_package_has_its_own_readme_not_the_one_of_the_repository(build: Builder) -> None:
+    out = build()
+    package_readme = REPO_FILES["packaging/beta/README.md"].encode("utf-8")
+    assert package_readme != REPO_FILES["README.md"].encode("utf-8")
+    assert zip_read(out, "README.md") == package_readme
+    assert tar_read(out, "README.md") == package_readme
+
+
+def test_the_package_readme_names_only_files_of_the_package() -> None:
+    text = (REPO_ROOT / "packaging/beta/README.md").read_text("utf-8")
+    named = set(re.findall(r"`(?:sh )?([\w.]+\.(?:sh|cmd|txt|md))`", text))
+    assert named == {"starten.sh", "starten.cmd", "LIESMICH.txt", "TESTANLEITUNG.md"}
+    assert named <= set(build_release.RENAMED.values())
 
 
 def test_files_are_the_committed_ones_not_the_working_tree(build: Builder, repo: Path) -> None:
@@ -654,10 +670,18 @@ def test_build_settings_that_need_other_files_stop_the_build(
     build.refused(match)
 
 
-def test_missing_package_file_stops_the_build(build: Builder) -> None:
-    (build.repo / "packaging/beta/LIESMICH.txt").unlink()
-    commit(build.repo, "without LIESMICH.txt")
-    build.refused("lacks LIESMICH.txt")
+@pytest.mark.parametrize(
+    ("path", "name"),
+    [
+        ("packaging/beta/LIESMICH.txt", "LIESMICH.txt"),
+        # The README.md of the repository never stands in for the one of the package.
+        ("packaging/beta/README.md", "README.md"),
+    ],
+)
+def test_missing_package_file_stops_the_build(build: Builder, path: str, name: str) -> None:
+    (build.repo / path).unlink()
+    commit(build.repo, f"without {path}")
+    build.refused(f"lacks {re.escape(name)}")
 
 
 @pytest.mark.parametrize(
@@ -716,6 +740,8 @@ def test_pep440(version: str, expected: str) -> None:
     ("path", "expected"),
     [
         ("packaging/beta/starten.sh", "starten.sh"),
+        ("packaging/beta/README.md", "README.md"),
+        ("README.md", None),
         ("docs/beta/testanleitung.md", "TESTANLEITUNG.md"),
         ("docs/beta/release-notes-0.1.0-beta.1.md", None),
         ("uv.lock", "uv.lock"),
@@ -799,6 +825,17 @@ def test_command_line_prints_names_sizes_and_checksums(
     assert "build_release: refused: --out" in capsys.readouterr().err
 
 
+def committed(path: str) -> bytes:
+    """A file of the HEAD commit of this repository."""
+    return subprocess.run(  # noqa: S603 - fixed git argv
+        [GIT, "show", f"HEAD:{path}"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    ).stdout
+
+
 def test_real_head_builds(tmp_path: Path) -> None:
     manifest = json.loads((REPO_ROOT / "apps/web/package.json").read_text("utf-8"))
     version = manifest["version"]
@@ -810,15 +847,18 @@ def test_real_head_builds(tmp_path: Path) -> None:
     with zipfile.ZipFile(out / f"{top}.zip") as archive:
         names = {name.removeprefix(f"{top}/") for name in archive.namelist()}
         guide = archive.read(f"{top}/TESTANLEITUNG.md")
-    committed_guide = subprocess.run(  # noqa: S603 - fixed git argv
-        [GIT, "show", "HEAD:docs/beta/testanleitung.md"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        check=True,
-        timeout=60,
-    ).stdout
-    assert guide == committed_guide
-    assert {"starten.sh", "starten.cmd", "LIESMICH.txt", "uv.lock", ".python-version"} <= names
+        readme = archive.read(f"{top}/README.md")
+    assert guide == committed("docs/beta/testanleitung.md")
+    assert readme == committed("packaging/beta/README.md")
+    assert readme != committed("README.md")
+    assert {
+        "starten.sh",
+        "starten.cmd",
+        "README.md",
+        "LIESMICH.txt",
+        "uv.lock",
+        ".python-version",
+    } <= names
     assert "apps/gateway/src/gateway/launcher.py" in names
     files = {name for name in names if name and not name.endswith("/")}
     allowed = (*(f"{member}/" for member in build_release.MEMBERS), "apps/web/dist/")

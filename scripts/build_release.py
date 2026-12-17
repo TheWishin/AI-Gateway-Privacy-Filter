@@ -16,12 +16,13 @@ Writes into ``--out``:
 Content. Every file comes from the commit (``git archive`` of ``--source-ref``), never from
 the working tree, with one exception: the prebuilt console ``apps/web/dist`` comes from
 ``--web-dist``. An explicit allowlist selects the files: the root files uv needs
-(``pyproject.toml``, ``uv.lock``, ``.python-version``, ``README.md``), the workspace members
-without their tests, the start scripts and ``LIESMICH.txt`` from ``packaging/beta`` and
-``docs/beta/testanleitung.md`` as ``TESTANLEITUNG.md``. A selected path inside ``.git``,
-``node_modules``, ``var``, ``.venv`` or ``__pycache__``, any ``.env`` file and any symbolic
-link stop the build instead of being skipped. The build settings of every ``pyproject.toml``
-in the package are checked, so that ``uv sync`` in the package finds every file it needs.
+(``pyproject.toml``, ``uv.lock``, ``.python-version``), the workspace members without their
+tests, the start scripts, ``README.md`` and ``LIESMICH.txt`` from ``packaging/beta`` (the
+``README.md`` of the repository stays out) and ``docs/beta/testanleitung.md`` as
+``TESTANLEITUNG.md``. A selected path inside ``.git``, ``node_modules``, ``var``, ``.venv``
+or ``__pycache__``, any ``.env`` file and any symbolic link stop the build instead of being
+skipped. The build settings of every ``pyproject.toml`` in the package are checked, so that
+``uv sync`` in the package finds every file it needs.
 
 Checks. The version has the form ``1.2.3`` or ``1.2.3-beta.4`` (alpha, beta, rc) and equals
 ``apps/web/package.json``, ``PRODUCT_VERSION`` in ``gateway/version.py`` and, as PEP 440
@@ -73,13 +74,16 @@ VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?")
 PEP440_LABELS = {"alpha": "a", "beta": "b", "rc": "rc"}
 
 #: Root files of the package, taken from the commit under the same path.
-ROOT_FILES = ("pyproject.toml", "uv.lock", ".python-version", "README.md")
+ROOT_FILES = ("pyproject.toml", "uv.lock", ".python-version")
 #: Workspace members (uv.lock installs all of them); their tests stay out.
 MEMBERS = ("apps/gateway", "packages/privacy", "packages/inference", "tools/fake_provider")
-#: Files of the package that live elsewhere in the repository.
+#: Files of the package that live elsewhere in the repository. The package has its own short
+#: README.md (it is also the readme of the root pyproject.toml); the one of the repository
+#: describes the repository.
 RENAMED = {
     "packaging/beta/starten.sh": "starten.sh",
     "packaging/beta/starten.cmd": "starten.cmd",
+    "packaging/beta/README.md": "README.md",
     "packaging/beta/LIESMICH.txt": "LIESMICH.txt",
     "docs/beta/testanleitung.md": "TESTANLEITUNG.md",
 }

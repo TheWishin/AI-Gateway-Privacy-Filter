@@ -62,9 +62,9 @@ SHELLS = [
 ]
 
 
-def test_packaging_folder_holds_exactly_the_start_files() -> None:
+def test_packaging_folder_holds_exactly_the_files_of_the_package() -> None:
     names = sorted(path.name for path in PACKAGING.iterdir())
-    assert names == ["LIESMICH.txt", "starten.cmd", "starten.sh"]
+    assert names == ["LIESMICH.txt", "README.md", "starten.cmd", "starten.sh"]
 
 
 def test_start_sh_is_a_posix_script() -> None:
@@ -163,7 +163,9 @@ def test_both_start_scripts_make_uv_use_its_own_python_before_uv_sync() -> None:
     assert 'set "UV_PYTHON_PREFERENCE=only-managed"' in lines_before_sync(START_CMD)
 
 
-@pytest.mark.parametrize("path", [START_SH, START_CMD, PACKAGING / "LIESMICH.txt"])
+@pytest.mark.parametrize(
+    "path", [START_SH, START_CMD, PACKAGING / "LIESMICH.txt", PACKAGING / "README.md"]
+)
 def test_texts_use_swiss_spelling(path: Path) -> None:
     assert "\u00df" not in path.read_text(encoding="utf-8")
 
