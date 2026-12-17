@@ -2,11 +2,12 @@
 
 The repository and its issues are public. The form asks for the version, the system, what
 the tester did and what happened, and requires two confirmations: only invented data, and
-no passwords, API keys or real personal data. Security problems take the way that
-SECURITY.md describes, not a feedback issue; config.yml links the security policy and keeps
-blank issues (the fallback of SECURITY.md is an issue without details). The form sets no
-labels. German texts use Swiss spelling; the repository hygiene check reads Markdown only,
-so this test reads the issue templates for the sharp s.
+no passwords, API keys or real personal data. Pasted terminal output must not contain the
+password or an API key, and the user name in paths is replaced by NAME. Security problems
+take the way that SECURITY.md describes, not a feedback issue; config.yml links the security
+policy and keeps blank issues (the fallback of SECURITY.md is an issue without details). The
+form sets no labels. German texts use Swiss spelling; the repository hygiene check reads
+Markdown only, so this test reads the issue templates for the sharp s.
 """
 
 from __future__ import annotations
@@ -95,7 +96,14 @@ def test_terminal_output_is_optional_plain_text_without_the_password() -> None:
     assert output["attributes"]["label"] == "Ausgabe im Terminal (optional)"
     assert output["attributes"]["render"] == "text"
     assert "validations" not in output
-    assert "Passwort" in output["attributes"]["description"]
+    description = output["attributes"]["description"]
+    assert "Passwort" in description
+    # Start output can hold a key typed as an argument and paths with the account name.
+    assert "keine API-Schlüssel" in description
+    assert (
+        "Ersetzen Sie auch Ihren Benutzernamen in Pfaden "
+        "(zum Beispiel C:\\Users\\Name oder /Users/name) durch NAME." in description
+    )
 
 
 def test_form_requires_both_confirmations() -> None:

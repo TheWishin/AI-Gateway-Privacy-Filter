@@ -68,6 +68,8 @@ body:
       description: >-
         Hilft vor allem bei Fehlern beim Start. Beim ersten Start zeigt das Terminal das
         Admin-Passwort an: Löschen Sie die Zeile mit dem Passwort, bevor Sie die Ausgabe einfügen.
+        Die Ausgabe darf keine API-Schlüssel enthalten. Ersetzen Sie auch Ihren Benutzernamen in Pfaden
+        (zum Beispiel C:\Users\Name oder /Users/name) durch NAME.
       render: text
   - type: checkboxes
     id: bestaetigung
