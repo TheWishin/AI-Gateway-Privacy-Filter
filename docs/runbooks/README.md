@@ -24,6 +24,14 @@ Handlungsanleitungen für Betriebs- und Störfälle, geschrieben für eine klein
 
 Schweregrade, Zuordnung jedes Alarms und Bereitschaftsmodell: RB-00 Abschnitte 1.2, 1.3 und 5.1.
 
+## Weitere Anleitungen
+
+Anleitungen für geplante Abläufe ohne Störfall. Sie folgen nicht der Gliederung der Runbooks unten.
+
+| Titel | Datei | Zweck | Führende Rolle |
+|---|---|---|---|
+| Beta-Release veröffentlichen | [beta-release.md](beta-release.md) | geprüftes Paket des Workflows `release` als GitHub-Pre-Release veröffentlichen; der Workflow hat nur Leserechte, Tag und Release entstehen von Hand | Release-Verantwortliche |
+
 ## Gemeinsame Regel: Diagnose ohne Rohtext
 
 1. Diagnose stützt sich ausschliesslich auf Metadaten der Audit-Allowlist (Master v0.2 §04 Audit und Fehler) und auf technische Metriken (§08 Beobachtbarkeit).
