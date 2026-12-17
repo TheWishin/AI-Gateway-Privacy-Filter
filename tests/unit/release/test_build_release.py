@@ -20,6 +20,7 @@ import zipfile
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -504,6 +505,116 @@ def test_committed_link_stops_the_build(build: Builder) -> None:
     build.refused("is a link")
 
 
+def add_attributes(repo: Path, where: str, line: str) -> None:
+    """An attributes line in the commit (``.gitattributes``) or in ``.git/info/attributes``."""
+    path = repo / where
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{line}\n", "utf-8")
+    if where == ".gitattributes":
+        commit(repo, "attributes")
+
+
+@pytest.mark.parametrize(
+    ("where", "line", "changed"),
+    [
+        (
+            ".git/info/attributes",
+            "packaging/beta/LIESMICH.txt text eol=crlf",
+            "packaging/beta/LIESMICH.txt",
+        ),
+        (".gitattributes", "*.toml text eol=crlf", "apps/gateway/pyproject.toml"),
+        (".gitattributes", "docs/**/*.md text eol=crlf", "docs/beta/testanleitung.md"),
+        (
+            ".git/info/attributes",
+            "apps/gateway/src/gateway/version.py text eol=crlf",
+            "apps/gateway/src/gateway/version.py",
+        ),
+    ],
+)
+def test_a_file_that_git_archive_changes_stops_the_build(
+    build: Builder, where: str, line: str, changed: str
+) -> None:
+    add_attributes(build.repo, where, line)
+    build.refused(f"commit: {re.escape(changed)} from git archive is not the committed file")
+
+
+@pytest.mark.parametrize(
+    ("where", "line", "missing"),
+    [
+        (
+            ".git/info/attributes",
+            "packages/privacy/src/gw_privacy/testing.py export-ignore",
+            "packages/privacy/src/gw_privacy/testing.py",
+        ),
+        (".git/info/attributes", "apps/web/package.json export-ignore", "apps/web/package.json"),
+        (
+            ".gitattributes",
+            "packaging/beta/LIESMICH.txt export-ignore",
+            "packaging/beta/LIESMICH.txt",
+        ),
+        (
+            ".gitattributes",
+            "*.py export-ignore",
+            "apps/gateway/src/gateway/__init__.py, apps/gateway/src/gateway/version.py, "
+            "packages/inference/src/gw_inference/__init__.py and 3 more",
+        ),
+    ],
+)
+def test_a_selected_file_that_git_archive_leaves_out_stops_the_build(
+    build: Builder, where: str, line: str, missing: str
+) -> None:
+    add_attributes(build.repo, where, line)
+    build.refused(f"commit: git archive left out {re.escape(missing)}: export-ignore")
+
+
+def test_attributes_files_of_the_user_change_nothing(
+    build: Builder, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clean = build()
+    home = tmp_path / "home"
+    for folder in (home / ".config" / "git", home / "xdg" / "git"):
+        folder.mkdir(parents=True)
+        (folder / "attributes").write_text(
+            "* text eol=crlf\n*.py export-ignore\nLIESMICH.txt export-ignore\n", "utf-8"
+        )
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    # Without the builder's options git reads the file of the user (GIT_CONFIG_GLOBAL does not
+    # turn it off).
+    assert git(build.repo, "check-attr", "export-ignore", "--", "packaging/beta/LIESMICH.txt") == (
+        "packaging/beta/LIESMICH.txt: export-ignore: set\n"
+    )
+    with_home = build()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "xdg"))
+    with_xdg = build()
+    for out in (with_home, with_xdg):
+        assert (out / "SHA256SUMS").read_bytes() == (clean / "SHA256SUMS").read_bytes()
+
+
+def test_a_selected_submodule_stops_the_build(build: Builder) -> None:
+    head = git(build.repo, "rev-parse", "HEAD").strip()
+    git(
+        build.repo,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"160000,{head},packages/inference/src/gw_inference/vendored",
+    )
+    git(build.repo, "commit", "--quiet", "--message", "submodule")
+    build.refused("packages/inference/src/gw_inference/vendored is not a regular file")
+
+
+def test_a_sha256_repository_builds(build: Builder, tmp_path: Path) -> None:
+    root = tmp_path / "repo-sha256"
+    shutil.copytree(build.repo, root, ignore=shutil.ignore_patterns(".git"))
+    git(root, "init", "--quiet", "--initial-branch=main", "--object-format=sha256")
+    commit(root, "initial")
+    assert len(git(root, "rev-parse", "HEAD").strip()) == 64
+    out = build(repo=root)
+    assert inside(set(zip_files(out / f"{TOP}.zip"))) == PACKAGE_FILES
+    assert zip_read(out, "LIESMICH.txt") == REPO_FILES["packaging/beta/LIESMICH.txt"].encode()
+
+
 @pytest.mark.parametrize(
     ("path", "content", "match"),
     [
@@ -621,6 +732,53 @@ def test_pep440(version: str, expected: str) -> None:
 )
 def test_package_path(path: str, expected: str | None) -> None:
     assert build_release.package_path(path) == expected
+
+
+def test_blob_id_is_the_object_id_of_git(repo: Path) -> None:
+    for name in ("README.md", "packaging/beta/starten.cmd", "apps/web/package.json"):
+        data = REPO_FILES[name].encode("utf-8")
+        assert build_release.blob_id(data, "sha1") == git(repo, "rev-parse", f"HEAD:{name}").strip()
+    # git hash-object of an empty file in a repository made with --object-format=sha256
+    assert build_release.blob_id(b"", "sha256") == (
+        "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813"
+    )
+
+
+def test_check_blob_refuses_other_bytes_and_files_the_commit_does_not_have() -> None:
+    expected = {"README.md": build_release.blob_id(b"# Gateway AI\n", "sha1")}
+    build_release.check_blob("README.md", b"# Gateway AI\n", expected, "sha1")
+    with pytest.raises(BuildError, match=re.escape("README.md from git archive is not the")):
+        build_release.check_blob("README.md", b"# Gateway AI\r\n", expected, "sha1")
+    with pytest.raises(BuildError, match=re.escape("archive gave uv.lock, which the commit")):
+        build_release.check_blob("uv.lock", b"version = 1\n", expected, "sha1")
+
+
+def test_every_git_call_reads_no_attributes_file_of_the_user_or_the_system(
+    build: Builder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[list[str], dict[str, str]]] = []
+    real_popen = subprocess.Popen
+
+    def popen(command: list[str], **options: Any) -> subprocess.Popen[Any]:
+        calls.append((list(command), dict(options["env"])))
+        return real_popen(command, **options)
+
+    # subprocess.run starts its process with Popen too.
+    monkeypatch.setattr(build_release.subprocess, "Popen", popen)
+    build()
+    monkeypatch.undo()
+    assert {command[5] for command, _ in calls} >= {"rev-parse", "show", "ls-tree", "archive"}
+    for command, env in calls:
+        assert command[:5] == [
+            "git",
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            f"core.attributesFile={os.devnull}",
+        ]
+        assert env["GIT_ATTR_NOSYSTEM"] == "1"
+        assert env["GIT_CONFIG_GLOBAL"] == os.devnull
+        assert env["GIT_CONFIG_NOSYSTEM"] == "1"
 
 
 def test_command_line_prints_names_sizes_and_checksums(

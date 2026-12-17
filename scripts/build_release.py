@@ -28,11 +28,20 @@ Checks. The version has the form ``1.2.3`` or ``1.2.3-beta.4`` (alpha, beta, rc)
 (``1.2.3b4``), the version of every ``pyproject.toml``. The console must have been built for
 this version. ``--out`` must be empty.
 
+Committed bytes. Git reads no attributes file of the user or the system
+(``core.attributesFile`` is the null device, ``GIT_ATTR_NOSYSTEM=1``). ``git archive`` still
+applies ``.gitattributes`` files in the commit and ``.git/info/attributes``, so every file
+taken from the commit is checked against its object id in ``git ls-tree`` (the hash of
+``blob <length>``, a zero byte and the content, with the hash algorithm of the object format
+of the repository), and every selected file of the commit must arrive: a line end
+conversion, a substitution or an ``export-ignore`` stops the build.
+
 Reproducible. Entries are sorted, every timestamp is the commit time, owner and group are 0
 without names, files have mode 0644 (``starten.sh`` 0755), folders 0755; the zip file marks
 its entries as Unix entries, the gzip header has no file name and the commit time. Building
 the same commit with the same console twice gives identical files. ``starten.cmd`` is written
-with CR LF line ends; every other file is byte for byte the committed one.
+with CR LF line ends (after the check above); every other file is byte for byte the committed
+one.
 
 Exit codes: 0 package built, 2 refused (the message names the reason).
 """
@@ -76,6 +85,11 @@ RENAMED = {
 }
 #: Files that only feed the version checks.
 VERSION_SOURCES = ("apps/web/package.json", "apps/gateway/src/gateway/version.py")
+#: Options of every git call: no attributes file of the user (``_git_environment`` turns off
+#: the one of the system) and no line end conversion.
+GIT_OPTIONS = ("-c", "core.autocrlf=false", "-c", f"core.attributesFile={os.devnull}")
+#: Object formats of git; each names the hash algorithm of its object ids.
+OBJECT_FORMATS = frozenset({"sha1", "sha256"})
 WEB_DIST = "apps/web/dist"
 REQUIRED = (*RENAMED.values(), *ROOT_FILES, *(f"{member}/pyproject.toml" for member in MEMBERS))
 #: Path parts that never belong in the package; a selected path with one stops the build.
@@ -120,27 +134,42 @@ def pep440(version: str) -> str:
 
 
 def _git_environment() -> dict[str, str]:
-    """No user or system configuration: no attributes file, no autocrlf, no pager."""
+    """No configuration and no attributes file of the user or the system, no prompt.
+
+    ``GIT_CONFIG_GLOBAL`` does not turn off the attributes file of the user
+    (``~/.config/git/attributes``); ``GIT_OPTIONS`` does. ``.gitattributes`` files in the
+    commit and ``.git/info/attributes`` still apply to ``git archive``; ``committed_files``
+    refuses what they change or leave out.
+    """
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+    env.update(
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_ATTR_NOSYSTEM="1",
+        GIT_TERMINAL_PROMPT="0",
+    )
     return env
 
 
-def _git(repo: Path, *arguments: str) -> str:
+def _git_output(repo: Path, *arguments: str) -> bytes:
     try:
         result = subprocess.run(
-            ["git", "-c", "core.autocrlf=false", *arguments],
+            ["git", *GIT_OPTIONS, *arguments],
             cwd=repo,
             env=_git_environment(),
             capture_output=True,
-            text=True,
             check=False,
         )
     except OSError as error:
         raise BuildError(f"cannot run git: {error}") from error
     if result.returncode != 0:
-        raise BuildError(f"git {arguments[0]} failed: {result.stderr.strip()[:300]}")
-    return result.stdout.strip()
+        message = result.stderr.decode("utf-8", "replace").strip()[:300]
+        raise BuildError(f"git {arguments[0]} failed: {message}")
+    return result.stdout
+
+
+def _git(repo: Path, *arguments: str) -> str:
+    return _git_output(repo, *arguments).decode("utf-8", "replace").strip()
 
 
 def resolve_source(repo: Path, ref: str) -> Source:
@@ -158,7 +187,7 @@ def archive_members(repo: Path, commit: str) -> Iterator[tuple[tarfile.TarInfo, 
     """Every entry of ``git archive`` of the commit, with the data of regular files."""
     try:
         process = subprocess.Popen(
-            ["git", "-c", "core.autocrlf=false", "archive", "--format=tar", commit],
+            ["git", *GIT_OPTIONS, "archive", "--format=tar", commit],
             cwd=repo,
             env=_git_environment(),
             stdout=subprocess.PIPE,
@@ -188,6 +217,54 @@ def archive_members(repo: Path, commit: str) -> Iterator[tuple[tarfile.TarInfo, 
         raise BuildError(f"git archive failed: {message}")
 
 
+def object_format(repo: Path) -> str:
+    """The hash algorithm of the object ids of the repository: ``sha1`` or ``sha256``."""
+    name = _git(repo, "rev-parse", "--show-object-format")
+    if name not in OBJECT_FORMATS:
+        raise BuildError(f"git object format {name!r} is not supported")
+    return name
+
+
+def blob_id(data: bytes, algorithm: str) -> str:
+    """The object id that git gives a file with this content (``git hash-object``)."""
+    # The algorithm is the one of the repository; the id finds changed bytes, not attacks.
+    digest = hashlib.new(algorithm, usedforsecurity=False)
+    digest.update(b"blob %d\0" % len(data))
+    digest.update(data)
+    return digest.hexdigest()
+
+
+def selected_blobs(repo: Path, commit: str) -> dict[str, str]:
+    """Every file of the commit that the build reads (``git ls-tree``): path → object id."""
+    blobs: dict[str, str] = {}
+    listing = _git_output(repo, "ls-tree", "-r", "-z", "--full-tree", commit)
+    for record in filter(None, listing.split(b"\0")):
+        info, tab, raw_path = record.partition(b"\t")
+        fields = info.decode("ascii", "replace").split(" ")
+        if not tab or len(fields) != 3:
+            raise BuildError("git ls-tree gave an entry of an unknown form")
+        _mode, kind, object_id = fields
+        path = raw_path.decode("utf-8", "surrogateescape")
+        if not is_selected(path):
+            continue
+        if kind != "blob":
+            # With -r only a submodule is no blob; git archive leaves its files out.
+            raise BuildError(f"commit: {path} is not a regular file")
+        blobs[path] = object_id
+    return blobs
+
+
+def check_blob(name: str, data: bytes, expected: Mapping[str, str], algorithm: str) -> None:
+    """The file from ``git archive`` is byte for byte the committed one."""
+    if name not in expected:
+        raise BuildError(f"commit: git archive gave {name}, which the commit does not have")
+    if blob_id(data, algorithm) != expected[name]:
+        raise BuildError(
+            f"commit: {name} from git archive is not the committed file; an attributes file "
+            "(.gitattributes or .git/info/attributes) changed it"
+        )
+
+
 # --- selection ----------------------------------------------------------------------------------
 
 
@@ -202,6 +279,11 @@ def package_path(path: str) -> str | None:
             inside = path.removeprefix(f"{member}/").split("/")
             return None if "tests" in inside else path
     return None
+
+
+def is_selected(path: str) -> bool:
+    """A committed file that the build reads: a package file or a file of the version checks."""
+    return package_path(path) is not None or path in VERSION_SOURCES
 
 
 def is_env_file(name: str) -> bool:
@@ -220,9 +302,16 @@ def check_allowed(path: str, origin: str) -> None:
 
 
 def committed_files(repo: Path, source: Source) -> tuple[dict[str, bytes], dict[str, bytes]]:
-    """Package files (package path → data) and the files of the version checks."""
+    """Package files (package path → data) and the files of the version checks.
+
+    Every file is checked against its object id in the commit, and every selected file of
+    the commit must arrive (``export-ignore`` in an attributes file leaves files out).
+    """
+    algorithm = object_format(repo)
+    expected = selected_blobs(repo, source.commit)
     files: dict[str, bytes] = {}
     versions: dict[str, bytes] = {}
+    arrived: set[str] = set()
     for member, data in archive_members(repo, source.commit):
         name = member.name.removeprefix("./").rstrip("/")
         target = package_path(name)
@@ -234,6 +323,10 @@ def committed_files(repo: Path, source: Source) -> tuple[dict[str, bytes], dict[
             if target is not None:
                 raise BuildError(f"commit: {name} is not a regular file")
             continue
+        if not is_selected(name):
+            continue
+        check_blob(name, data, expected, algorithm)
+        arrived.add(name)
         if name in VERSION_SOURCES:
             versions[name] = data
         if target is None:
@@ -242,6 +335,13 @@ def committed_files(repo: Path, source: Source) -> tuple[dict[str, bytes], dict[
         if target in files:
             raise BuildError(f"commit: two files for {target}")
         files[target] = data
+    missing = sorted(expected.keys() - arrived)
+    if missing:
+        more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
+        raise BuildError(
+            f"commit: git archive left out {', '.join(missing[:3])}{more}: export-ignore in an "
+            "attributes file (.gitattributes or .git/info/attributes)"
+        )
     return files, versions
 
 
