@@ -1,0 +1,182 @@
+# Beta package of Gateway AI: build it once, then start it on Linux, macOS and Windows.
+#
+# Read-only by design. Like every workflow, its token may only read the repository
+# contents: "permissions: contents: read" at the top and no permissions in the jobs. That
+# is a gate rule, tested for all workflows in tests/unit/supply_chain (see
+# docs/infrastructure/lieferketten-gate.md, section 10); more rights would be a
+# relaxation (engineering handbook 15.4). The workflow therefore creates no tag and no
+# release. The release owner creates the GitHub pre-release by hand from the tested commit
+# and its artifact (docs/runbooks/beta-release.md).
+#
+# None of these jobs is a required check; their names differ from the eight required
+# checks of ci.yml. Nothing of the smoke jobs is uploaded: the first start writes the admin
+# password into the server log of the smoke test.
+name: release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "tools/**"
+      - "packaging/**"
+      - "scripts/build_release.py"
+      - "scripts/beta_smoke.py"
+      - "scripts/generate_sboms.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
+      - "docs/beta/**"
+      - ".github/workflows/release.yml"
+  # No inputs: the version comes from the repository (apps/web/package.json).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: release package (build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: "0.11.32"
+          enable-cache: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # Exact release, as in the gate jobs; no dependency cache (cache poisoning).
+          node-version: "22.23.5"
+          package-manager-cache: false
+      - name: Install locked web dependencies
+        working-directory: apps/web
+        shell: bash
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build the web console
+        working-directory: apps/web
+        shell: bash
+        run: npm run build
+      - name: Install SBOM tools (locked dependency group supply-chain)
+        shell: bash
+        run: UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/supply-chain-tools" uv sync --locked --only-group supply-chain
+      - name: Generate CycloneDX SBOMs (Python runtime, dev, CI tools; web)
+        shell: bash
+        run: python3 scripts/generate_sboms.py --tools "$RUNNER_TEMP/supply-chain-tools" --output "$RUNNER_TEMP/sbom"
+      - name: Create the empty output directory
+        shell: bash
+        run: mkdir -p "$RUNNER_TEMP/release"
+      - name: Build the release package (archives, SBOMs, SHA256SUMS)
+        shell: bash
+        run: >-
+          python3 scripts/build_release.py --web-dist apps/web/dist
+          --sbom-dir "$RUNNER_TEMP/sbom" --out "$RUNNER_TEMP/release"
+      - name: Verify the checksums of the package
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/release"
+          sha256sum --check --strict SHA256SUMS
+          # SHA256SUMS lists every other file of the package, sorted by name, and nothing else.
+          diff <(find . -mindepth 1 -maxdepth 1 ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort) \
+            <(sed -E 's/^[0-9a-f]{64}  //' SHA256SUMS)
+          cat SHA256SUMS
+      - name: Upload the package (CI artifact, not a release)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gateway-ai-beta-package
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The smoke jobs check out the repository for scripts/beta_smoke.py only. The script
+  # verifies the downloaded archive against SHA256SUMS, extracts it, starts it with the
+  # start script of the system, checks the gateway over HTTP, stops and restarts it.
+  smoke-linux:
+    name: release smoke (linux)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: "0.11.32"
+          enable-cache: false
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gateway-ai-beta-package
+          path: ${{ runner.temp }}/release
+      - name: Smoke test of the tar.gz archive
+        shell: bash
+        run: >-
+          uv run --no-project --python 3.12 python scripts/beta_smoke.py
+          --release-dir "$RUNNER_TEMP/release" --format tar.gz --port 8181
+
+  smoke-macos:
+    name: release smoke (macos)
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: "0.11.32"
+          enable-cache: false
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gateway-ai-beta-package
+          path: ${{ runner.temp }}/release
+      - name: Smoke test of the zip archive
+        shell: bash
+        run: >-
+          uv run --no-project --python 3.12 python scripts/beta_smoke.py
+          --release-dir "$RUNNER_TEMP/release" --format zip --port 8181
+
+  smoke-windows:
+    name: release smoke (windows)
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          version: "0.11.32"
+          enable-cache: false
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gateway-ai-beta-package
+          path: ${{ runner.temp }}/release
+      - name: Smoke test of the zip archive
+        shell: bash
+        run: >-
+          uv run --no-project --python 3.12 python scripts/beta_smoke.py
+          --release-dir "$RUNNER_TEMP/release" --format zip --port 8181
