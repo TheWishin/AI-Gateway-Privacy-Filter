@@ -1,0 +1,380 @@
+"""Console log behind a queue: a held stream does not hold up the logging call.
+
+A selection in the Windows console blocks every write to the window. ``GatedStream`` plays that
+window: its ``write`` waits until the gate opens. Should a logging call ever write to the stream
+itself again, the stream notes it instead of waiting, so the tests fail at once and not after the
+gate timeout. Each test uses a logger of its own, so the root logger stays untouched, except in
+the test for warnings. pytest also attaches its capture handlers to a logger that does not
+propagate; the tests therefore compare the handler list with the list before the queue, not with
+a fixed list.
+"""
+
+from __future__ import annotations
+
+import io
+import itertools
+import logging
+import queue
+import threading
+import time
+import warnings
+from collections.abc import Iterator
+
+import pytest
+from gateway.platform import console_log
+from gateway.platform.console_log import CONSOLE_LINES_DROPPED, queue_console_log
+
+FORMAT = "%(levelname)s %(name)s %(message)s"
+#: Generous bound for calls that must not wait; a blocking call would wait the full gate timeout.
+NO_WAIT_SECONDS = 2.0
+GATE_TIMEOUT_SECONDS = 20.0
+
+_names = itertools.count()
+
+
+class GatedStream(io.StringIO):
+    """A stream whose ``write`` waits until ``gate`` is set, like a console during a selection.
+
+    The thread that creates the stream is the test, and with it the logging call. A write from
+    that thread while the gate is closed does not wait; ``written_by_caller`` notes it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.gate = threading.Event()
+        self.writing = threading.Event()
+        self.caller = threading.current_thread()
+        self.written_by_caller = False
+
+    def write(self, text: str) -> int:
+        if threading.current_thread() is self.caller and not self.gate.is_set():
+            self.written_by_caller = True
+            return super().write(text)
+        self.writing.set()
+        if not self.gate.wait(GATE_TIMEOUT_SECONDS):
+            raise TimeoutError("gate stayed closed")
+        return super().write(text)
+
+
+def wait_at_gate(stream: GatedStream) -> None:
+    """The writer thread, not the logging call, waits at the closed gate."""
+    assert not stream.written_by_caller, "the logging call wrote to the held stream itself"
+    assert stream.writing.wait(GATE_TIMEOUT_SECONDS)
+
+
+@pytest.fixture
+def log() -> Iterator[logging.Logger]:
+    """A logger of its own at INFO, without handlers, that does not propagate."""
+    logger = logging.getLogger(f"tests.console_log.{next(_names)}")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    yield logger
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
+
+
+def stream_handler(stream: io.StringIO, fmt: str = FORMAT) -> logging.StreamHandler[io.StringIO]:
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter(fmt, defaults={"count": "-"}))
+    return handler
+
+
+def test_logging_call_does_not_wait_for_a_held_stream(log: logging.Logger) -> None:
+    stream = GatedStream()
+    direct = stream_handler(stream)
+    log.addHandler(direct)
+    before = list(log.handlers)
+    console = queue_console_log(log)
+    assert console is not None
+    assert direct not in log.handlers
+    try:
+        log.info("first")
+        wait_at_gate(stream)
+        started = time.monotonic()
+        for number in range(100):
+            log.info("line %d", number)
+        assert time.monotonic() - started < NO_WAIT_SECONDS
+        assert not stream.written_by_caller
+        assert stream.getvalue() == ""
+    finally:
+        stream.gate.set()
+        console.close()
+    expected = [f"INFO {log.name} first"] + [f"INFO {log.name} line {n}" for n in range(100)]
+    assert stream.getvalue().splitlines() == expected
+    assert log.handlers == before
+
+
+def test_lines_look_exactly_as_without_the_queue(log: logging.Logger) -> None:
+    fmt = "%(asctime)s %(levelname)s %(name)s %(message)s"
+    queued, reference = io.StringIO(), io.StringIO()
+    log.addHandler(stream_handler(queued, fmt))
+    other = logging.getLogger(f"{log.name}.reference")
+    other.propagate = False
+    other.addHandler(stream_handler(reference, fmt))
+    records = []
+    try:
+        error = ValueError("synthetic failure")
+        try:
+            raise error
+        except ValueError:
+            records.append(
+                log.makeRecord(log.name, logging.ERROR, __file__, 1, "failed %s", ("x",), None)
+            )
+            records[-1].exc_info = (ValueError, error, error.__traceback__)
+        records.append(log.makeRecord(log.name, logging.INFO, __file__, 2, "done", (), None))
+        console = queue_console_log(log)
+        assert console is not None
+        for record in records:
+            log.handle(record)
+        console.close()
+        for record in records:
+            other.handle(record)
+    finally:
+        for handler in list(other.handlers):
+            other.removeHandler(handler)
+    assert "Traceback (most recent call last)" in reference.getvalue()
+    assert queued.getvalue() == reference.getvalue()
+
+
+def test_records_beyond_the_limit_are_dropped_and_reported(log: logging.Logger) -> None:
+    stream = GatedStream()
+    log.addHandler(stream_handler(stream, "%(levelname)s %(message)s %(count)s"))
+    console = queue_console_log(log, max_pending=3)
+    assert console is not None
+    try:
+        log.info("r1")
+        wait_at_gate(stream)  # r1 is out of the queue, at the gate
+        for number in range(2, 11):
+            log.info("r%d", number)  # r2 to r4 fit, r5 to r10 are dropped
+        assert console.handler.dropped == 6
+        stream.gate.set()
+        deadline = time.monotonic() + GATE_TIMEOUT_SECONDS
+        while stream.getvalue().count("\n") < 4 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        log.info("after")
+    finally:
+        stream.gate.set()
+        console.close()
+    assert stream.getvalue().splitlines() == [
+        "INFO r1 -",
+        "INFO r2 -",
+        "INFO r3 -",
+        "INFO r4 -",
+        f"WARNING {CONSOLE_LINES_DROPPED} 6",
+        "INFO after -",
+    ]
+
+
+def test_close_reports_drops_that_were_not_reported_yet(log: logging.Logger) -> None:
+    stream = GatedStream()
+    log.addHandler(stream_handler(stream, "%(levelname)s %(message)s %(count)s"))
+    console = queue_console_log(log, max_pending=1)
+    assert console is not None
+    try:
+        log.info("r1")
+        wait_at_gate(stream)
+        log.info("r2")  # fits
+        log.info("r3")  # dropped
+        log.info("r4")  # dropped
+    finally:
+        stream.gate.set()
+        console.close()
+    assert stream.getvalue().splitlines() == [
+        "INFO r1 -",
+        "INFO r2 -",
+        f"WARNING {CONSOLE_LINES_DROPPED} 2",
+    ]
+    assert console.handler.dropped == 0
+
+
+class SwitchingLogger(logging.Logger):
+    """Logs a record around every change of its handlers, as another thread could at any time."""
+
+    armed = False
+
+    def addHandler(self, hdlr: logging.Handler) -> None:
+        if self.armed:
+            self.info("before adding %s", type(hdlr).__name__)
+        super().addHandler(hdlr)
+
+    def removeHandler(self, hdlr: logging.Handler) -> None:
+        super().removeHandler(hdlr)
+        if self.armed:
+            self.info("after removing %s", type(hdlr).__name__)
+
+
+def test_no_record_is_lost_while_the_handlers_change() -> None:
+    log = SwitchingLogger(f"tests.console_log.{next(_names)}")
+    log.setLevel(logging.INFO)
+    log.propagate = False
+    stream = io.StringIO()
+    log.addHandler(stream_handler(stream, "%(message)s"))
+    log.armed = True
+    console = queue_console_log(log)
+    assert console is not None
+    console.close()
+    log.armed = False
+    assert set(stream.getvalue().splitlines()) >= {
+        "before adding _BoundedQueueHandler",
+        "after removing StreamHandler",
+        "before adding StreamHandler",
+        "after removing _BoundedQueueHandler",
+    }
+
+
+def test_records_that_reach_the_queue_handler_during_close_are_written(
+    log: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another thread can still hold the queue handler, also after the listener stopped."""
+    stream = io.StringIO()
+    log.addHandler(stream_handler(stream))
+    console = queue_console_log(log)
+    assert console is not None
+    held = console.handler  # what the other thread took before close() removed it
+    stop = console.listener.stop
+
+    def stop_and_log_behind_the_end_mark() -> None:
+        stop()
+        held.handle(log.makeRecord(log.name, logging.INFO, __file__, 1, "behind", (), None))
+
+    monkeypatch.setattr(console.listener, "stop", stop_and_log_behind_the_end_mark)
+    log.info("before")
+    console.close()
+    held.handle(log.makeRecord(log.name, logging.INFO, __file__, 2, "after", (), None))
+    assert stream.getvalue().splitlines() == [
+        f"INFO {log.name} before",
+        f"INFO {log.name} behind",
+        f"INFO {log.name} after",
+    ]
+
+
+class PausingQueue:
+    """Stands in for the queue of the queue handler; ``producer`` pauses in its first ``qsize``.
+
+    By then the producer holds the handler lock and is inside ``enqueue``, just before its record
+    goes into the queue.
+    """
+
+    def __init__(self, records: queue.SimpleQueue[logging.LogRecord]) -> None:
+        self._records = records
+        self.producer: threading.Thread | None = None
+        self.inside = threading.Event()
+        self.go_on = threading.Event()
+
+    def qsize(self) -> int:
+        if threading.current_thread() is self.producer and not self.inside.is_set():
+            self.inside.set()
+            assert self.go_on.wait(GATE_TIMEOUT_SECONDS)
+        return self._records.qsize()
+
+    def put_nowait(self, record: logging.LogRecord) -> None:
+        self._records.put_nowait(record)
+
+    def get_nowait(self) -> logging.LogRecord:
+        return self._records.get_nowait()
+
+
+def test_close_writes_a_record_that_another_thread_is_just_queueing(
+    log: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``finish`` takes the handler lock, so it waits for a record on its way into the queue."""
+    stream = io.StringIO()
+    log.addHandler(stream_handler(stream))
+    console = queue_console_log(log)
+    assert console is not None
+    handler = console.handler
+    records = PausingQueue(handler._records)
+    monkeypatch.setattr(handler, "_records", records)
+    asked_for_lock = threading.Event()
+    acquire = handler.acquire
+
+    def acquire_and_tell() -> None:
+        asked_for_lock.set()
+        acquire()
+
+    def close_and_tell() -> None:
+        console.close()
+        asked_for_lock.set()  # also when close() returned without asking for the lock
+
+    producer = threading.Thread(target=log.info, args=("from another thread during close",))
+    records.producer = producer
+    closing = threading.Thread(target=close_and_tell)
+    producer.start()
+    try:
+        assert records.inside.wait(GATE_TIMEOUT_SECONDS)
+        monkeypatch.setattr(handler, "acquire", acquire_and_tell)
+        closing.start()
+        assert asked_for_lock.wait(GATE_TIMEOUT_SECONDS)
+    finally:
+        records.go_on.set()
+        producer.join(GATE_TIMEOUT_SECONDS)
+        if closing.ident is None:
+            console.close()
+        else:
+            closing.join(GATE_TIMEOUT_SECONDS)
+    assert not producer.is_alive()
+    assert not closing.is_alive()
+    assert stream.getvalue().splitlines() == [f"INFO {log.name} from another thread during close"]
+
+
+def test_only_plain_stream_handlers_move(log: logging.Logger) -> None:
+    class Collecting(logging.Handler):
+        def __init__(self) -> None:
+            super().__init__()
+            self.messages: list[str] = []
+
+        def emit(self, record: logging.LogRecord) -> None:
+            self.messages.append(record.getMessage())
+
+    collecting = Collecting()
+    log.addHandler(collecting)
+    before = list(log.handlers)
+    assert queue_console_log(log) is None
+    assert log.handlers == before
+
+    stream = io.StringIO()
+    direct = stream_handler(stream)
+    log.addHandler(direct)
+    before = list(log.handlers)
+    console = queue_console_log(log)
+    assert console is not None
+    assert collecting in log.handlers
+    assert direct not in log.handlers
+    log.info("both")
+    console.close()
+    assert collecting.messages == ["both"]
+    assert stream.getvalue() == f"INFO {log.name} both\n"
+    assert log.handlers == before
+
+
+def test_root_logger_queues_python_warnings_too() -> None:
+    root = logging.getLogger()
+    stream = io.StringIO()
+    direct = stream_handler(stream, "%(levelname)s %(name)s %(message)s")
+    root.addHandler(direct)
+    showwarning = warnings.showwarning
+    console = None
+    try:
+        console = queue_console_log()
+        assert console is not None
+        assert console.handler in root.handlers
+        assert direct not in root.handlers
+        with warnings.catch_warnings():
+            warnings.simplefilter("always")
+            warnings.warn("synthetic warning", UserWarning, stacklevel=1)
+    finally:
+        # Also when an assertion fails: the root logger and warnings stay as they were.
+        if console is not None:
+            console.close()
+        root.removeHandler(direct)
+    assert console is not None
+    assert "WARNING py.warnings" in stream.getvalue()
+    assert "UserWarning: synthetic warning" in stream.getvalue()
+    assert console.handler not in root.handlers
+    # close() switches the capture off again, so warnings take their old way.
+    assert warnings.showwarning is showwarning
+    assert logging._warnings_showwarning is None  # type: ignore[attr-defined]
+
+
+def test_limit_default() -> None:
+    assert console_log.MAX_PENDING == 10_000

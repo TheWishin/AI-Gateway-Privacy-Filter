@@ -1,0 +1,170 @@
+"""Console log that never holds up a request.
+
+In the classic Windows console (conhost, the window of ``starten.cmd`` on Windows 10), a click
+into the window starts a selection («QuickEdit»). Until the selection ends, every write to the
+window waits. That included the log line the middleware writes after each request, on the
+thread of the event loop, so the whole gateway stood still and the console in the browser
+stopped loading.
+
+``queue_console_log`` therefore puts the plain stream handlers of a logger (in the gateway: the
+one from ``logging.basicConfig`` on the root logger) behind a queue. A logging call only puts the
+record into the queue; a thread of its own writes it to the stream. A selection then holds only
+the output in the window, and the lines appear once it ends. Format and order of the lines stay
+as before: the queue handler formats nothing but the message, the moved handler formats the
+line as it did. For the root logger, Python warnings take the same way while the queue is active
+(``logging.captureWarnings``, which the gateway turns on nowhere else).
+
+The queue holds at most ``MAX_PENDING`` records. Beyond that, new records are dropped and
+counted. Once there is room again, a record ``console_lines_dropped`` with the field ``count``
+reports how many; ``ConsoleQueue.close`` reports drops that were not reported yet. Like every
+log event of the gateway, the line shows the event name; the number is only in the field.
+
+``queue_console_log`` and ``ConsoleQueue.close`` attach the new handlers before they remove the
+old ones, so a record logged at that moment can appear twice, but none is lost. ``close`` then
+writes what is still pending. Once the listener has stopped, the queue handler writes late
+records itself, for example from another thread that took it before ``close`` removed it.
+``close`` waits as long as the window holds the output.
+
+Only the standard library: ``gateway.main`` imports this module before the web stack (INV-20).
+"""
+
+from __future__ import annotations
+
+import logging
+import logging.handlers
+import queue
+from dataclasses import dataclass
+from typing import Final
+
+#: Records waiting for the stream at most. Measured, a ``request_done`` record takes 600 to 800
+#: bytes in the queue, so a full queue stays below 10 MB, however long a selection holds the
+#: window.
+MAX_PENDING: Final = 10_000
+#: Log event once records were dropped because the queue was full (field ``count``).
+CONSOLE_LINES_DROPPED: Final = "console_lines_dropped"
+
+logger = logging.getLogger("gateway.platform.console_log")
+
+
+class _BoundedQueueHandler(logging.handlers.QueueHandler):
+    """Puts records into the queue without ever waiting; counts the records that do not fit.
+
+    After ``finish``, it writes each record to the moved handlers itself.
+    """
+
+    def __init__(self, records: queue.SimpleQueue[logging.LogRecord], max_pending: int) -> None:
+        super().__init__(records)
+        self._records = records
+        self._max_pending = max_pending
+        self._direct: tuple[logging.Handler, ...] | None = None
+        self.dropped = 0
+
+    def enqueue(self, record: logging.LogRecord) -> None:
+        # Runs under the handler lock (logging.Handler.handle): one record at a time. qsize may
+        # lag behind the listener, which only ever makes the queue shorter.
+        if self._direct is not None:
+            _write(self._direct, record)
+            return
+        if self.dropped and self._records.qsize() < self._max_pending:
+            self._records.put_nowait(dropped_record(self.dropped))
+            self.dropped = 0
+        if self._records.qsize() < self._max_pending:
+            self._records.put_nowait(record)
+        else:
+            self.dropped += 1
+
+    def finish(self, handlers: tuple[logging.Handler, ...]) -> None:
+        """Write what is left in the queue to ``handlers``, then report unreported drops.
+
+        Call it only once the listener has stopped. Under the handler lock, so no record can
+        enter the queue afterwards: from here on, ``enqueue`` writes to ``handlers`` itself.
+        """
+        self.acquire()
+        try:
+            self._direct = handlers
+            while True:
+                try:
+                    record = self._records.get_nowait()
+                except queue.Empty:
+                    break
+                _write(handlers, record)
+            if self.dropped:
+                _write(handlers, dropped_record(self.dropped))
+                self.dropped = 0
+        finally:
+            self.release()
+
+
+def _write(handlers: tuple[logging.Handler, ...], record: logging.LogRecord) -> None:
+    """Hand ``record`` to ``handlers`` as the listener does (``respect_handler_level``)."""
+    for handler in handlers:
+        if record.levelno >= handler.level:
+            handler.handle(record)
+
+
+def dropped_record(count: int) -> logging.LogRecord:
+    """The record that reports ``count`` dropped records (level WARNING)."""
+    return logger.makeRecord(
+        logger.name,
+        logging.WARNING,
+        __file__,
+        0,
+        CONSOLE_LINES_DROPPED,
+        (),
+        None,
+        extra={"count": count},
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ConsoleQueue:
+    """The handlers behind the queue; ``close`` puts them back."""
+
+    target: logging.Logger
+    moved: tuple[logging.Handler, ...]
+    handler: _BoundedQueueHandler
+    listener: logging.handlers.QueueListener
+    captures_warnings: bool
+
+    def close(self) -> None:
+        """Put the handlers back, write what is still pending and report unreported drops."""
+        for moved in self.moved:
+            self.target.addHandler(moved)
+        self.target.removeHandler(self.handler)
+        if self.captures_warnings:
+            logging.captureWarnings(False)
+        # Writes every record that entered the queue before the listener's end mark; waits while
+        # a selection holds the window.
+        self.listener.stop()
+        # A thread that took the queue handler before the removal above can still put a record
+        # into the queue, behind the end mark.
+        self.handler.finish(self.moved)
+
+
+def queue_console_log(
+    target: logging.Logger | None = None, *, max_pending: int = MAX_PENDING
+) -> ConsoleQueue | None:
+    """Put the plain stream handlers of ``target`` (default: root) behind a queue.
+
+    Only handlers of exactly the type ``logging.StreamHandler`` move, as ``logging.basicConfig``
+    creates them; subclasses such as ``FileHandler`` or the capture handler of pytest stay where
+    they are. Returns ``None`` and changes nothing if there is no such handler.
+    """
+    target = logging.getLogger() if target is None else target
+    streams = tuple(
+        handler for handler in target.handlers if type(handler) is logging.StreamHandler
+    )
+    if not streams:
+        return None
+    records: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
+    listener = logging.handlers.QueueListener(records, *streams, respect_handler_level=True)
+    listener.start()
+    handler = _BoundedQueueHandler(records, max_pending)
+    # First the queue, then the direct handlers away: no record is lost in between.
+    target.addHandler(handler)
+    for stream in streams:
+        target.removeHandler(stream)
+    captures_warnings = target is logging.getLogger()
+    if captures_warnings:
+        logging.captureWarnings(True)
+    return ConsoleQueue(target, streams, handler, listener, captures_warnings)

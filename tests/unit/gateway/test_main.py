@@ -6,8 +6,12 @@ uvicorn only after the hardening), and the hardening of the real process is repl
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import signal
+import threading
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -21,6 +25,8 @@ from tests.conftest import TEST_ENV
 #: Configuration value under test only; nothing binds in these tests.
 ALL_INTERFACES = "0.0.0.0"  # noqa: S104 - config value under test, nothing binds
 SECRETS = (TEST_ENV["GATEWAY_ADMIN_PASSWORD"], TEST_ENV["GATEWAY_KEY_PEPPER"])
+#: A coroutine waits this long for a stop signal that must arrive at once.
+SIGNAL_WAIT_SECONDS = 2.0
 
 
 @pytest.fixture(autouse=True)
@@ -172,3 +178,172 @@ def test_start_is_refused_when_core_dumps_stay_possible(
     assert vars(record)["control"] == "PR_SET_DUMPABLE"
     assert vars(record)["check"] == "START_SWAP_COREDUMP"
     assert all(secret not in err + str(vars(record)) for secret in SECRETS)
+
+
+def test_server_logs_through_the_console_queue(
+    environment: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """uvicorn gets no handlers of its own, and the queue closes even when uvicorn ends badly."""
+    events: list[str] = []
+
+    class Console:
+        def close(self) -> None:
+            events.append("close")
+
+    def queue_console_log() -> Console:
+        events.append("queue")
+        return Console()
+
+    def serve(app: Any, **kwargs: Any) -> None:
+        events.append("serve")
+        assert kwargs["log_config"] is None
+        assert kwargs["access_log"] is False
+        raise SystemExit(3)  # what uvicorn.run does when the server did not start
+
+    environment.setattr(main, "queue_console_log", queue_console_log)
+    environment.setattr(uvicorn, "run", serve)
+    environment.setenv("GATEWAY_DATABASE_PATH", str(tmp_path / "gateway.sqlite3"))
+    with pytest.raises(SystemExit) as info:
+        main.run()
+    assert info.value.code == 3
+    assert events == ["queue", "serve", "close"]
+
+
+@pytest.fixture
+def default_sigterm() -> Iterator[None]:
+    """SIGTERM with Python's default handler, as in a fresh process; put back afterwards."""
+    previous = signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    yield
+    signal.signal(signal.SIGTERM, previous)
+
+
+def sigterm_handler() -> str:
+    """Name of the current SIGTERM handler, for the order of events."""
+    handler = signal.getsignal(signal.SIGTERM)
+    if isinstance(handler, signal.Handlers):
+        return handler.name
+    return str(getattr(handler, "__name__", handler))
+
+
+@pytest.mark.usefixtures("default_sigterm")
+def test_stop_signal_ends_the_process_only_after_the_queue_is_written(
+    environment: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """uvicorn raises a stop signal again after its shutdown, with the handler it found."""
+    events: list[str] = []
+
+    class Console:
+        def close(self) -> None:
+            # The default handler is back: a further SIGTERM while close waits ends the process.
+            events.append(f"close {sigterm_handler()}")
+
+    def queue_console_log() -> Console:
+        events.append("queue")
+        return Console()
+
+    def serve(app: Any, **kwargs: Any) -> None:
+        # As uvicorn/server.py (capture_signals) does after SIGTERM, without a signal from outside.
+        found = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        events.append("serve")
+        signal.signal(signal.SIGTERM, found)
+        # Raising it with the default handler would end the test process.
+        assert found is not signal.SIG_DFL
+        try:
+            signal.raise_signal(signal.SIGTERM)
+        except main._Stopped:
+            # A second SIGTERM on the way out (asyncio, uvicorn) must not raise again.
+            signal.raise_signal(signal.SIGTERM)
+            events.append(f"second signal, {sigterm_handler()}")
+            raise
+        events.append("after the signal")
+
+    environment.setattr(main, "queue_console_log", queue_console_log)
+    environment.setattr(uvicorn, "run", serve)
+    environment.setattr(main, "end_by_signal", lambda signum: events.append(f"end {signum}"))
+    environment.setenv("GATEWAY_DATABASE_PATH", str(tmp_path / "gateway.sqlite3"))
+    main.run()
+    assert events == [
+        "queue",
+        "serve",
+        "second signal, _stop_already_raised",
+        "close SIG_DFL",
+        f"end {int(signal.SIGTERM)}",
+    ]
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+
+
+@pytest.mark.usefixtures("default_sigterm")
+def test_stop_signal_right_after_the_handlers_change_still_writes_the_queue(
+    environment: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """A signal can arrive before uvicorn runs; ``run`` still closes the queue and ends by it."""
+    events: list[str] = []
+
+    class Console:
+        def close(self) -> None:
+            events.append(f"close {sigterm_handler()}")
+
+    def queue_console_log() -> Console:
+        events.append("queue")
+        return Console()
+
+    catch_stop_signals = main.catch_stop_signals
+
+    def catch_then_signal(caught: list[int]) -> None:
+        catch_stop_signals(caught)
+        signal.raise_signal(signal.SIGTERM)
+
+    environment.setattr(main, "queue_console_log", queue_console_log)
+    environment.setattr(main, "catch_stop_signals", catch_then_signal)
+    environment.setattr(uvicorn, "run", lambda app, **kwargs: events.append("serve"))
+    environment.setattr(main, "end_by_signal", lambda signum: events.append(f"end {signum}"))
+    environment.setenv("GATEWAY_DATABASE_PATH", str(tmp_path / "gateway.sqlite3"))
+    main.run()
+    assert events == ["queue", "close SIG_DFL", f"end {int(signal.SIGTERM)}"]
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+
+
+@pytest.mark.usefixtures("default_sigterm")
+def test_stop_signal_in_an_asyncio_callback_reaches_the_caller() -> None:
+    """asyncio logs and drops most exceptions from callbacks, and its event loop can then hang."""
+    caught: list[int] = []
+
+    async def wait_for_the_signal() -> None:
+        asyncio.get_running_loop().call_soon(signal.raise_signal, signal.SIGTERM)
+        await asyncio.sleep(SIGNAL_WAIT_SECONDS)
+
+    try:
+        main.catch_stop_signals(caught)
+        with pytest.raises(main._Stopped) as info:
+            asyncio.run(wait_for_the_signal())
+    finally:
+        main.release_stop_signals(caught)
+    assert info.value.signum == signal.SIGTERM
+
+
+@pytest.mark.usefixtures("default_sigterm")
+def test_only_stop_signals_with_the_default_handler_are_caught() -> None:
+    sigint = signal.getsignal(signal.SIGINT)
+    caught: list[int] = []
+    try:
+        main.catch_stop_signals(caught)
+        assert signal.SIGTERM in caught
+        assert signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL
+        assert signal.SIGINT not in caught
+        assert signal.getsignal(signal.SIGINT) is sigint
+    finally:
+        main.release_stop_signals(caught)
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+
+
+@pytest.mark.usefixtures("default_sigterm")
+def test_stop_signals_stay_as_they_are_outside_the_main_thread() -> None:
+    caught: list[int] = []
+    thread = threading.Thread(target=main.catch_stop_signals, args=(caught,))
+    thread.start()
+    thread.join()
+    assert caught == []
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
