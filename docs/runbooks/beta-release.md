@@ -192,14 +192,21 @@ git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.m
    done
    ```
 
-3. Entwurf und Tag prüfen, dann veröffentlichen. Der Tag muss auf GitHub annotiert sein und auf `<SHA>` zeigen; fehlt er dort, legt GitHub beim Veröffentlichen einen einfachen Tag an (Teil 1). Gibt eine der beiden Tag-Prüfungen etwas anderes aus, nicht veröffentlichen:
+3. Entwurf und Tag prüfen. Der Tag muss auf GitHub annotiert sein und auf `<SHA>` zeigen; fehlt er dort, legt GitHub beim Veröffentlichen einen einfachen Tag an (Teil 1):
 
    ```bash
    gh api "repos/{owner}/{repo}/releases/<RELEASE_ID>" \
      --jq '.draft, .prerelease, .tag_name, .name, [.assets[].name]'
    gh api "repos/{owner}/{repo}/git/ref/tags/v0.1.0-beta.1" --jq '.object.type'   # muss tag ausgeben
    gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'                # muss <SHA> ausgeben
-   gh api --method PATCH "repos/{owner}/{repo}/releases/<RELEASE_ID>" -F draft=false --jq '.html_url'
+   ```
+
+4. Nur wenn die beiden Tag-Prüfungen `tag` und `<SHA>` ausgeben, veröffentlichen; sonst nicht veröffentlichen (Abschnitt 7). Der Befehl prüft den Tag noch einmal und veröffentlicht nur, wenn beides stimmt:
+
+   ```bash
+   test "$(gh api "repos/{owner}/{repo}/git/ref/tags/v0.1.0-beta.1" --jq '.object.type')" = tag &&
+     test "$(gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha')" = "<SHA>" &&
+     gh api --method PATCH "repos/{owner}/{repo}/releases/<RELEASE_ID>" -F draft=false --jq '.html_url'
    ```
 
 ### Schritt 7: Release-Seite und Downloads prüfen
@@ -250,6 +257,8 @@ Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten
 | Workflow `release` rot oder abgebrochen | kein Tag. Fehler über einen normalen PR beheben oder den Lauf wiederholen («Re-run all jobs»), dann weiter mit Schritt 3 |
 | Artefakt abgelaufen (nach 30 Tagen) | den Lauf des Commits wiederholen. Das neue Artefakt stammt vom selben Commit und ist wieder von den Smoke-Jobs geprüft; Archive und Prüfsummen können sich vom früheren Artefakt unterscheiden. Weiter mit Schritt 4 |
 | Prüfsumme stimmt vor der Veröffentlichung nicht (Schritt 5) | nicht veröffentlichen. Artefakt neu laden; bleibt die Abweichung, Lauf wiederholen und den Security Engineer informieren |
+| Tag fehlt auf GitHub (Schritt 6) | nicht veröffentlichen. Den annotierten Tag wie in Schritt 6, Teil 1 setzen und pushen, dann die Prüfungen wiederholen |
+| Tag auf GitHub nicht annotiert (Ausgabe `commit`) | nicht veröffentlichen und den Tag nicht löschen. Owner informieren; er entscheidet, ob die Beta mit diesem Tag oder als neue Version erscheint |
 | Prüfsumme stimmt nach der Veröffentlichung nicht (Schritt 7) | Testerinnen und Tester noch nicht informieren. Die abweichende Datei im Release löschen, die Datei aus dem Artefakt neu hochladen und Schritt 7 wiederholen. Bleibt die Abweichung, Security Engineer informieren und im Release-Text davor warnen; der Tag bleibt |
 | Fehler in einer veröffentlichten Beta | Tag und Release bleiben. Neue Beta-Version über einen neuen Release-PR; das fehlerhafte Release im Text als zurückgezogen kennzeichnen und im Changelog vermerken (Handbuch 12.3) |
 | Tag auf einem falschen Commit | nicht verschieben und nicht löschen. Release im Text als zurückgezogen kennzeichnen und eine neue Version vom geprüften Commit veröffentlichen |
