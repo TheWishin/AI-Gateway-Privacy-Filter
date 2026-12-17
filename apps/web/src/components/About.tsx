@@ -1,7 +1,11 @@
 import { useId, useRef } from "react";
 import { Dialog } from "../pages/shared/ConfirmDialog";
 import { de } from "../texts/de";
+import { fmt } from "../texts/format";
 import { AppMark } from "./Icon";
+
+/** Product version from apps/web/package.json, set at build time (vite.config.ts, define). */
+export const PRODUCT_VERSION: string = __GATEWAY_VERSION__;
 
 /**
  * Website of LeLu KLG, the maker of Gateway AI. Fixed addresses: nothing from the session,
@@ -63,8 +67,8 @@ export function LoginFooter() {
 }
 
 /**
- * «Über Gateway AI»: app mark, maker and the links, opened from the sidebar. The focus starts
- * on «Schliessen», so Enter does not open the website by accident.
+ * «Über Gateway AI»: app mark, maker, product version and the links, opened from the sidebar.
+ * The focus starts on «Schliessen», so Enter does not open the website by accident.
  */
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
@@ -87,6 +91,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
           <p className="about__maker" id={makerId}>
             {de.about.maker}
           </p>
+          <p className="about__version">{fmt(de.app.version, { version: PRODUCT_VERSION })}</p>
           <p>
             <LeluLinks />
           </p>
