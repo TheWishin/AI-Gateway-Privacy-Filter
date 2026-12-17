@@ -9,7 +9,8 @@ folder. ``main`` then
    refused with a fixed reason that never repeats what was typed (it could be a key);
 2. switches core dumps off (INV-20) before any secret exists in this process: a provider key
    typed in, the admin password and the key pepper. If that fails, the gateway does not start;
-3. checks that the port is free, asks for provider keys in an interactive terminal only, and
+3. checks that the port is free (a refusal suggests only a port that is free now, or asks for
+   one), asks for provider keys in an interactive terminal only, and
    creates or reads ``var/demo.env`` in the format that ``scripts/demo.sh`` writes, so both
    start paths share the file;
 4. sets ``GATEWAY_PORT``, ``GATEWAY_WEB_DIST``, the two values from ``var/demo.env`` and the
@@ -35,7 +36,7 @@ import socket
 import stat
 import string
 import sys
-from collections.abc import Iterable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from getpass import getpass
 from pathlib import Path
@@ -59,8 +60,9 @@ MAX_ENV_FILE_BYTES: Final = 64 * 1024
 _ENV_LINE: Final = re.compile(rf"({ADMIN_VARIABLE}|{PEPPER_VARIABLE})=([A-Za-z0-9._@%+=:,/-]+)")
 
 DEFAULT_PORT: Final = 8080
-#: The port the busy-port message suggests (8091 when 8090 itself is busy).
-ALTERNATIVE_PORT: Final = 8090
+#: Ports the busy-port message may suggest, in this order: the first one that is free now. Far
+#: apart, because Windows reserves ports in blocks (Hyper-V, WSL, Docker Desktop).
+ALTERNATIVE_PORTS: Final = (8090, 8091, 18080, 28080)
 DEFAULT_BIND_HOST: Final = "127.0.0.1"
 #: The built console in the package folder (``apps/web/dist``, prebuilt in the archive).
 WEB_DIST: Final = Path("apps") / "web" / "dist"
@@ -307,16 +309,38 @@ def port_in_use(host: str, port: int) -> bool:
     return False
 
 
-def busy_port_message(port: int) -> str:
-    other = ALTERNATIVE_PORT if port != ALTERNATIVE_PORT else ALTERNATIVE_PORT + 1
+def busy_port_message(port: int, host: str, probe: Callable[[str, int], bool] | None = None) -> str:
+    """The refusal of a busy ``port``; it suggests another port only once that one is free.
+
+    The candidates of ``ALTERNATIVE_PORTS`` other than ``port`` are checked on ``host`` with
+    ``probe`` (default ``port_in_use``). When none is free, the message asks for any free port
+    and shows ``PORT`` where the number goes.
+    """
+    in_use = port_in_use if probe is None else probe
+    other = next(
+        (
+            candidate
+            for candidate in ALTERNATIVE_PORTS
+            if candidate != port and not in_use(host, candidate)
+        ),
+        None,
+    )
+    if other is None:
+        shown = "PORT"
+        choice = (
+            "Starten Sie mit einem anderen freien Port zwischen 1024 und 65535 und ersetzen Sie "
+            "dabei PORT durch die Zahl:\n"
+        )
+    else:
+        shown = str(other)
+        choice = f"Starten Sie mit einem anderen Port, zum Beispiel {other}:\n"
     return (
         f"Port {port} ist belegt oder gesperrt, zum Beispiel weil Gateway AI schon läuft oder "
-        "ein anderes Programm den Port nutzt. Starten Sie mit einem anderen Port, zum Beispiel "
-        f"{other}:\n"
-        f"  macOS und Linux: im Terminal im Ordner von Gateway AI: sh starten.sh --port {other}\n"
+        f"ein anderes Programm den Port nutzt. {choice}"
+        f"  macOS und Linux: im Terminal im Ordner von Gateway AI: sh starten.sh --port {shown}\n"
         "  Windows: im Explorer im Ordner von Gateway AI in die Adresszeile cmd eingeben und "
-        f"Enter drücken, dann: starten.cmd --port {other}\n"
-        f"Die Konsole ist dann unter http://127.0.0.1:{other}/ erreichbar."
+        f"Enter drücken, dann: starten.cmd --port {shown}\n"
+        f"Die Konsole ist dann unter http://127.0.0.1:{shown}/ erreichbar."
     )
 
 
@@ -384,7 +408,7 @@ def prepare(argv: Sequence[str], environ: MutableMapping[str, str], base: Path) 
     try:
         port = resolve_port(args.port, environ)
         if port_in_use(host, port):
-            raise LaunchError(busy_port_message(port))
+            raise LaunchError(busy_port_message(port, host))
         provider_settings = ask_providers(chosen)
         password, pepper, created = load_demo_env(base)
     except LaunchError as exc:

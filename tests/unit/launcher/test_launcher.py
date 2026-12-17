@@ -602,38 +602,115 @@ def test_bind_host_from_the_environment_is_checked_and_shown(
     assert environ["GATEWAY_BIND_HOST"] == "::1"
 
 
+def busy_text(port: int, other: int) -> str:
+    """The refusal of a busy port that suggests the free port ``other`` (text of beta.1)."""
+    return (
+        f"Port {port} ist belegt oder gesperrt, zum Beispiel weil Gateway AI schon läuft oder "
+        "ein anderes Programm den Port nutzt. Starten Sie mit einem anderen Port, zum Beispiel "
+        f"{other}:\n"
+        f"  macOS und Linux: im Terminal im Ordner von Gateway AI: sh starten.sh --port {other}\n"
+        "  Windows: im Explorer im Ordner von Gateway AI in die Adresszeile cmd eingeben und "
+        f"Enter drücken, dann: starten.cmd --port {other}\n"
+        f"Die Konsole ist dann unter http://127.0.0.1:{other}/ erreichbar."
+    )
+
+
+def no_free_port_text(port: int) -> str:
+    """The refusal of a busy port when no suggested port is free either."""
+    return (
+        f"Port {port} ist belegt oder gesperrt, zum Beispiel weil Gateway AI schon läuft oder "
+        "ein anderes Programm den Port nutzt. Starten Sie mit einem anderen freien Port zwischen "
+        "1024 und 65535 und ersetzen Sie dabei PORT durch die Zahl:\n"
+        "  macOS und Linux: im Terminal im Ordner von Gateway AI: sh starten.sh --port PORT\n"
+        "  Windows: im Explorer im Ordner von Gateway AI in die Adresszeile cmd eingeben und "
+        "Enter drücken, dann: starten.cmd --port PORT\n"
+        "Die Konsole ist dann unter http://127.0.0.1:PORT/ erreichbar."
+    )
+
+
+class Probe:
+    """Stands in for ``port_in_use``: records host and port, ``busy`` ports are in use."""
+
+    def __init__(self, *busy: int) -> None:
+        self.busy = set(busy)
+        self.asked: list[tuple[str, int]] = []
+
+    def __call__(self, host: str, port: int) -> bool:
+        self.asked.append((host, port))
+        return port in self.busy
+
+
 def test_busy_port_is_reported_with_another_port_before_anything_is_created(
     tmp_path: Path,
     steps: list[str],
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(launcher, "port_in_use", REAL_PORT_IN_USE)
     environ: dict[str, str] = {}
+    checked: list[tuple[str, int]] = []
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         port = listener.getsockname()[1]
+
+        def port_in_use(host: str, candidate: int) -> bool:
+            # The real check for the listening port; the suggested ports count as free.
+            checked.append((host, candidate))
+            return REAL_PORT_IN_USE(host, candidate) if candidate == port else False
+
+        monkeypatch.setattr(launcher, "port_in_use", port_in_use)
         assert launcher.prepare(["--port", str(port)], environ, tmp_path) == launcher.REFUSED
     err = capsys.readouterr().err
-    assert err.startswith(f"Gateway AI startet nicht: Port {port} ist belegt")
-    assert f"sh starten.sh --port {launcher.ALTERNATIVE_PORT}" in err
-    assert f"starten.cmd --port {launcher.ALTERNATIVE_PORT}" in err
-    assert f"http://127.0.0.1:{launcher.ALTERNATIVE_PORT}/" in err
+    assert err == f"Gateway AI startet nicht: {busy_text(port, 8090)}\n"
+    # The suggestion is checked on the same host before it is named.
+    assert checked == [("127.0.0.1", port), ("127.0.0.1", 8090)]
     assert environ == {}
     assert steps == ["harden"]
     # The one-time display of a new password is not used up by a refused start.
     assert not (tmp_path / "var").exists()
 
 
+def test_busy_port_message_checks_the_suggestions_on_the_bind_host(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probe = Probe(8181, 8090)
+    monkeypatch.setattr(launcher, "port_in_use", probe)
+    environ = {"GATEWAY_BIND_HOST": "::1"}
+    assert launcher.prepare(["--port", "8181"], environ, tmp_path) == launcher.REFUSED
+    assert capsys.readouterr().err == f"Gateway AI startet nicht: {busy_text(8181, 8091)}\n"
+    assert probe.asked == [("::1", 8181), ("::1", 8090), ("::1", 8091)]
+
+
 def test_free_port_is_free() -> None:
     assert REAL_PORT_IN_USE("127.0.0.1", free_port()) is False
 
 
-def test_busy_alternative_port_suggests_the_next_one() -> None:
-    text = launcher.busy_port_message(launcher.ALTERNATIVE_PORT)
-    assert f"--port {launcher.ALTERNATIVE_PORT + 1}" in text
-    assert f"--port {launcher.ALTERNATIVE_PORT}\n" not in text
+def test_busy_suggestion_is_skipped_for_the_next_free_one() -> None:
+    probe = Probe(8090)
+    assert launcher.busy_port_message(8080, "127.0.0.1", probe) == busy_text(8080, 8091)
+    assert probe.asked == [("127.0.0.1", 8090), ("127.0.0.1", 8091)]
+
+
+def test_busy_alternative_port_never_suggests_itself() -> None:
+    probe = Probe()
+    text = launcher.busy_port_message(8090, "127.0.0.1", probe)
+    assert text == busy_text(8090, 8091)
+    assert ("127.0.0.1", 8090) not in probe.asked
+    assert "--port 8090" not in text
+
+
+def test_far_suggestions_follow_when_the_near_ones_are_busy() -> None:
+    probe = Probe(8090, 8091, 18080)
+    assert launcher.busy_port_message(8080, "127.0.0.1", probe) == busy_text(8080, 28080)
+    assert [port for _, port in probe.asked] == [8090, 8091, 18080, 28080]
+
+
+def test_without_a_free_suggestion_the_tester_chooses_the_port() -> None:
+    probe = Probe(*launcher.ALTERNATIVE_PORTS)
+    assert launcher.busy_port_message(8080, "127.0.0.1", probe) == no_free_port_text(8080)
+    assert [port for _, port in probe.asked] == [8090, 8091, 18080, 28080]
+    # The same when the busy port is one of the suggestions.
+    assert launcher.busy_port_message(18080, "127.0.0.1", probe) == no_free_port_text(18080)
 
 
 # --- console folder and environment ------------------------------------------------------------
