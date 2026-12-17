@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from gateway.application.control.cursor import CursorCodec, keyset_page
 from gateway.application.control.sessions import SessionStore, is_well_formed_token
 from gateway.platform.errors import GatewayError
-from hypothesis import given, settings
+from hypothesis import given, reject, settings
 from hypothesis import strategies as st
 
 NOW = datetime(2026, 12, 15, 9, 0, tzinfo=UTC)
@@ -105,11 +105,26 @@ positions = st.lists(
 )
 
 
+def encode_or_reject(codec: CursorCodec, scope: str, position: list[int | str]) -> str:
+    """Cursor for ``position``; Hypothesis draws another example if it would be too long.
+
+    Control and non-ASCII characters grow several times over in JSON and base64, so a drawn
+    position can exceed the 512 characters ``encode`` allows
+    (``test_cursor_longer_than_512_characters_is_refused``).
+    """
+    try:
+        return codec.encode(scope, position)
+    except ValueError as error:
+        if str(error) != "cursor too long":
+            raise
+        reject()
+
+
 @settings(max_examples=60, deadline=None)
 @given(position=positions, scope=st.text(max_size=30))
 def test_cursor_round_trip(position: list[int | str], scope: str) -> None:
     codec = CursorCodec()
-    cursor = codec.encode(scope, position)
+    cursor = encode_or_reject(codec, scope, position)
     types = [type(value) for value in position]
     assert codec.decode(scope, cursor, types=types) == position
 
@@ -120,13 +135,20 @@ def test_cursor_tampering_is_detected(
     position: list[int | str], index: int, replacement: str
 ) -> None:
     codec = CursorCodec()
-    cursor = codec.encode("scope", position)
+    cursor = encode_or_reject(codec, "scope", position)
     index %= len(cursor)
     if cursor[index] == replacement:
         return
     tampered = cursor[:index] + replacement + cursor[index + 1 :]
     with pytest.raises(GatewayError):
         codec.decode("scope", tampered, types=[type(v) for v in position])
+
+
+def test_cursor_longer_than_512_characters_is_refused() -> None:
+    codec = CursorCodec()
+    assert len(codec.encode("scope", ["x" * 363])) == 512
+    with pytest.raises(ValueError, match="cursor too long"):
+        codec.encode("scope", ["x" * 364])
 
 
 def test_cursor_rejects_other_scope_key_and_types() -> None:
