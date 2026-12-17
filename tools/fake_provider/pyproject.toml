@@ -1,6 +1,6 @@
 [project]
 name = "fake-provider"
-version = "0.1.0"
+version = "0.1.0b1"
 description = "Fake LLM provider for tests (OpenAI, Anthropic and Gemini wire formats); never shipped"
 requires-python = ">=3.12,<3.13"
 dependencies = ["fastapi>=0.115", "uvicorn>=0.32"]

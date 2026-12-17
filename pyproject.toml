@@ -1,6 +1,6 @@
 [project]
 name = "gateway-ai"
-version = "0.1.0"
+version = "0.1.0b1"
 description = "Gateway AI, demo release D1 (workspace root, not a package)"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
