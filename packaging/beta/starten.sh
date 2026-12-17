@@ -4,6 +4,14 @@
 # Laeuft mit jedem POSIX-sh (dash, bash im sh-Modus von macOS).
 set -eu
 
+case "$(uname -s 2>/dev/null || true)" in
+  MINGW*|MSYS*|CYGWIN*)
+    echo "Unter Windows starten Sie Gateway AI mit starten.cmd (Doppelklick auf starten.cmd)." >&2
+    echo "Drücken Sie Enter, um dieses Fenster zu schliessen." >&2
+    read -r _ || true
+    exit 1 ;;
+esac
+
 cd "$(dirname "$0")"
 
 if [ ! -f pyproject.toml ] || [ ! -f uv.lock ]; then
@@ -30,17 +38,20 @@ MELDUNG
   exit 1
 fi
 
-# uv installiert in den Ordner .venv hier; ein anderer Ort aus der Umgebung gilt nicht.
-unset UV_PROJECT_ENVIRONMENT VIRTUAL_ENV
+# uv installiert in den Ordner .venv hier; ein anderer Ort oder fremde Python-Pfade aus der Umgebung gelten nicht.
+unset UV_PROJECT_ENVIRONMENT VIRTUAL_ENV PYTHONPATH PYTHONHOME
+# uv nimmt nur ein eigenes Python, nie ein installiertes System-Python (aeltere Python-Versionen scheitern unter Windows an Pfaden mit Umlauten).
+export UV_PYTHON_PREFERENCE=only-managed
 
 if [ ! -x .venv/bin/gateway-start ]; then
-  echo "Erster Start: uv lädt die nötigen Pakete aus dem Internet. Das dauert etwa 1 bis 2 Minuten."
+  echo "Erster Start: uv lädt Python und die nötigen Pakete aus dem Internet. Das dauert etwa 1 bis 2 Minuten."
 fi
 if ! uv sync --frozen --no-dev; then
   cat >&2 <<'MELDUNG'
 
 Die Pakete liessen sich nicht installieren. Prüfen Sie die Internetverbindung und
 starten Sie erneut. Hilft das nicht, aktualisieren Sie uv mit: uv self update
+(bei einer Installation mit Homebrew: brew upgrade uv)
 MELDUNG
   exit 1
 fi
