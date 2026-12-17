@@ -17,6 +17,7 @@ import shlex
 import signal
 import socket
 import stat
+import subprocess
 import sys
 import tarfile
 import threading
@@ -533,6 +534,77 @@ def test_the_log_tail_is_limited(
     assert capsys.readouterr().out.splitlines()[2:4] == ["Zeile 2", "Zeile 3"]
 
 
+def ansi_stream() -> io.TextIOWrapper:
+    """stdout as on an en-US Windows runner: a pipe in code page 1252 with strict errors."""
+    return io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict", newline="\n")
+
+
+def written(stream: io.TextIOWrapper) -> str:
+    stream.flush()
+    buffer = stream.buffer
+    assert isinstance(buffer, io.BytesIO)
+    return buffer.getvalue().decode("cp1252")
+
+
+def test_log_bytes_in_another_encoding_never_fail_to_decode() -> None:
+    # The gateway on Windows writes its German messages in the ANSI code page, not UTF-8.
+    text = beta_smoke.decode_log("Gateway AI läuft schon\nSchlüssel\n".encode("cp1252"))
+    assert text == "Gateway AI l\ufffduft schon\nSchl\ufffdssel\n"
+
+
+def test_a_log_tail_with_characters_outside_the_code_page_is_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = "Port 8187 ist belegt, weil Gateway AI schon läuft".encode("cp1252")
+    lines = [beta_smoke.decode_log(log), "Pfad C:\\Benutzer\\\u0416enja\\gateway-ai"]
+    smoke = make_smoke(tmp_path)
+    smoke.gateway = LoggedStart(tmp_path / "start-1.log", "\n".join(lines))
+    stream = ansi_stream()
+    monkeypatch.setattr(sys, "stdout", stream)
+    # Without the change the report ends in a traceback instead of the diagnostics.
+    with pytest.raises(UnicodeEncodeError):
+        smoke.check("start", fail_with("the start script ended early (exit code 2)"))
+    stream = ansi_stream()
+    monkeypatch.setattr(sys, "stdout", stream)
+    beta_smoke.tolerant_output(stream)
+    smoke.reported.clear()
+    assert smoke.check("start", fail_with("the start script ended early (exit code 2)")) is False
+    assert written(stream).splitlines() == [
+        "FAIL start: the start script ended early (exit code 2)",
+        "--- last lines of start-1.log (secrets replaced) ---",
+        "Port 8187 ist belegt, weil Gateway AI schon l\\ufffduft",
+        "Pfad C:\\Benutzer\\\\u0416enja\\gateway-ai",
+        "--- end of log ---",
+    ]
+
+
+def test_streams_without_reconfigure_stay_as_they_are() -> None:
+    text = io.StringIO()
+    beta_smoke.tolerant_output(text, None)
+    print("unverändert", file=text)
+    assert text.getvalue() == "unverändert\n"
+
+
+def test_main_makes_stdout_and_stderr_tolerant_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out, err = ansi_stream(), ansi_stream()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    (tmp_path / "release").mkdir()
+    # A work folder name outside code page 1252: the first line of the report prints it.
+    workdir = tmp_path / "arbeit-\u0416"
+    code = beta_smoke.main(
+        [
+            *("--release-dir", str(tmp_path / "release"), "--format", "zip"),
+            *("--port", "8187", "--workdir", str(workdir)),
+        ]
+    )
+    assert code == 1
+    assert (out.errors, err.errors) == ("backslashreplace", "backslashreplace")
+    assert written(out).splitlines()[0].endswith("arbeit-\\u0416")
+
+
 def test_unexpected_answers_fail_the_check_by_type_only(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -835,6 +907,157 @@ def test_without_an_archive_the_run_fails_at_the_first_check(
         "FAIL archive: expected one gateway-ai-<version>.zip, found 0",
         "beta smoke test (zip): 1 failed",
     ]
+
+
+@pytest.mark.parametrize("name", [name for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)])
+def test_a_stop_signal_ends_the_run_with_128_plus_its_number(name: str) -> None:
+    number = getattr(signal, name)
+    assert number in beta_smoke.STOP_SIGNALS
+    with pytest.raises(SystemExit) as info:
+        beta_smoke.stop_on_signal(number, None)
+    assert info.value.code == 128 + number
+
+
+@POSIX_ONLY
+def test_sigterm_and_sighup_are_stop_signals_on_posix() -> None:
+    assert beta_smoke.STOP_SIGNALS == (signal.SIGTERM, signal.SIGHUP)
+    with pytest.raises(SystemExit) as info:
+        beta_smoke.stop_on_signal(signal.SIGTERM, None)
+    assert info.value.code == 143
+
+
+@pytest.fixture
+def signal_handlers() -> Iterator[dict[int, Any]]:
+    """The stop signals with their default handlers (also if pytest runs under nohup); the
+    handlers of before the test are put back afterwards."""
+    before = {number: signal.getsignal(number) for number in beta_smoke.STOP_SIGNALS}
+    for number in beta_smoke.STOP_SIGNALS:
+        signal.signal(number, signal.SIG_DFL)
+    yield dict.fromkeys(beta_smoke.STOP_SIGNALS, signal.SIG_DFL)
+    for number, handler in before.items():
+        signal.signal(number, handler)
+
+
+def test_stop_signals_are_handled_and_put_back(signal_handlers: dict[int, Any]) -> None:
+    replaced = beta_smoke.handle_stop_signals()
+    assert replaced == signal_handlers
+    for number in beta_smoke.STOP_SIGNALS:
+        assert signal.getsignal(number) is beta_smoke.stop_on_signal
+    beta_smoke.restore_signals(replaced)
+    assert {number: signal.getsignal(number) for number in replaced} == signal_handlers
+
+
+@POSIX_ONLY
+def test_an_ignored_hangup_stays_ignored(signal_handlers: dict[int, Any]) -> None:
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)  # like nohup
+    replaced = beta_smoke.handle_stop_signals()
+    assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+    assert signal.getsignal(signal.SIGTERM) is beta_smoke.stop_on_signal
+    assert set(replaced) == {signal.SIGTERM}
+
+
+@dataclass
+class ClosableStart:
+    """Stands in for a start that is still running: records that it was closed."""
+
+    log: Path
+    closed: int = 0
+
+    def close(self) -> None:
+        self.closed += 1
+
+
+def test_a_signal_during_the_run_still_closes_the_gateway(tmp_path: Path) -> None:
+    smoke = make_smoke(tmp_path)
+    gateway = ClosableStart(tmp_path / "start-1.log")
+    smoke.gateway = gateway
+
+    def interrupted() -> None:
+        beta_smoke.stop_on_signal(signal.SIGTERM, None)
+
+    smoke._run = interrupted
+    with pytest.raises(SystemExit) as info:
+        smoke.run()
+    assert info.value.code == 128 + signal.SIGTERM
+    assert gateway.closed == 1
+
+
+def test_main_handles_the_stop_signals_during_the_run_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, signal_handlers: dict[int, Any]
+) -> None:
+    seen: dict[int, Any] = {}
+
+    def run(smoke: Any) -> int:
+        seen.update({number: signal.getsignal(number) for number in beta_smoke.STOP_SIGNALS})
+        return 1
+
+    monkeypatch.setattr(beta_smoke.Smoke, "run", run)
+    (tmp_path / "release").mkdir()
+    argv = [
+        *("--release-dir", str(tmp_path / "release"), "--format", "zip"),
+        *("--port", "8187", "--workdir", str(tmp_path / "arbeit")),
+    ]
+    assert beta_smoke.main(argv) == 1
+    assert seen == dict.fromkeys(beta_smoke.STOP_SIGNALS, beta_smoke.stop_on_signal)
+    assert {number: signal.getsignal(number) for number in signal_handlers} == signal_handlers
+
+
+#: Runs in a child process: a smoke run whose gateway is a stand-in start script in its own
+#: session (like the real one); the run sends SIGTERM to its own process.
+SIGNALLED_RUN = """\
+import importlib.util, os, signal, sys, time
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("beta_smoke_child", sys.argv[1])
+beta_smoke = importlib.util.module_from_spec(spec)
+sys.modules["beta_smoke_child"] = beta_smoke
+spec.loader.exec_module(beta_smoke)
+folder = Path(sys.argv[2])
+smoke = beta_smoke.Smoke(
+    release_dir=folder, archive_format="zip", port=8187, workdir=folder, start_timeout=1.0
+)
+smoke.gateway = beta_smoke.Gateway(folder, 8187, folder / "start-1.log")
+# First, so that the test can end the start script whatever fails after this line.
+print(smoke.gateway.process.pid, flush=True)
+
+
+def run():
+    os.kill(os.getpid(), signal.SIGTERM)
+    time.sleep(30)
+
+
+smoke._run = run
+beta_smoke.handle_stop_signals()
+smoke.run()
+"""
+
+
+@POSIX_ONLY
+def test_sigterm_to_the_smoke_test_stops_the_gateway(tmp_path: Path) -> None:
+    folder = tmp_path / "paket"
+    folder.mkdir()
+    (folder / "starten.sh").write_text("#!/bin/sh\nexec sleep 60\n", encoding="utf-8")
+    script = tmp_path / "signalled_run.py"
+    script.write_text(SIGNALLED_RUN, encoding="utf-8")
+    result = subprocess.run(  # noqa: S603 - the test interpreter with a fixed script
+        [sys.executable, "-I", str(script), str(beta_smoke.__file__), str(folder)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    gateway_pid = int(result.stdout.split()[0])
+    try:
+        os.kill(gateway_pid, 0)
+    except ProcessLookupError:
+        orphaned = False
+    else:
+        # The failure this test is about: end the start script that this test started.
+        orphaned = True
+        os.killpg(gateway_pid, signal.SIGKILL)
+    assert result.returncode == 128 + signal.SIGTERM, result.stderr
+    # The start script ran in its own session, out of reach of the signal: it was stopped.
+    assert not orphaned
 
 
 @pytest.mark.parametrize(

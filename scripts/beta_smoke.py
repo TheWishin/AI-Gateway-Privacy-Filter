@@ -24,9 +24,14 @@ Each check prints one line, ``PASS <name>`` or ``FAIL <name>: <reason>``; reason
 a secret or a text. The output of the start scripts goes to ``start-1.log`` and
 ``start-2.log`` in the work folder, never to stdout. After a failure the last lines of the log
 are printed with the admin password, the key pepper and the issued gateway key replaced by
-``***`` and every line that mentions a password dropped. Only synthetic data.
+``***`` and every line that mentions a password dropped. A character that stdout cannot encode
+(a Windows runner writes in its ANSI code page) is printed as an escape. Only synthetic data.
 
-Exit codes: 0 every check passed, 1 a check failed, 2 wrong arguments.
+SIGTERM and, on POSIX, SIGHUP end the run like a failed check: the gateway, which runs in its
+own session or process group and does not get the signal, is stopped first.
+
+Exit codes: 0 every check passed, 1 a check failed, 2 wrong arguments, 128 + the number of the
+signal that ended the run.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ import argparse
 import contextlib
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -51,7 +57,7 @@ import zipfile
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import IO, Any
+from typing import IO, Any, NoReturn
 
 HOST = "127.0.0.1"
 PRODUCT = "gateway-ai"
@@ -83,9 +89,15 @@ PORT_FREE_SECONDS = 15
 LOG_TAIL_LINES = 40
 REQUEST_SECONDS = 60
 PASSWORD_WORD = re.compile("passwor", re.IGNORECASE)
-#: Child environment: no settings of this process reach the package (it brings its own).
+#: Child environment: no settings of this process reach the package (it brings its own). The
+#: start scripts clear the same variables (tests/unit/release/test_start_scripts.py).
 DROPPED_VARIABLES = ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "PYTHONPATH", "PYTHONHOME")
 ENV_KEYS = ("GATEWAY_ADMIN_PASSWORD", "GATEWAY_KEY_PEPPER")
+#: Signals that end the run like a failed check (``timeout``, ``kill``, a stopped job, a closed
+#: terminal), so that the gateway is stopped; SIGHUP exists on POSIX only.
+STOP_SIGNALS = tuple(
+    getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)
+)
 
 # Synthetic texts of tests/fixtures/demo/scenarios.json (the package has no fixtures).
 PERSON_AND_EMAIL = "Bitte schreibe an Frau Anna Beispiel (anna.beispiel@example.com)."
@@ -500,7 +512,17 @@ class Gateway:
 
     def output(self) -> str:
         self._log_handle.flush()
-        return self.log.read_bytes().decode("utf-8", "replace")
+        return decode_log(self.log.read_bytes())
+
+
+def decode_log(data: bytes) -> str:
+    """The text of a start log; never fails.
+
+    The log mixes encodings: uv writes UTF-8, the gateway on Windows the ANSI code page. Bytes
+    that are no UTF-8 become U+FFFD, which no ANSI code page can encode; ``tolerant_output``
+    makes printing them safe.
+    """
+    return data.decode("utf-8", "replace")
 
 
 def wait_port_free(port: int) -> None:
@@ -794,6 +816,52 @@ def prepare_workdir(workdir: Path | None) -> Path:
     return workdir
 
 
+def tolerant_output(*streams: object) -> None:
+    """Characters that a stream cannot encode are written as escapes, never an error.
+
+    On a Windows runner stdout is a pipe in the ANSI code page with strict errors; one character
+    of a log tail outside it (U+FFFD from ``decode_log``, for example) would end the report with
+    a traceback instead of the diagnostics. Streams without ``reconfigure`` stay as they are.
+    """
+    for stream in streams:
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
+
+
+def stop_on_signal(signum: int, frame: object) -> NoReturn:
+    """Signal handler: end the run like a failed check, with exit code 128 + ``signum``.
+
+    The ``finally`` of ``Smoke.run`` then stops the gateway, which runs in its own session or
+    process group and does not get the signal itself.
+    """
+    raise SystemExit(128 + signum)
+
+
+def handle_stop_signals() -> dict[int, Any]:
+    """Install ``stop_on_signal`` for ``STOP_SIGNALS``; returns the handlers it replaced.
+
+    A signal that is ignored stays ignored (``nohup`` ignores SIGHUP on purpose).
+    """
+    replaced: dict[int, Any] = {}
+    for number in STOP_SIGNALS:
+        previous = signal.getsignal(number)
+        if previous is signal.SIG_IGN:
+            continue
+        signal.signal(number, stop_on_signal)
+        replaced[number] = previous
+    return replaced
+
+
+def restore_signals(replaced: Mapping[int, Any]) -> None:
+    """Put back the handlers that ``handle_stop_signals`` replaced.
+
+    ``None`` stands for a handler installed outside Python, which cannot be put back.
+    """
+    for number, handler in replaced.items():
+        if handler is not None:
+            signal.signal(number, handler)
+
+
 def _port(raw: str) -> int:
     value = int(raw)
     if not 1 <= value <= 65535:
@@ -802,6 +870,9 @@ def _port(raw: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # First, so that no message of this script can fail on an encoding. The children keep the
+    # environment of a tester: no PYTHONIOENCODING for them.
+    tolerant_output(sys.stdout, sys.stderr)
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--release-dir", type=Path, required=True)
     parser.add_argument("--format", choices=sorted(FORMATS), required=True)
@@ -823,7 +894,13 @@ def main(argv: list[str] | None = None) -> int:
         workdir=workdir,
         start_timeout=args.start_timeout,
     )
-    code = smoke.run()
+    # SIGTERM or SIGHUP now raise SystemExit, so the finally of Smoke.run stops the gateway;
+    # like after any failure, the work folder with its logs stays.
+    replaced = handle_stop_signals()
+    try:
+        code = smoke.run()
+    finally:
+        restore_signals(replaced)
     if code == 0 and args.workdir is None:
         shutil.rmtree(workdir, ignore_errors=True)
     return code
