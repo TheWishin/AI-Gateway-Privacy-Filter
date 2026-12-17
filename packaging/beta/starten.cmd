@@ -3,7 +3,10 @@ rem Gateway AI starten (Windows): starten.cmd [--port N] [--openai] [--anthropic
 rem Installiert beim ersten Start die Pakete mit uv und startet dann Gateway AI.
 rem Nur ASCII. Das Paket enthaelt diese Datei mit CR LF; GATEWAY_NO_PAUSE spart das "pause".
 setlocal
+rem popd am Ende gibt einen voruebergehenden Laufwerksbuchstaben (Ordner auf einem Netzlaufwerk) wieder frei.
+set "GATEWAY_FOLDER_PUSHED="
 pushd "%~dp0" || goto no_folder
+set "GATEWAY_FOLDER_PUSHED=1"
 
 if not exist "pyproject.toml" goto not_extracted
 if not exist "uv.lock" goto not_extracted
@@ -16,8 +19,10 @@ set "UV_PROJECT_ENVIRONMENT="
 set "VIRTUAL_ENV="
 set "PYTHONPATH="
 set "PYTHONHOME="
-rem uv nimmt nur ein eigenes Python, nie ein installiertes System-Python (aeltere Python-Versionen scheitern unter Windows an Pfaden mit Umlauten).
+rem uv nimmt nur ein eigenes Python ab 3.12.4, nie ein installiertes System-Python (Python 3.12.0 bis
+rem 3.12.3 scheitert unter Windows an Pfaden mit Umlauten). Eine eigene Vorgabe in UV_PYTHON gilt hier nicht.
 set "UV_PYTHON_PREFERENCE=only-managed"
+set "UV_PYTHON=>=3.12.4,<3.13"
 
 if not exist ".venv\Scripts\gateway-start.exe" echo Erster Start: uv laedt Python und die noetigen Pakete aus dem Internet. Das dauert etwa 1 bis 2 Minuten.
 uv sync --frozen --no-dev
@@ -25,6 +30,7 @@ if errorlevel 1 goto sync_failed
 
 ".venv\Scripts\gateway-start.exe" %*
 if errorlevel 1 goto failed
+popd
 exit /b 0
 
 :no_folder
@@ -58,5 +64,6 @@ echo (bei einer Installation mit winget: winget upgrade --id=astral-sh.uv -e)
 goto failed
 
 :failed
+if defined GATEWAY_FOLDER_PUSHED popd
 if not defined GATEWAY_NO_PAUSE pause
 exit /b 1

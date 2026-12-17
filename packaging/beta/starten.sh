@@ -40,8 +40,10 @@ fi
 
 # uv installiert in den Ordner .venv hier; ein anderer Ort oder fremde Python-Pfade aus der Umgebung gelten nicht.
 unset UV_PROJECT_ENVIRONMENT VIRTUAL_ENV PYTHONPATH PYTHONHOME
-# uv nimmt nur ein eigenes Python, nie ein installiertes System-Python (aeltere Python-Versionen scheitern unter Windows an Pfaden mit Umlauten).
+# uv nimmt nur ein eigenes Python ab 3.12.4, nie ein installiertes System-Python (Python 3.12.0 bis
+# 3.12.3 scheitert unter Windows an Pfaden mit Umlauten). Eine eigene Vorgabe in UV_PYTHON gilt hier nicht.
 export UV_PYTHON_PREFERENCE=only-managed
+export UV_PYTHON='>=3.12.4,<3.13'
 
 if [ ! -x .venv/bin/gateway-start ]; then
   echo "Erster Start: uv lädt Python und die nötigen Pakete aus dem Internet. Das dauert etwa 1 bis 2 Minuten."

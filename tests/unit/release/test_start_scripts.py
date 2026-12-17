@@ -30,8 +30,9 @@ START_CMD = PACKAGING / "starten.cmd"
 UV_INSTALL_DOCS = "https://docs.astral.sh/uv/getting-started/installation/"
 UV_SYNC = "uv sync --frozen --no-dev"
 #: The variables whose value uv gets is recorded: the ones the smoke test drops from the
-#: environment of its children (``scripts/beta_smoke.py``) and the Python preference of uv.
-WATCHED = (*beta_smoke.DROPPED_VARIABLES, "UV_PYTHON_PREFERENCE")
+#: environment of its children (``scripts/beta_smoke.py``), the Python preference of uv and
+#: the Python version request.
+WATCHED = (*beta_smoke.DROPPED_VARIABLES, "UV_PYTHON_PREFERENCE", "UV_PYTHON")
 
 #: Stands in for uv: records its arguments and the environment it got, then creates the console
 #: script like ``uv sync`` would (or fails when FAKE_UV_FAIL is 1).
@@ -88,6 +89,22 @@ def test_start_cmd_is_ascii_and_does_the_same_steps() -> None:
     # pushd also works from a UNC path (a folder on a network share), where cd /d fails.
     assert 'pushd "%~dp0" || goto no_folder' in lines
     assert "cd /d" not in text
+    # popd frees the temporary drive letter of a UNC path, but only after pushd succeeded (a
+    # failed pushd must not pop a directory of the calling window).
+    pushd = lines.index('pushd "%~dp0" || goto no_folder')
+    assert lines[pushd - 1] == 'set "GATEWAY_FOLDER_PUSHED="'
+    assert lines[pushd + 1] == 'set "GATEWAY_FOLDER_PUSHED=1"'
+    assert lines[lines.index("exit /b 0") - 1] == "popd"
+    failed = lines.index(":failed")
+    assert lines[failed + 1 : failed + 4] == [
+        "if defined GATEWAY_FOLDER_PUSHED popd",
+        "if not defined GATEWAY_NO_PAUSE pause",
+        "exit /b 1",
+    ]
+    assert [line for line in lines if "popd" in line and not line.startswith("rem ")] == [
+        "popd",
+        "if defined GATEWAY_FOLDER_PUSHED popd",
+    ]
     assert UV_SYNC in lines
     assert '".venv\\Scripts\\gateway-start.exe" %*' in lines
     assert "if not defined GATEWAY_NO_PAUSE pause" in lines
@@ -161,6 +178,9 @@ def test_both_start_scripts_make_uv_use_its_own_python_before_uv_sync() -> None:
     # package paths that uv writes when the folder name has an umlaut.
     assert "export UV_PYTHON_PREFERENCE=only-managed" in lines_before_sync(START_SH)
     assert 'set "UV_PYTHON_PREFERENCE=only-managed"' in lines_before_sync(START_CMD)
+    # only-managed alone would reuse an older managed 3.12.0 to 3.12.3 that is installed already.
+    assert "export UV_PYTHON='>=3.12.4,<3.13'" in lines_before_sync(START_SH)
+    assert 'set "UV_PYTHON=>=3.12.4,<3.13"' in lines_before_sync(START_CMD)
 
 
 @pytest.mark.parametrize(
@@ -229,7 +249,13 @@ def test_start_sh_installs_and_hands_every_argument_to_gateway_start(
     package = Package(tmp_path, shell)
     foreign = {name: f"/fremd/{name.lower()}" for name in beta_smoke.DROPPED_VARIABLES}
     result = package.run(
-        "--port", "8187", "--openai", "zwei Worte", UV_PYTHON_PREFERENCE="system", **foreign
+        "--port",
+        "8187",
+        "--openai",
+        "zwei Worte",
+        UV_PYTHON_PREFERENCE="system",
+        UV_PYTHON="3.12.3",
+        **foreign,
     )
     assert result.returncode == 0, result.stderr
     assert package.recorded("uv-args") == ["sync --frozen --no-dev"]
@@ -238,6 +264,7 @@ def test_start_sh_installs_and_hands_every_argument_to_gateway_start(
     assert package.recorded("uv-env") == [
         *(["unset"] * len(beta_smoke.DROPPED_VARIABLES)),
         "only-managed",
+        ">=3.12.4,<3.13",
     ]
     assert package.recorded("start-args") == ["--port", "8187", "--openai", "zwei Worte"]
     assert Path(package.recorded("start-cwd")[0]).resolve() == package.folder.resolve()
