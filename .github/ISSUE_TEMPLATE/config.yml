@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Sicherheitsproblem melden
+    url: https://github.com/TheWishin/AI-Gateway-Privacy-Filter/security/policy
+    about: Bitte keine Details in öffentlichen Issues. Wie Sie ein Sicherheitsproblem melden, steht in der Sicherheitsrichtlinie (SECURITY.md).
