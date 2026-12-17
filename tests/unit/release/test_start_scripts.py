@@ -200,22 +200,35 @@ def test_both_start_scripts_make_uv_use_its_own_python_before_uv_sync() -> None:
     assert "export UV_PYTHON='>=3.12.4,<3.13'" in sh_lines
 
 
-# From the first cleared variable up to ``uv sync`` starten.cmd may hold only plain lines: blank,
-# ``rem``, ``set "NAME=value"`` and the one-line note on the first start. A block, a label or a
-# goto there could skip the settings on later starts. CI would not notice: its second start runs
-# without the variables a tester may have set.
+# From the first line that sets a watched variable up to the start of Gateway AI, starten.cmd may
+# hold only plain lines: blank, ``rem``, ``set "NAME=value"``, the one-line note on the first start,
+# ``uv sync`` and its error check. A block, a label or a goto could skip the settings on later
+# starts. CI would not notice: its second start runs without the variables a tester may have set.
+CMD_SETTING = re.compile(r'\s*set "([A-Z_]+)=')
 CMD_SETTINGS_LINE = re.compile(
-    r'|rem [^^]*|set "[A-Z_]+=[^"%!]*"'
+    r'|rem [^%!^]*|set "[A-Z_]+=[^"%!]*"'
     r'|if not exist "\.venv\\Scripts\\gateway-start\.exe" echo [^%!^&|<>()]*'
 )
+CMD_GATEWAY_START = '".venv\\Scripts\\gateway-start.exe" %*'
 
 
 def test_start_cmd_applies_its_settings_on_every_start() -> None:
-    lines = START_CMD.read_text(encoding="utf-8").splitlines()
-    first = lines.index('set "UV_PROJECT_ENVIRONMENT="')
-    sync = lines.index(UV_SYNC)
-    assert first < sync
-    assert [line for line in lines[first:sync] if CMD_SETTINGS_LINE.fullmatch(line) is None] == []
+    # cmd ends a line only at LF: split there, and allow nothing but printable ASCII and LF.
+    text = START_CMD.read_bytes().decode("ascii")
+    assert re.fullmatch(r"[ -~\n]*", text) is not None
+    lines = text.split("\n")
+    start = lines.index(CMD_GATEWAY_START)
+    first = min(
+        index
+        for index, line in enumerate(lines[:start])
+        if (match := CMD_SETTING.match(line)) is not None and match.group(1) in WATCHED
+    )
+    allowed = {UV_SYNC, "if errorlevel 1 goto sync_failed"}
+    assert [
+        line
+        for line in lines[first:start]
+        if line not in allowed and CMD_SETTINGS_LINE.fullmatch(line) is None
+    ] == []
 
 
 @pytest.mark.parametrize(
