@@ -271,7 +271,7 @@ wheels = [
 
 [[package]]
 name = "fake-provider"
-version = "0.1.0"
+version = "0.1.0b1"
 source = { editable = "tools/fake_provider" }
 dependencies = [
     { name = "fastapi" },
@@ -322,7 +322,7 @@ wheels = [
 
 [[package]]
 name = "gateway"
-version = "0.1.0"
+version = "0.1.0b1"
 source = { editable = "apps/gateway" }
 dependencies = [
     { name = "fastapi" },
@@ -349,7 +349,7 @@ requires-dist = [
 
 [[package]]
 name = "gateway-ai"
-version = "0.1.0"
+version = "0.1.0b1"
 source = { virtual = "." }
 dependencies = [
     { name = "fake-provider" },
@@ -419,7 +419,7 @@ wheels = [
 
 [[package]]
 name = "gw-inference"
-version = "0.1.0"
+version = "0.1.0b1"
 source = { editable = "packages/inference" }
 dependencies = [
     { name = "gw-privacy" },
@@ -434,7 +434,7 @@ requires-dist = [
 
 [[package]]
 name = "gw-privacy"
-version = "0.1.0"
+version = "0.1.0b1"
 source = { editable = "packages/privacy" }
 
 [[package]]

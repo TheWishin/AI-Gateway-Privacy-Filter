@@ -22,6 +22,14 @@ Grundsätze: *deny by default*, *fail closed*, kein persistenter Prompt-/Antwort
 2. **Demo-Release D1** (vorführbereit seit 15.12.2026): Tickets in `docs/backlog/release-d1-demo.md`, umgesetzt in kleinen Pull Requests mit unabhängigem Review und CI als Merge-Gate. Ablauf der Vorführung: `docs/runbooks/demo-d1-drehbuch.md`. Bekannte Grenzen stehen dort und in den Pull Requests.
 3. **Fundament R0** (in Arbeit seit 16.12.2026): Lieferkettenprüfungen in der CI, interne Sicherheitsprüfung mit den Befunden im Bedrohungsmodell (`docs/security/threat-model.md`, Abschnitt 18), Register der D1-Abkürzungen in ADR-023. Das Gate G-R0 ist nicht erreicht: Die ADRs 002, 004 und 008 sowie E3 von ADR-007 sind nicht entschieden, und `main` hat keinen Branch-Schutz. Stand im Release-Plan: `docs/backlog/release-plan.md`, Abschnitt 5.2.
 
+## Beta testen
+
+Die Beta `0.1.0-beta.1` gibt es als fertiges Paket für macOS, Windows und Linux: herunterladen, [uv](https://docs.astral.sh/uv/getting-started/installation/) installieren und mit einem Skript starten. Node.js, Python und OpenSSL sind nicht nötig. Nur mit erfundenen Daten testen, nicht für den produktiven Einsatz.
+
+- Download: [Releases](https://github.com/TheWishin/AI-Gateway-Privacy-Filter/releases) (Vorabversion `v0.1.0-beta.1`)
+- Anleitung: [`docs/beta/testanleitung.md`](docs/beta/testanleitung.md)
+- Änderungen: [`CHANGELOG.md`](CHANGELOG.md)
+
 ## Demo D1 starten
 
 Voraussetzungen: [uv](https://docs.astral.sh/uv/) und Node.js 22. Nur erfundene Testdaten verwenden.

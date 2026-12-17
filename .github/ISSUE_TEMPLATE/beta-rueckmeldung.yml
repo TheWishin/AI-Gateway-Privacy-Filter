@@ -1,0 +1,82 @@
+name: Beta-Rückmeldung
+description: Fehler, unklare Bedienung, Wünsche oder Lob zur Beta von Gateway AI, nur mit erfundenen Testdaten.
+title: "[Beta] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke, dass Sie die Beta von Gateway AI testen. Die Beta ist zum Testen mit erfundenen Daten gedacht, nicht für den produktiven Einsatz.
+
+        **Dieses Repository und alle Issues sind öffentlich.**
+
+        - Verwenden Sie nur erfundene Testdaten: keine echten Namen, Adressen, Kundendaten oder Dokumente.
+        - Fügen Sie niemals Passwörter, API-Schlüssel oder echte Personendaten ein, auch nicht in Ausgaben oder Bildschirmfotos.
+        - Sicherheitsprobleme melden Sie bitte nicht hier, sondern so, wie es die [Sicherheitsrichtlinie (SECURITY.md)](https://github.com/TheWishin/AI-Gateway-Privacy-Filter/security/policy) beschreibt.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Steht in der Konsole unter «Über Gateway AI».
+      placeholder: 0.1.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: betriebssystem
+    attributes:
+      label: Betriebssystem
+      options:
+        - macOS Apple Silicon
+        - macOS Intel
+        - Windows 11
+        - Windows 10
+        - Linux
+        - Anderes
+    validations:
+      required: true
+  - type: dropdown
+    id: art
+    attributes:
+      label: Art der Rückmeldung
+      options:
+        - Fehler
+        - Bedienung unklar
+        - Wunsch
+        - Lob
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Was haben Sie gemacht?
+      description: Die Schritte bis zur Beobachtung, damit wir sie nachstellen können. Beispieltexte nur erfunden.
+      placeholder: |
+        1. Gateway mit dem Startskript gestartet
+        2. In der Konsole «Ausprobieren» geöffnet und einen erfundenen Text eingegeben
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: ergebnis
+    attributes:
+      label: Was ist passiert, was haben Sie erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: ausgabe
+    attributes:
+      label: Ausgabe im Terminal (optional)
+      description: >-
+        Hilft vor allem bei Fehlern beim Start. Beim ersten Start zeigt das Terminal das
+        Admin-Passwort an: Löschen Sie die Zeile mit dem Passwort, bevor Sie die Ausgabe einfügen.
+        Die Ausgabe darf keine API-Schlüssel enthalten. Ersetzen Sie auch Ihren Benutzernamen in Pfaden
+        (zum Beispiel C:\Users\Name oder /Users/name) durch NAME.
+      render: text
+  - type: checkboxes
+    id: bestaetigung
+    attributes:
+      label: Bestätigung
+      options:
+        - label: Ich habe nur erfundene Testdaten verwendet.
+          required: true
+        - label: Ich habe keine Passwörter, API-Schlüssel oder echten Personendaten eingefügt.
+          required: true

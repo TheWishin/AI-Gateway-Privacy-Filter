@@ -999,6 +999,11 @@ dialog::backdrop {
   font-weight: var(--gw-weight-semibold);
 }
 
+.about__version {
+  color: var(--gw-color-text-secondary);
+  font-size: var(--gw-text-small);
+}
+
 /* ---------------------------------------------------------------------------
  * 7. Buttons
  * ------------------------------------------------------------------------- */

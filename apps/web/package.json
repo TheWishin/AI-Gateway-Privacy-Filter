@@ -1,6 +1,6 @@
 {
   "name": "gateway-ai-web",
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "private": true,
   "type": "module",
   "description": "Gateway AI web UI (demo D1): React + TypeScript SPA served by the gateway (ADR-010)",

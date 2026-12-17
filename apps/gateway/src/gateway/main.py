@@ -5,7 +5,9 @@ At module level only the standard library and stdlib-only modules of ``gateway.p
 imported. ``run`` switches core dumps off before it imports the web stack (uvicorn and, through
 ``gateway.bootstrap``, FastAPI, SQLAlchemy, the privacy core and the inference adapter), because
 that import takes about half a second and loads native extensions while the environment already
-holds the admin password, the key pepper and provider keys (INV-20).
+holds the admin password, the key pepper and provider keys (INV-20). The beta launcher
+(``gateway-start``, ``gateway.launcher``) switches core dumps off itself, before it creates or
+reads any secret, and then calls ``run(core_dumps_disabled=True)``.
 """
 
 from __future__ import annotations
@@ -42,21 +44,28 @@ def warn_if_published_on_loopback(settings: Settings) -> None:
         logger.warning(PUBLISHED_ON_LOOPBACK_WARNING)
 
 
-def run() -> None:
+def run(*, core_dumps_disabled: bool = False) -> None:
+    """Start the gateway (console script ``gateway-demo``).
+
+    ``core_dumps_disabled`` is ``True`` only when the caller has already called
+    ``disable_core_dumps`` successfully in this process (``gateway.launcher``). The policy holds
+    for the whole process, so a second call would only repeat the warning on Windows.
+    """
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     # A failing log handler would print "--- Logging error ---" with the exception being handled,
     # message included, and that message can carry request content (INV-13 to INV-15).
     logging.raiseExceptions = False
     # First, before the web stack is imported, before the configuration and before any
     # request: no core dumps (INV-20).
-    try:
-        disable_core_dumps()
-    except ProcessHardeningError as exc:
-        logger.critical(
-            CORE_DUMPS_NOT_DISABLED, extra={"control": exc.control, "check": START_CHECK}
-        )
-        print(f"Gateway AI startet nicht: {exc}", file=sys.stderr)  # noqa: T201
-        raise SystemExit(2) from None
+    if not core_dumps_disabled:
+        try:
+            disable_core_dumps()
+        except ProcessHardeningError as exc:
+            logger.critical(
+                CORE_DUMPS_NOT_DISABLED, extra={"control": exc.control, "check": START_CHECK}
+            )
+            print(f"Gateway AI startet nicht: {exc}", file=sys.stderr)  # noqa: T201
+            raise SystemExit(2) from None
     try:
         settings = load_settings()
     except ConfigError as exc:

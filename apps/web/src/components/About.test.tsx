@@ -3,8 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { apiError, json, ME, mockApi, renderRoute } from "../pages/shared/testing";
+import manifest from "../../package.json";
 import { de } from "../texts/de";
-import { AboutDialog, LELU_LINKS, LoginFooter } from "./About";
+import { AboutDialog, LELU_LINKS, LoginFooter, PRODUCT_VERSION } from "./About";
 
 /**
  * Exactly these addresses, in this order. Both paths exist on the main branch of the lelu.one
@@ -140,6 +141,26 @@ describe("links to LeLu KLG and lelu.one", () => {
     // jsdom has no showModal(); the browser fires "cancel" on Escape.
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("shows the product version from package.json in «Über Gateway AI», below the maker", () => {
+    render(<AboutDialog onClose={vi.fn()} />);
+    const dialog = screen.getByRole("dialog", { name: de.about.title });
+    // vite.config.ts reads package.json and sets the constant for build, dev server and tests.
+    expect(PRODUCT_VERSION).toBe(manifest.version);
+    expect(PRODUCT_VERSION).toMatch(/^\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)?$/);
+    const version = within(dialog).getByText(`Version ${manifest.version}`);
+    expect(de.app.version).toBe("Version {version}");
+    expect(version.tagName).toBe("P");
+    expect(version.className).toBe("about__version");
+    // Quiet: plain text after the maker, no badge, no link, nothing announced on its own.
+    expect(version.previousElementSibling?.textContent).toBe(de.about.maker);
+    expect(version.children).toHaveLength(0);
+    expect(version.getAttribute("role")).toBeNull();
+    expect(dialog.getAttribute("aria-describedby")).toBe(version.previousElementSibling?.id);
+    // The login footer stays without the version.
+    render(<LoginFooter />);
+    expect(screen.getByRole("contentinfo").textContent).not.toContain(manifest.version);
   });
 
   it("renders the same links in both places", () => {
