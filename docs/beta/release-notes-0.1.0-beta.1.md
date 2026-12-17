@@ -1,0 +1,43 @@
+# Gateway AI 0.1.0-beta.1
+
+Erste Beta von Gateway AI zum Ausprobieren auf dem eigenen Rechner. Gateway AI prüft KI-Anfragen lokal, bevor sie an einen Anbieter gehen: Erkannte Angaben wie Namen, E-Mail-Adressen oder IBAN werden nach Regeln ersetzt oder geschwärzt, bestimmte Inhalte sperren die Anfrage. Ein eingebauter Demo-Anbieter antwortet ohne Verbindung zu einem KI-Anbieter.
+
+**Nur mit erfundenen Daten testen. Nicht für den produktiven Einsatz.**
+
+## Downloads
+
+| Datei | Inhalt |
+|---|---|
+| `gateway-ai-0.1.0-beta.1.zip` | Paket für macOS und Windows |
+| `gateway-ai-0.1.0-beta.1.tar.gz` | dasselbe Paket für Linux (geht auch auf macOS) |
+| `SHA256SUMS` | SHA-256-Prüfsummen aller anderen Dateien dieser Release |
+| `gateway-ai-0.1.0-beta.1-python-runtime.cdx.json` | Stückliste (SBOM, CycloneDX) der Python-Pakete zur Laufzeit |
+| `gateway-ai-0.1.0-beta.1-web.cdx.json` | Stückliste (SBOM, CycloneDX) der Konsole im Browser |
+
+Das Paket enthält die fertig gebaute Konsole. Sie brauchen nur das Programm [uv](https://docs.astral.sh/uv/getting-started/installation/); Node.js, Python und OpenSSL sind nicht nötig.
+
+## Schnellstart
+
+1. Paket herunterladen, Prüfsumme mit `SHA256SUMS` vergleichen und das ganze Archiv entpacken.
+2. uv installieren.
+3. Starten: macOS und Linux im Terminal im entpackten Ordner `sh starten.sh`, Windows Doppelklick auf `starten.cmd`. Der erste Start lädt die Pakete aus dem Internet (etwa 1 bis 2 Minuten) und zeigt einmalig das Passwort.
+4. Im Browser `http://127.0.0.1:8080/` öffnen und anmelden.
+
+Ausführliche Anleitung mit Beispielen, Problemlösungen und dem eigenen KI-Anbieter (freiwillig): `TESTANLEITUNG.md` im Paket oder [docs/beta/testanleitung.md](https://github.com/TheWishin/AI-Gateway-Privacy-Filter/blob/v0.1.0-beta.1/docs/beta/testanleitung.md).
+
+## Bekannte Grenzen
+
+- Beta-Version: nur zum Testen mit erfundenen Daten, nicht für den produktiven Einsatz.
+- Läuft nur lokal auf `127.0.0.1`, ohne TLS; von anderen Rechnern aus nicht erreichbar.
+- Die Erkennung kann Angaben übersehen oder Harmloses als Angabe einstufen.
+- Ein einziger Zugang (Demo-Administrator), keine Benutzerverwaltung.
+- Die Daten im Ordner `var` sind nicht verschlüsselt.
+- Keine automatischen Updates.
+
+## Rückmeldung
+
+Formular für Rückmeldungen und Fehlerberichte: <https://github.com/TheWishin/AI-Gateway-Privacy-Filter/issues/new?template=beta-rueckmeldung.yml>. Bitte keine echten Daten, Passwörter oder Schlüssel hineinschreiben.
+
+---
+
+© 2026 LeLu KLG. Alle Rechte vorbehalten.
