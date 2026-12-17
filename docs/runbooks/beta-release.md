@@ -90,6 +90,8 @@ Veröffentlicht wird nur dieser Commit, auch wenn `main` inzwischen weiter ist. 
 
 ### Schritt 4: Artefakt herunterladen
 
+Ohne lokalen Klon zuerst `export GH_REPO=<owner>/<repo>` setzen. Dann füllt `gh` die Platzhalter `{owner}` und `{repo}` in allen Befehlen der Schritte 4 bis 7, und `gh release download` in Schritt 7 findet das Repository ohne `--repo`. In einem neuen Terminal-Fenster muss die Zeile erneut gesetzt werden.
+
 Das Paket kommt in ein neues, leeres Verzeichnis ausserhalb des Klons, damit nichts davon in git landet:
 
 ```bash
@@ -98,7 +100,7 @@ mkdir "$PAKET"
 ```
 
 - **Oberfläche:** Seite des Laufs, Abschnitt «Artifacts», `gateway-ai-beta-package` herunterladen und als `$PAKET/artefakt.zip` speichern. GitHub liefert eine ZIP-Datei mit dem Inhalt des Artefakts.
-- **REST mit der GitHub CLI** (im Klon):
+- **REST mit der GitHub CLI** (im Klon oder mit `GH_REPO`):
 
   ```bash
   gh api "repos/{owner}/{repo}/actions/runs/<RUN_ID>/artifacts" \
@@ -152,9 +154,9 @@ test "$(git cat-file -t v0.1.0-beta.1)" = tag &&
   git push origin v0.1.0-beta.1
 ```
 
-Gibt der Befehl nichts aus, stimmt eine der Prüfungen nicht, und nichts ist gepusht. Ein gepushter Tag wird nie verschoben oder gelöscht.
+Gepusht ist der Tag nur, wenn `git push` «[new tag]» meldet. Gibt der Befehl nichts oder nur einen Fehler aus, ist nichts gepusht. Ein gepushter Tag wird nie verschoben oder gelöscht.
 
-Ohne lokalen Klon geht dasselbe über REST, wenn vorher `export GH_REPO=<owner>/<repo>` gesetzt ist (sonst füllt `gh` die Platzhalter `{owner}` und `{repo}` nur im Klon): zuerst das Tag-Objekt, dann die Referenz darauf. Die zweite Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`, und die dritte `<SHA>`:
+Ohne lokalen Klon geht dasselbe über REST, mit `GH_REPO` wie zu Beginn von Schritt 4 (sonst füllt `gh` die Platzhalter `{owner}` und `{repo}` nur im Klon): zuerst das Tag-Objekt, dann die Referenz darauf. Die zweite Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`, und die dritte `<SHA>`:
 
 ```bash
 gh api --method POST "repos/{owner}/{repo}/git/tags" \
@@ -166,10 +168,17 @@ gh api --method POST "repos/{owner}/{repo}/git/refs" \
 gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'
 ```
 
-**2. Release-Text aus dem geprüften Commit holen** (im Klon). Der Text stammt so aus demselben Commit wie das Paket, unabhängig davon, welcher Branch im Klon ausgecheckt ist und ob dort Änderungen liegen:
+**2. Release-Text aus dem geprüften Commit holen.** Der Text stammt so aus demselben Commit wie das Paket, unabhängig davon, welcher Branch im Klon ausgecheckt ist und ob dort Änderungen liegen. Im Klon:
 
 ```bash
 git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.md"
+```
+
+Ohne Klon, mit `GH_REPO`:
+
+```bash
+gh api "repos/{owner}/{repo}/contents/docs/beta/release-notes-0.1.0-beta.1.md?ref=<SHA>" \
+  -H "Accept: application/vnd.github.raw" > "$PAKET/release-notes.md"
 ```
 
 **3. Pre-Release erstellen**, mit einer der beiden Varianten.
@@ -183,7 +192,7 @@ git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.m
 5. «Set as a pre-release» ankreuzen.
 6. Zuerst «Save draft» und den Entwurf prüfen (Tag, Titel, Text, Pre-Release, fünf Dateien). Dann den Tag auf GitHub prüfen wie in Variante B, Schritt 3 (`tag` und `<SHA>`), und erst danach «Publish release».
 
-**Variante B: REST mit der GitHub CLI** (im Klon; `<owner>`, `<repo>` und `<RELEASE_ID>` aus den Antworten übernehmen)
+**Variante B: REST mit der GitHub CLI** (im Klon oder mit `GH_REPO`; `<owner>`, `<repo>` und `<RELEASE_ID>` aus den Antworten übernehmen)
 
 1. Entwurf zum bestehenden Tag anlegen. Ein Entwurf ist für andere nicht sichtbar:
 
@@ -225,7 +234,7 @@ git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.m
      gh api --method PATCH "repos/{owner}/{repo}/releases/<RELEASE_ID>" -F draft=false --jq '.html_url'
    ```
 
-   Gibt der Befehl keine Adresse der Release-Seite aus, ist nichts veröffentlicht (Abschnitt 7).
+   Gibt der Befehl keine Adresse der Release-Seite aus, im Browser unter «Releases» nachsehen, ob das Release trotzdem veröffentlicht ist (zum Beispiel, wenn die Antwort von GitHub verloren ging), und erst dann weitermachen (Abschnitt 7).
 
 ### Schritt 7: Release-Seite und Downloads prüfen
 
@@ -260,7 +269,7 @@ Jeder Workflow läuft mit einem Token, das nur den Inhalt des Repositorys lesen 
 
 Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten-Gate Abschnitt 9): eigener PR mit Label `review:security`, Begründung, Ticket, Security-Review und Freigabe durch zwei Menschen. Zudem setzen nach Handbuch 12.3 nur Menschen Tags, und Agenten erstellen weder Tags noch Releases (Handbuch 15.2). Deshalb baut und prüft der Workflow das Paket, und ein Mensch veröffentlicht es.
 
-**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 in seinem Auftrag aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Kann der Agent keinen Tag setzen, führt der Owner die Schritte 4 bis 7 selbst aus, mit `<SHA>` und `<RUN_ID>` aus dem Release-PR. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
+**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 in seinem Auftrag aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Kann der Agent keinen Tag setzen, führt der Owner die Schritte 4 bis 7 selbst aus. Für `0.1.0-beta.1` sind `<SHA>` der Merge-Commit `74095068f7734de4898de74fd991462344902345` und `<RUN_ID>` der Lauf `50083325526`. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
 
 ## 6. Regeln
 
