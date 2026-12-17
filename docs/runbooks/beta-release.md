@@ -177,7 +177,19 @@ git rev-parse 'v0.1.0-beta.1^{commit}'   # muss <SHA> ausgeben
 git push origin v0.1.0-beta.1
 ```
 
-Welche Form für Betas gilt, ist offen (Abschnitt 8).
+Ohne lokalen Klon geht dasselbe über REST: zuerst das Tag-Objekt, dann die Referenz darauf. Die zweite Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`:
+
+```bash
+gh api --method POST "repos/{owner}/{repo}/git/tags" \
+  -f tag=v0.1.0-beta.1 -f object=<SHA> -f type=commit \
+  -f message="Gateway AI 0.1.0-beta.1 (Beta)" \
+  -f 'tagger[name]=<Rolle>' -f 'tagger[email]=<Adresse>' --jq '.sha'
+gh api --method POST "repos/{owner}/{repo}/git/refs" \
+  -f ref=refs/tags/v0.1.0-beta.1 -f sha=<SHA_DES_TAG_OBJEKTS> --jq '.object.type'
+gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'   # muss <SHA> ausgeben
+```
+
+Für Betas gilt der annotierte Tag (Abschnitt 8, Punkt 1).
 
 ### Schritt 7: Release-Seite und Downloads prüfen
 
@@ -209,6 +221,8 @@ Jeder Workflow läuft mit einem Token, das nur den Inhalt des Repositorys lesen 
 
 Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten-Gate Abschnitt 9): eigener PR mit Label `review:security`, Begründung, Ticket, Security-Review und Freigabe durch zwei Menschen. Zudem setzen nach Handbuch 12.3 nur Menschen Tags, und Agenten erstellen weder Tags noch Releases (Handbuch 15.2). Deshalb baut und prüft der Workflow das Paket, und ein Mensch veröffentlicht es.
 
+**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 in seinem Auftrag aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
+
 ## 6. Regeln
 
 1. **Tag erst nach grünem Lauf.** Der Tag entsteht erst, wenn der Workflow `release` auf `main` für genau diesen Commit grün ist, und er zeigt auf diesen Commit. Tags werden nie verschoben oder gelöscht (Handbuch 12.3). Ein Fehler nach der Veröffentlichung führt zu einer neuen Version (zum Beispiel `0.1.0-beta.2`), nie zu einem verschobenen Tag.
@@ -231,7 +245,7 @@ Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten
 
 ## 8. Offene Punkte
 
-1. **Annotierter Tag.** Handbuch 12.3 sieht annotierte Tags vor, GitHub legt beim Veröffentlichen einen einfachen Tag an (Schritt 6). Ob für Betas der einfache Tag genügt oder der annotierte Tag vorab gesetzt wird, ist zu entscheiden; danach diesen Abschnitt und Schritt 6 anpassen.
+1. **Annotierter Tag (entschieden am 17.12.2026).** Handbuch 12.3 sieht annotierte Tags vor, GitHub legt beim Veröffentlichen nur einen einfachen Tag an. Auch Betas erhalten deshalb einen annotierten Tag, vorab gesetzt wie in Schritt 6 unter «Zum Tag» beschrieben.
 2. **Schutz der Tags `v*`.** Ein Tag-Ruleset, das Verschieben und Löschen sperrt, fehlt (Handbuch 16, PROC-02). Bis dahin gilt die Regel organisatorisch.
 3. **Herkunftsnachweis.** Die Pakete sind nicht signiert, und es gibt keine Provenance-Attestierung (Stufe S6, Lieferketten-Gate Abschnitt 10, Punkt 11). `SHA256SUMS` liegt neben den Archiven auf derselben Release-Seite: Die Datei deckt Übertragungsfehler auf, aber kein verändertes Release. Eine Attestierung aus dem Workflow bräuchte zusätzliche Rechte (`id-token: write`, `attestations: write`) und wäre eine Lockerung (Abschnitt 5).
 4. **Kein Pflicht-Check.** Ein PR, der das Paket bricht, lässt sich trotz rotem Workflow `release` mergen; nur der Release-PR verlangt ihn (Schritt 2). Ob die vier Jobs Pflicht-Checks werden, entscheidet der Owner mit dem Branch-Schutz (Lieferketten-Gate Abschnitt 10, Punkt 1).

@@ -39,7 +39,7 @@ Vergleichen Sie die angezeigte Zeichenfolge mit der Zeile für dieselbe Datei in
 
 ## 3. Entpacken
 
-- **Windows:** Klicken Sie die ZIP-Datei vor dem Entpacken mit der rechten Maustaste an, wählen Sie «Eigenschaften» und setzen Sie unten das Häkchen bei «Zulassen», falls es angezeigt wird. Dann «OK». Danach Rechtsklick und «Alle extrahieren». Starten Sie nichts direkt aus der ZIP-Datei: Der Explorer zeigt ihren Inhalt wie einen Ordner an, entpackt aber nur einzelne Dateien.
+- **Windows:** Klicken Sie die ZIP-Datei vor dem Entpacken mit der rechten Maustaste an, wählen Sie «Eigenschaften» und setzen Sie unten das Häkchen bei «Zulassen», falls es angezeigt wird. Dann «OK». Danach Rechtsklick und «Alle extrahieren». Im entpackten Ordner liegt ein weiterer Ordner `gateway-ai-0.1.0-beta.1`; darin finden Sie `starten.cmd`. Starten Sie nichts direkt aus der ZIP-Datei: Der Explorer zeigt ihren Inhalt wie einen Ordner an, entpackt aber nur einzelne Dateien.
 - **macOS:** Doppelklick auf die ZIP-Datei. Daneben entsteht der Ordner `gateway-ai-0.1.0-beta.1`.
 - **Linux:** `tar -xzf gateway-ai-0.1.0-beta.1.tar.gz`
 
@@ -142,7 +142,7 @@ Beenden Sie Gateway AI und löschen Sie den Ordner `var` im Ordner von Gateway A
 
 ## Rückmeldung
 
-Wir freuen uns über Rückmeldungen, Fehlerberichte und Vorschläge über das Formular: <https://github.com/TheWishin/AI-Gateway-Privacy-Filter/issues/new?template=beta-rueckmeldung.yml>
+Wir freuen uns über Rückmeldungen, Fehlerberichte und Vorschläge über das Formular (dafür brauchen Sie ein kostenloses GitHub-Konto): <https://github.com/TheWishin/AI-Gateway-Privacy-Filter/issues/new?template=beta-rueckmeldung.yml>
 
 Schreiben Sie dort keine echten Daten, kein Passwort und keinen Schlüssel hinein, auch nicht in Bildschirmfotos.
 
