@@ -1,10 +1,10 @@
 # Sicherheitsrichtlinie Gateway AI
 
-Version 0.1 (Entwurf Konzeptionsphase) · 14.12.2026 · Team Gateway AI — Engineering Manager · Bezug: Master-Spezifikation v0.2
+Version 0.2 (Entwurf Konzeptionsphase) · 17.12.2026 · Team Gateway AI — Engineering Manager · Bezug: Master-Spezifikation v0.2
 
 ## Status der Software
 
-Gateway AI ist **Vorab-Software in der Konzeptionsphase**. Es liegt keine implementierte, geprüfte oder zertifizierte Lösung vor.
+Gateway AI ist **Vorab-Software in der Konzeptionsphase**. Es liegt keine geprüfte oder zertifizierte Lösung vor.
 
 - Es besteht **keine Zertifizierung**, und es wird keine behauptet.
 - Ein unabhängiger Security-Review und ein Pentest sind vor einem Pilotbetrieb vorgesehen (Master v0.2 §04, §10) und noch nicht erfolgt.
@@ -13,7 +13,12 @@ Gateway AI ist **Vorab-Software in der Konzeptionsphase**. Es liegt keine implem
 
 ## Unterstützte Versionen
 
-Es gibt noch kein Release. Meldungen beziehen sich auf den aktuellen Stand des Branches `main`. Sobald Versionen veröffentlicht werden, steht hier, welche Versionen Sicherheitskorrekturen erhalten.
+| Version | Stand | Meldungen und Korrekturen |
+|---|---|---|
+| `0.1.0-beta.1` | Beta vom 17.12.2026, nur zum Testen mit erfundenen Daten | Meldungen erwünscht. Korrekturen erscheinen als neue Beta-Version. |
+| Branch `main` | aktueller Entwicklungsstand | Meldungen erwünscht. Bitte den geprüften Commit-Stand angeben. |
+
+Eine Version für den produktiven Einsatz gibt es nicht.
 
 ## Schwachstelle melden
 
@@ -21,12 +26,12 @@ Es gibt noch kein Release. Meldungen beziehen sich auf den aktuellen Stand des B
 
 **Kontaktkanal: vom Owner vor Pilot zu benennen** (Master v0.2 §04 Incident Response). Bis dahin gilt:
 
-1. Ist im Repository die GitHub-Funktion zum privaten Melden von Schwachstellen aktiviert, erscheint unter «Security» die Schaltfläche «Report a vulnerability». Dies ist dann der bevorzugte Weg. Stand 14.12.2026 ist die Funktion **nicht aktiviert**; ihre Aktivierung ist empfohlen und liegt beim Owner.
+1. Ist im Repository die GitHub-Funktion zum privaten Melden von Schwachstellen aktiviert, erscheint unter «Security» die Schaltfläche «Report a vulnerability». Dies ist dann der bevorzugte Weg. Stand 17.12.2026 ist die Funktion **nicht aktiviert**; ihre Aktivierung ist empfohlen und liegt beim Owner.
 2. Andernfalls eröffnen Sie ein öffentliches Issue **ohne technische Details** mit der Bitte um einen vertraulichen Kontakt. Der Owner meldet sich mit einem geeigneten Kanal.
 
 Eine Meldung sollte enthalten:
 
-- betroffene Datei, Komponente oder Dokumentstelle und den Commit-Stand;
+- betroffene Datei, Komponente oder Dokumentstelle und die Version oder den Commit-Stand;
 - Beschreibung der Auswirkung und der Voraussetzungen;
 - Schritte zur Reproduktion mit **ausschliesslich synthetischen Daten**;
 - gegebenenfalls einen Vorschlag zur Behebung.
@@ -75,4 +80,4 @@ Der Umgang mit versehentlich veröffentlichten Secrets, intern entdeckten Schwac
 
 - PROC-07 (Vorschlag): Sicherheitskontakt und Incident-Rollen benennen, dieses Dokument aktualisieren.
 - PROC-02 (Vorschlag): privates Melden von Schwachstellen in den Repository-Einstellungen aktivieren.
-- Mit dem ersten Release: Abschnitt «Unterstützte Versionen» ausfüllen.
+- Mit jeder neuen Version: Abschnitt «Unterstützte Versionen» nachführen (Runbook `docs/runbooks/beta-release.md`, Schritt 1).
