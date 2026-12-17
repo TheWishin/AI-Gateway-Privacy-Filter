@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -767,6 +768,25 @@ def test_main_ends_quietly_on_ctrl_c_at_the_prompt(
     assert launcher.main(["--openai"]) == launcher.INTERRUPTED
     assert capsys.readouterr().err.endswith("\nAbgebrochen.\n")
     assert not (tmp_path / "var").exists()
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGUSR1"), reason="stands in for SIGBREAK on POSIX")
+def test_ctrl_break_is_handled_like_ctrl_c(monkeypatch: pytest.MonkeyPatch) -> None:
+    stand_in = signal.SIGUSR1
+    before = signal.getsignal(stand_in)
+    monkeypatch.setattr(signal, "SIGBREAK", stand_in, raising=False)
+    try:
+        launcher.break_like_ctrl_c()
+        assert signal.getsignal(stand_in) is signal.default_int_handler
+    finally:
+        signal.signal(stand_in, before)
+
+
+def test_without_sigbreak_no_handler_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delattr(signal, "SIGBREAK", raising=False)
+    before = {sig: signal.getsignal(sig) for sig in signal.valid_signals()}
+    launcher.break_like_ctrl_c()
+    assert {sig: signal.getsignal(sig) for sig in signal.valid_signals()} == before
 
 
 def test_console_script_gateway_start_is_main() -> None:

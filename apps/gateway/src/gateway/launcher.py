@@ -13,7 +13,8 @@ folder. ``main`` then
    start paths share the file;
 4. sets ``GATEWAY_PORT``, ``GATEWAY_WEB_DIST``, the two values from ``var/demo.env`` and the
    provider settings in the environment of this process, prints the banner and starts the
-   gateway with ``gateway.main.run``. No other variable changes.
+   gateway with ``gateway.main.run``. No other variable changes. Ctrl+C ends the gateway, and
+   on Windows Ctrl+Break does the same.
 
 At module level only the standard library and stdlib-only modules of the gateway are imported;
 ``gateway.main.run`` imports the web stack later (INV-20). The admin password is printed once,
@@ -28,6 +29,7 @@ import contextlib
 import os
 import re
 import secrets
+import signal
 import socket
 import stat
 import string
@@ -424,8 +426,22 @@ def prepare(argv: Sequence[str], environ: MutableMapping[str, str], base: Path) 
     return None
 
 
+def break_like_ctrl_c() -> None:
+    """Windows: Ctrl+Break (``SIGBREAK``) ends the start like Ctrl+C.
+
+    uvicorn shuts down on ``SIGBREAK`` and then raises the signal again with the handler it found
+    at the start. With Python's default handler that ends the process at once (exit code 3,
+    without the closing line); with ``default_int_handler`` it is a ``KeyboardInterrupt`` that
+    ``uvicorn.run`` catches, as after Ctrl+C. The beta smoke test stops the gateway this way.
+    """
+    sigbreak = getattr(signal, "SIGBREAK", None)
+    if sigbreak is not None:
+        signal.signal(sigbreak, signal.default_int_handler)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point ``gateway-start``; returns the exit code."""
+    break_like_ctrl_c()
     try:
         code = prepare(sys.argv[1:] if argv is None else argv, os.environ, Path.cwd())
         if code is not None:
