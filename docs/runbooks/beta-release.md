@@ -154,7 +154,7 @@ test "$(git cat-file -t v0.1.0-beta.1)" = tag &&
 
 Gibt der Befehl nichts aus, stimmt eine der Prüfungen nicht, und nichts ist gepusht. Ein gepushter Tag wird nie verschoben oder gelöscht.
 
-Ohne lokalen Klon geht dasselbe über REST: zuerst das Tag-Objekt, dann die Referenz darauf. Die zweite Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`, und die dritte `<SHA>`:
+Ohne lokalen Klon geht dasselbe über REST, wenn vorher `export GH_REPO=<owner>/<repo>` gesetzt ist (sonst füllt `gh` die Platzhalter `{owner}` und `{repo}` nur im Klon): zuerst das Tag-Objekt, dann die Referenz darauf. Die zweite Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`, und die dritte `<SHA>`:
 
 ```bash
 gh api --method POST "repos/{owner}/{repo}/git/tags" \
@@ -260,7 +260,7 @@ Jeder Workflow läuft mit einem Token, das nur den Inhalt des Repositorys lesen 
 
 Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten-Gate Abschnitt 9): eigener PR mit Label `review:security`, Begründung, Ticket, Security-Review und Freigabe durch zwei Menschen. Zudem setzen nach Handbuch 12.3 nur Menschen Tags, und Agenten erstellen weder Tags noch Releases (Handbuch 15.2). Deshalb baut und prüft der Workflow das Paket, und ein Mensch veröffentlicht es.
 
-**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 in seinem Auftrag aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Kann der Agent keinen Tag setzen, führt der Owner Schritt 6 und 7 selbst aus. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
+**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 in seinem Auftrag aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Kann der Agent keinen Tag setzen, führt der Owner die Schritte 4 bis 7 selbst aus, mit `<SHA>` und `<RUN_ID>` aus dem Release-PR. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
 
 ## 6. Regeln
 
@@ -277,7 +277,7 @@ Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten
 | Workflow `release` rot oder abgebrochen | kein Tag. Fehler über einen normalen PR beheben oder den Lauf wiederholen («Re-run all jobs»), dann weiter mit Schritt 3 |
 | Artefakt abgelaufen (nach 30 Tagen) | den Lauf des Commits wiederholen. Das neue Artefakt stammt vom selben Commit und ist wieder von den Smoke-Jobs geprüft; Archive und Prüfsummen können sich vom früheren Artefakt unterscheiden. Weiter mit Schritt 4 |
 | Prüfsumme stimmt vor der Veröffentlichung nicht (Schritt 5) | nicht veröffentlichen. Artefakt neu laden; bleibt die Abweichung, Lauf wiederholen und den Security Engineer informieren |
-| Tag fehlt auf GitHub (Schritt 6; die Abfragen melden `Not Found (HTTP 404)` oder `No commit found`) | nicht veröffentlichen. Den lokalen Tag prüfen wie in Schritt 6, Teil 1, nur falls er fehlt oder nicht stimmt neu setzen, dann mit dem abgesicherten Befehl pushen und die Prüfungen wiederholen |
+| Tag fehlt auf GitHub (Schritt 6; die Abfragen melden `Not Found (HTTP 404)` oder `No commit found`) | nicht veröffentlichen. Den lokalen Tag prüfen wie in Schritt 6, Teil 1, nur falls er fehlt oder nicht stimmt, neu setzen, dann mit dem abgesicherten Befehl pushen und die Prüfungen wiederholen |
 | Tag auf GitHub nicht annotiert (Ausgabe `commit`) | nicht veröffentlichen und den Tag nicht löschen. Owner informieren; er entscheidet, ob die Beta mit diesem Tag oder als neue Version erscheint |
 | Prüfsumme stimmt nach der Veröffentlichung nicht (Schritt 7) | Testerinnen und Tester noch nicht informieren. Die abweichende Datei im Release löschen, die Datei aus dem Artefakt neu hochladen und Schritt 7 wiederholen. Bleibt die Abweichung, Security Engineer informieren und im Release-Text davor warnen; der Tag bleibt |
 | Fehler in einer veröffentlichten Beta | Tag und Release bleiben. Neue Beta-Version über einen neuen Release-PR; das fehlerhafte Release im Text als zurückgezogen kennzeichnen und im Changelog vermerken (Handbuch 12.3) |
