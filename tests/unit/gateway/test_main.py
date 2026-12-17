@@ -132,6 +132,20 @@ def test_core_dumps_are_disabled_before_the_configuration_is_loaded(
     assert len(served) == 1
 
 
+def test_start_after_the_launcher_does_not_harden_a_second_time(
+    environment: pytest.MonkeyPatch,
+    served: list[dict[str, Any]],
+    start_steps: list[str],
+    tmp_path: Any,
+) -> None:
+    # gateway.launcher switches core dumps off itself before it handles any secret; the
+    # policy holds for the whole process (tests/unit/launcher checks it in a child process).
+    environment.setenv("GATEWAY_DATABASE_PATH", str(tmp_path / "gateway.sqlite3"))
+    main.run(core_dumps_disabled=True)
+    assert start_steps == ["load_settings"]
+    assert len(served) == 1
+
+
 def test_start_is_refused_when_core_dumps_stay_possible(
     environment: pytest.MonkeyPatch,
     served: list[dict[str, Any]],

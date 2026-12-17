@@ -16,6 +16,7 @@ dependencies = [
 
 [project.scripts]
 gateway-demo = "gateway.main:run"
+gateway-start = "gateway.launcher:main"
 
 [tool.uv.sources]
 gw-privacy = { workspace = true }
