@@ -5,7 +5,8 @@ run ``gateway-start`` with their arguments, so the current working directory is 
 folder. ``main`` then
 
 1. reads the arguments (``--port N``, ``--openai``, ``--anthropic``, ``--version``);
-   ``--version`` prints the version and ends without touching anything;
+   ``--version`` prints the version and ends without touching anything. A wrong argument is
+   refused with a fixed reason that never repeats what was typed (it could be a key);
 2. switches core dumps off (INV-20) before any secret exists in this process: a provider key
    typed in, the admin password and the key pepper. If that fails, the gateway does not start;
 3. checks that the port is free, asks for provider keys in an interactive terminal only, and
@@ -102,20 +103,21 @@ class _GermanHelpFormatter(argparse.HelpFormatter):
         super().add_usage(usage, actions, groups, "Aufruf: " if prefix is None else prefix)
 
 
-#: argparse's own English parts of the messages that a user can provoke here.
-_ARGPARSE_TERMS: Final = (
-    ("unrecognized arguments: ", "unbekannt: "),
-    ("argument ", ""),
-    ("expected one argument", "Wert fehlt"),
+#: Reasons of a refused command line. argparse's message repeats what was typed, perhaps a key
+#: given as an argument, so it only decides which fixed reason is shown.
+PORT_REASON: Final = "--port braucht eine Portnummer von 1 bis 65535"
+OTHER_REASON: Final = "unbekannte oder unvollständige Angabe"
+KEY_HINT: Final = (
+    "Geben Sie Schlüssel nie beim Start mit ein: --openai und --anthropic fragen verdeckt danach."
 )
 
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
-        for english, german in _ARGPARSE_TERMS:
-            message = message.replace(english, german)
+        """Refuse the command line without repeating any part of it (the usage line is fixed)."""
+        reason = PORT_REASON if message.startswith("argument --port:") else OTHER_REASON
         self.print_usage(sys.stderr)
-        self.exit(REFUSED, f"Gateway AI startet nicht: ungültige Angabe ({message}).\n")
+        self.exit(REFUSED, f"Gateway AI startet nicht: ungültige Angabe ({reason}).\n{KEY_HINT}\n")
 
 
 def parse_port(raw: str) -> int:

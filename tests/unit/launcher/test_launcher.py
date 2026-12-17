@@ -182,17 +182,45 @@ def test_version_is_printed_without_touching_anything(
     assert not (tmp_path / "var").exists()
 
 
+#: The exact lines of a refused command line (the tester guide quotes them).
+USAGE_LINE = "Aufruf: sh starten.sh [--port N] [--openai] [--anthropic]  (Windows: starten.cmd ...)"
+PORT_REFUSAL = (
+    "Gateway AI startet nicht: ungültige Angabe (--port braucht eine Portnummer von 1 bis 65535)."
+)
+OTHER_REFUSAL = (
+    "Gateway AI startet nicht: ungültige Angabe (unbekannte oder unvollständige Angabe)."
+)
+KEY_HINT = (
+    "Geben Sie Schlüssel nie beim Start mit ein: --openai und --anthropic fragen verdeckt danach."
+)
+#: Stands in for anything typed on the command line, a key for example; never key-shaped.
+TYPED_MARKER = "NICHT-AUSGEBEN-4711"
+
+
+def refused_output(
+    argv: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> tuple[str, str]:
+    """stdout and stderr of a command line that the launcher refuses with exit code 2."""
+    with pytest.raises(SystemExit) as info:
+        launcher.prepare(argv, {}, tmp_path)
+    assert info.value.code == launcher.REFUSED
+    captured = capsys.readouterr()
+    return captured.out, captured.err
+
+
 @pytest.mark.parametrize(
-    "argv",
+    ("argv", "refusal"),
     [
-        ["--port", "0"],
-        ["--port", "65536"],
-        ["--port", "80a"],
-        ["--port", "123456"],
-        ["--port"],
-        ["--por", "8080"],
-        ["--bogus"],
-        ["8080"],
+        (["--port", "0"], PORT_REFUSAL),
+        (["--port", "65536"], PORT_REFUSAL),
+        (["--port", "80a"], PORT_REFUSAL),
+        (["--port", "123456"], PORT_REFUSAL),
+        (["--port"], PORT_REFUSAL),
+        (["--port", "--openai"], PORT_REFUSAL),
+        (["--por", "8080"], OTHER_REFUSAL),
+        (["--bogus"], OTHER_REFUSAL),
+        (["8080"], OTHER_REFUSAL),
+        (["--version=1"], OTHER_REFUSAL),
     ],
     ids=[
         "zero",
@@ -200,24 +228,70 @@ def test_version_is_printed_without_touching_anything(
         "not-a-number",
         "too-long",
         "no-value",
+        "option-as-value",
         "abbreviated",
         "unknown",
         "bare",
+        "value-for-a-flag",
     ],
 )
 def test_invalid_arguments_are_refused_before_anything_happens(
-    argv: list[str], tmp_path: Path, steps: list[str], capsys: pytest.CaptureFixture[str]
+    argv: list[str],
+    refusal: str,
+    tmp_path: Path,
+    steps: list[str],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with pytest.raises(SystemExit) as info:
-        launcher.prepare(argv, {}, tmp_path)
-    assert info.value.code == launcher.REFUSED
-    err = capsys.readouterr().err
-    assert err.startswith("Aufruf: sh starten.sh [--port N] [--openai] [--anthropic]")
-    assert "Gateway AI startet nicht: ungültige Angabe (" in err
-    assert "argument" not in err
-    assert "unrecognized" not in err
+    out, err = refused_output(argv, tmp_path, capsys)
+    # The fixed usage line, one fixed reason and the hint on keys; nothing of argparse.
+    assert err == f"{USAGE_LINE}\n{refusal}\n{KEY_HINT}\n"
+    assert out == ""
     assert steps == []
     assert not (tmp_path / "var").exists()
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [TYPED_MARKER],
+        ["--openai", TYPED_MARKER],
+        ["--anthropic-key", TYPED_MARKER],
+        [f"--foo={TYPED_MARKER}"],
+        [f"--openai={TYPED_MARKER}"],
+        [f"--anthropic={TYPED_MARKER}"],
+        ["--port", TYPED_MARKER],
+        [f"--port={TYPED_MARKER}"],
+        ["--port", "8080", TYPED_MARKER],
+        # argparse may not complete abbreviations here (allow_abbrev=False): refused as unknown.
+        [f"--opena={TYPED_MARKER}"],
+        ["--anthrop", TYPED_MARKER],
+        ["--", TYPED_MARKER],
+        [f"-x{TYPED_MARKER}"],
+    ],
+    ids=[
+        "unknown-argument",
+        "value-after-openai",
+        "unknown-option-with-value",
+        "unknown-option-with-attached-value",
+        "openai-with-attached-value",
+        "anthropic-with-attached-value",
+        "port-value",
+        "port-attached-value",
+        "extra-argument",
+        "abbreviation-with-attached-value",
+        "abbreviation-with-value",
+        "after-double-dash",
+        "short-option-with-attached-value",
+    ],
+)
+def test_a_refusal_never_repeats_what_was_typed(
+    argv: list[str], tmp_path: Path, steps: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    out, err = refused_output(argv, tmp_path, capsys)
+    assert TYPED_MARKER not in out + err
+    assert err.splitlines()[0] == USAGE_LINE
+    assert err.splitlines()[1:] in ([PORT_REFUSAL, KEY_HINT], [OTHER_REFUSAL, KEY_HINT])
+    assert steps == []
 
 
 def test_help_is_german(
