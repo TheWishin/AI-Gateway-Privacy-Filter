@@ -89,17 +89,17 @@ Alle Beispiele verwenden erfundene Daten. Kopieren Sie den Text in «Ausprobiere
 3. **IBAN.** `Bitte überweisen Sie das Honorar an Herrn Hans Muster, IBAN CH93 0076 2011 6238 5295 7.` und «Vorschau anzeigen»: Entscheidung «Geschwärzt», die IBAN wird zu `[REDACTED]`.
 4. **Sperre.** `Die AHV-Nummer der neuen Mitarbeiterin lautet 756.1234.5678.97.` und «Senden»: «Nicht gesendet: Die Richtlinie sperrt diese Art von Inhalt.» Es geht nichts an den Anbieter.
 5. **Prüfung der Antwort.** `Demo: Antwortprüfung` und «Senden»: Der Demo-Anbieter schickt absichtlich eine erfundene IBAN zurück. Gateway AI schwärzt sie auch in der Antwort.
-6. **Richtlinie ändern.** Unter «Richtlinie» in der Zeile «E-Mail-Adresse», Spalte «Neue Version», «Schwärzen» wählen und «Als neue Version speichern». Dann «Version aktivieren» wählen und im Dialog «Version 2 aktivieren?» mit «Version aktivieren» bestätigen. Wiederholen Sie Beispiel 2: Die E-Mail-Adresse wird jetzt geschwärzt. Unter «Versionen» können Sie Version 1 mit «Erneut aktivieren» wieder aktivieren.
+6. **Richtlinie ändern.** Unter «Richtlinie» in der Zeile «E-Mail-Adresse», Spalte «Neue Version», «Schwärzen» wählen und «Als neue Version speichern». Dann «Version aktivieren» wählen und im Dialog «Version 2 aktivieren?» mit «Version aktivieren» bestätigen. Wiederholen Sie Beispiel 2: Die E-Mail-Adresse wird jetzt geschwärzt. Unter «Versionen» können Sie Version 1 mit «Erneut aktivieren» wieder aktivieren. Der Verlauf unter «Ausprobieren» ist nach dem Wechsel zur «Richtlinie» leer: Die Konsole behält ihn nur, solange Sie dort bleiben. Ein Wechsel in einen anderen Bereich, Neuladen oder Abmelden löscht ihn.
 7. **Protokoll und Übersicht.** «Protokoll» zeigt, dass Anfragen stattfanden und wie entschieden wurde, aber keine Texte. «Übersicht» zeigt nur zusammengefasste Werte.
 8. **Abmelden.** Unten in der Seitenleiste «Abmelden» wählen. Der Verlauf ist danach gelöscht.
 
 Für Entwicklerinnen und Entwickler (freiwillig): Unter «API-Schlüssel» erstellen Sie mit «Schlüssel erstellen» einen Gateway-Schlüssel. Er ist nur einmal sichtbar. Damit erreichen Sie die Schnittstelle im Format von OpenAI, zum Beispiel auf macOS oder Linux. Geben Sie zuerst diese Zeile ein und drücken Sie Enter. Fügen Sie dann den Gateway-Schlüssel ein und drücken Sie nochmals Enter; die Eingabe bleibt unsichtbar:
 
 ```sh
-read -rs GW_KEY   # <Gateway-Schlüssel> einfügen, dann Enter
+read -rs GW_KEY
 ```
 
-Senden Sie danach die Anfrage. Die letzte Zeile löscht den Schlüssel wieder aus der Shell:
+Senden Sie danach die Anfrage. Haben Sie Gateway AI mit einem anderen Port gestartet (Abschnitt 5), ersetzen Sie vorher `8080` in der Adresse durch diesen Port. Die letzte Zeile löscht den Schlüssel wieder aus der Shell:
 
 ```sh
 printf 'Authorization: Bearer %s\n' "$GW_KEY" | curl -s -H @- http://127.0.0.1:8080/v1/chat/completions \

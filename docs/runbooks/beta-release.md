@@ -167,7 +167,7 @@ git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.m
 3. Titel `Gateway AI 0.1.0-beta.1 (Beta)`; als Text den Inhalt von `$PAKET/release-notes.md` einfügen.
 4. Die fünf Dateien aus `$PAKET/dateien` in das Feld für Anhänge ziehen.
 5. «Set as a pre-release» ankreuzen.
-6. Zuerst «Save draft» und den Entwurf prüfen (Tag, Titel, Text, Pre-Release, fünf Dateien), dann «Publish release».
+6. Zuerst «Save draft» und den Entwurf prüfen (Tag, Titel, Text, Pre-Release, fünf Dateien). Dann den Tag auf GitHub prüfen wie in Variante B, Schritt 3 (`tag` und `<SHA>`), und erst danach «Publish release».
 
 **Variante B: REST mit der GitHub CLI** (im Klon; `<owner>`, `<repo>` und `<RELEASE_ID>` aus den Antworten übernehmen)
 
@@ -192,21 +192,24 @@ git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.m
    done
    ```
 
-3. Entwurf prüfen und veröffentlichen:
+3. Entwurf und Tag prüfen, dann veröffentlichen. Der Tag muss auf GitHub annotiert sein und auf `<SHA>` zeigen; fehlt er dort, legt GitHub beim Veröffentlichen einen einfachen Tag an (Teil 1). Gibt eine der beiden Tag-Prüfungen etwas anderes aus, nicht veröffentlichen:
 
    ```bash
    gh api "repos/{owner}/{repo}/releases/<RELEASE_ID>" \
      --jq '.draft, .prerelease, .tag_name, .name, [.assets[].name]'
+   gh api "repos/{owner}/{repo}/git/ref/tags/v0.1.0-beta.1" --jq '.object.type'   # muss tag ausgeben
+   gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'                # muss <SHA> ausgeben
    gh api --method PATCH "repos/{owner}/{repo}/releases/<RELEASE_ID>" -F draft=false --jq '.html_url'
    ```
 
 ### Schritt 7: Release-Seite und Downloads prüfen
 
 1. Die Release-Seite zeigt «Pre-release», den Tag `v0.1.0-beta.1` und genau die fünf Dateien.
-2. Der Tag zeigt auf den geprüften Commit:
+2. Der Tag ist annotiert und zeigt auf den geprüften Commit:
 
    ```bash
-   gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'   # muss <SHA> ausgeben
+   gh api "repos/{owner}/{repo}/git/ref/tags/v0.1.0-beta.1" --jq '.object.type'   # muss tag ausgeben
+   gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'                # muss <SHA> ausgeben
    ```
 
 3. Die fünf Dateien von der Release-Seite in ein neues, leeres Verzeichnis laden (im Browser oder mit `gh release download v0.1.0-beta.1 --dir <leeres Verzeichnis>`) und dort die Prüfung aus Schritt 5 wiederholen. Alle vier Dateien müssen «OK» melden, und `SHA256SUMS` muss mit der Datei aus dem Artefakt übereinstimmen (`cmp`).
