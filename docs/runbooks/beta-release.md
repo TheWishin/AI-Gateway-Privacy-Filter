@@ -62,8 +62,9 @@ Autor des Release-PR:
    | `apps/web/package-lock.json` | `version` des Wurzelpakets (oberste Ebene und unter `packages`, Schlüssel `""`) | `"0.1.0-beta.1"` |
    | `pyproject.toml` im Wurzelverzeichnis und in `apps/gateway`, `packages/privacy`, `packages/inference`, `tools/fake_provider` | `version` | `"0.1.0b1"` |
    | `uv.lock` | Versionen der Workspace-Pakete | mit `uv lock` erzeugen; danach muss `uv sync --locked` durchlaufen |
+   | `SECURITY.md` | Abschnitt «Unterstützte Versionen» | eine Zeile für die neue Version mit Datum und dem Hinweis, ob sie Meldungen und Korrekturen erhält |
 
-   Danach mit `git grep` nach der alten Version suchen: Als Produktversion darf sie nirgends mehr stehen. `scripts/build_release.py` liest die Version aus `apps/web/package.json` und lehnt ein abweichendes `--version` ab.
+   Danach mit `git grep` nach der alten Version suchen: Als Produktversion darf sie nirgends mehr stehen. Die Testanleitung (`docs/beta/testanleitung.md`) und die kurze `README.md` im Paket (Quelle `packaging/beta/README.md`, nicht die `README.md` des Repositorys) nennen die Version im Titel. `scripts/build_release.py` liest die Version aus `apps/web/package.json` und lehnt ein abweichendes `--version` ab.
 3. `CHANGELOG.md`: den Abschnitt «Unveröffentlicht» in einen Versionsabschnitt `0.1.0-beta.1` mit Datum verschieben, nach Keep a Changelog und mit den bekannten Grenzen (Handbuch 12.3).
 4. Release-Notiz `docs/beta/release-notes-0.1.0-beta.1.md` schreiben: was die Beta kann und was nicht, der Start in Kurzform mit Verweis auf `TESTANLEITUNG.md` im Archiv, die Prüfung mit `SHA256SUMS`, Rückmeldungen über die Issue-Vorlage «Beta-Rückmeldung», Sicherheitsprobleme nach `SECURITY.md` und der Satz «Die Beta ist zum Testen mit erfundenen Daten gedacht, nicht für den produktiven Einsatz.» Regeln für den Text: Abschnitt 6.
 5. PR mit dem Titel `chore(release): v0.1.0-beta.1` eröffnen (Handbuch 12.5, Punkt 3).
@@ -123,29 +124,60 @@ cd "$PAKET/dateien" && shasum -a 256 --check SHA256SUMS        # macOS
 
 Alle vier Dateien müssen «OK» melden. Unter Windows in PowerShell `Get-FileHash -Algorithm SHA256 <Datei>` für jede Datei mit `SHA256SUMS` vergleichen (Gross- und Kleinschreibung der Hex-Zeichen spielt keine Rolle). Zusätzlich `SHA256SUMS` mit der Ausgabe des Schritts «Verify the checksums of the package» im Protokoll des Jobs «release package (build)» vergleichen: Die Werte müssen gleich sein. Weicht etwas ab: nicht veröffentlichen (Abschnitt 7).
 
-### Schritt 6: Pre-Release erstellen
+### Schritt 6: Tag setzen und Pre-Release erstellen
 
-Erst jetzt, und nur wenn die Schritte 3 bis 5 ohne Befund sind. Der Tag `v0.1.0-beta.1` muss genau auf `<SHA>` zeigen. Hochgeladen werden genau die fünf Dateien aus dem Artefakt: keine weitere Datei, kein Protokoll und kein lokal neu gebautes Paket.
+Erst jetzt, und nur wenn die Schritte 3 bis 5 ohne Befund sind. Hochgeladen werden genau die fünf Dateien aus dem Artefakt: keine weitere Datei, kein Protokoll und kein lokal neu gebautes Paket.
+
+**1. Zuerst den annotierten Tag setzen und prüfen.** Der Tag muss annotiert sein (Handbuch 12.3; Abschnitt 8, Punkt 1) und genau auf `<SHA>` zeigen. Gibt es den Tag beim Veröffentlichen noch nicht, legt GitHub nur einen einfachen (nicht annotierten) Tag an, und der lässt sich danach nicht mehr ersetzen (Abschnitt 6, Punkt 1). Deshalb setzt die Release-Verantwortliche den Tag vor dem Pre-Release, im Klon:
+
+```bash
+git fetch origin main
+git tag -a v0.1.0-beta.1 <SHA> -m "Gateway AI 0.1.0-beta.1 (Beta)"
+git cat-file -t v0.1.0-beta.1             # muss tag ausgeben (annotierter Tag)
+git rev-parse 'v0.1.0-beta.1^{commit}'   # muss <SHA> ausgeben
+git push origin v0.1.0-beta.1
+```
+
+Gibt eine der beiden Prüfungen vor dem Push etwas anderes aus, den lokalen Tag mit `git tag -d v0.1.0-beta.1` löschen und neu setzen. Ein gepushter Tag wird nie verschoben oder gelöscht.
+
+Ohne lokalen Klon geht dasselbe über REST: zuerst das Tag-Objekt, dann die Referenz darauf. Die zweite Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`:
+
+```bash
+gh api --method POST "repos/{owner}/{repo}/git/tags" \
+  -f tag=v0.1.0-beta.1 -f object=<SHA> -f type=commit \
+  -f message="Gateway AI 0.1.0-beta.1 (Beta)" \
+  -f 'tagger[name]=<Rolle>' -f 'tagger[email]=<Adresse>' --jq '.sha'
+gh api --method POST "repos/{owner}/{repo}/git/refs" \
+  -f ref=refs/tags/v0.1.0-beta.1 -f sha=<SHA_DES_TAG_OBJEKTS> --jq '.object.type'
+gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'   # muss <SHA> ausgeben
+```
+
+**2. Release-Text aus dem geprüften Commit holen** (im Klon). Der Text stammt so aus demselben Commit wie das Paket, unabhängig davon, welcher Branch im Klon ausgecheckt ist und ob dort Änderungen liegen:
+
+```bash
+git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.md"
+```
+
+**3. Pre-Release erstellen**, mit einer der beiden Varianten.
 
 **Variante A: Oberfläche**
 
 1. Im Repository «Releases», dann «Draft a new release».
-2. Bei «Choose a tag» `v0.1.0-beta.1` eingeben und «Create new tag: v0.1.0-beta.1 on publish» wählen.
-3. Bei «Target» nicht `main` stehen lassen, sondern unter «Recent commits» den Commit `<SHA>` wählen.
-4. Titel `Gateway AI 0.1.0-beta.1 (Beta)`; als Text den Inhalt von `docs/beta/release-notes-0.1.0-beta.1.md` einfügen.
-5. Die fünf Dateien aus `$PAKET/dateien` in das Feld für Anhänge ziehen.
-6. «Set as a pre-release» ankreuzen.
-7. Zuerst «Save draft» und den Entwurf prüfen (Tag, Ziel, Text, fünf Dateien), dann «Publish release».
+2. Bei «Choose a tag» den bestehenden Tag `v0.1.0-beta.1` auswählen.
+3. Titel `Gateway AI 0.1.0-beta.1 (Beta)`; als Text den Inhalt von `$PAKET/release-notes.md` einfügen.
+4. Die fünf Dateien aus `$PAKET/dateien` in das Feld für Anhänge ziehen.
+5. «Set as a pre-release» ankreuzen.
+6. Zuerst «Save draft» und den Entwurf prüfen (Tag, Titel, Text, Pre-Release, fünf Dateien), dann «Publish release».
 
 **Variante B: REST mit der GitHub CLI** (im Klon; `<owner>`, `<repo>` und `<RELEASE_ID>` aus den Antworten übernehmen)
 
-1. Entwurf anlegen. Ein Entwurf ist für andere nicht sichtbar, und der Tag entsteht erst beim Veröffentlichen:
+1. Entwurf zum bestehenden Tag anlegen. Ein Entwurf ist für andere nicht sichtbar:
 
    ```bash
    gh api --method POST "repos/{owner}/{repo}/releases" \
-     -f tag_name=v0.1.0-beta.1 -f target_commitish=<SHA> \
+     -f tag_name=v0.1.0-beta.1 \
      -f name="Gateway AI 0.1.0-beta.1 (Beta)" \
-     -F body=@docs/beta/release-notes-0.1.0-beta.1.md \
+     -F body=@"$PAKET/release-notes.md" \
      -F prerelease=true -F draft=true \
      --jq '.id, .upload_url'
    ```
@@ -164,32 +196,9 @@ Erst jetzt, und nur wenn die Schritte 3 bis 5 ohne Befund sind. Der Tag `v0.1.0-
 
    ```bash
    gh api "repos/{owner}/{repo}/releases/<RELEASE_ID>" \
-     --jq '.draft, .prerelease, .tag_name, .target_commitish, [.assets[].name]'
+     --jq '.draft, .prerelease, .tag_name, .name, [.assets[].name]'
    gh api --method PATCH "repos/{owner}/{repo}/releases/<RELEASE_ID>" -F draft=false --jq '.html_url'
    ```
-
-**Zum Tag.** Handbuch 12.3 sieht einen annotierten Tag vor. In beiden Varianten legt GitHub beim Veröffentlichen einen einfachen (nicht annotierten) Tag auf `<SHA>` an. Soll der Tag annotiert sein, setzt die Release-Verantwortliche ihn vorher selbst und wählt ihn dann als bestehenden Tag (Oberfläche: unter «Choose a tag» auswählen; REST: `tag_name` wie oben, `target_commitish` entfällt):
-
-```bash
-git fetch origin main
-git tag -a v0.1.0-beta.1 <SHA> -m "Gateway AI 0.1.0-beta.1 (Beta)"
-git rev-parse 'v0.1.0-beta.1^{commit}'   # muss <SHA> ausgeben
-git push origin v0.1.0-beta.1
-```
-
-Ohne lokalen Klon geht dasselbe über REST: zuerst das Tag-Objekt, dann die Referenz darauf. Die zweite Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`:
-
-```bash
-gh api --method POST "repos/{owner}/{repo}/git/tags" \
-  -f tag=v0.1.0-beta.1 -f object=<SHA> -f type=commit \
-  -f message="Gateway AI 0.1.0-beta.1 (Beta)" \
-  -f 'tagger[name]=<Rolle>' -f 'tagger[email]=<Adresse>' --jq '.sha'
-gh api --method POST "repos/{owner}/{repo}/git/refs" \
-  -f ref=refs/tags/v0.1.0-beta.1 -f sha=<SHA_DES_TAG_OBJEKTS> --jq '.object.type'
-gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'   # muss <SHA> ausgeben
-```
-
-Für Betas gilt der annotierte Tag (Abschnitt 8, Punkt 1).
 
 ### Schritt 7: Release-Seite und Downloads prüfen
 
@@ -207,7 +216,7 @@ Für Betas gilt der annotierte Tag (Abschnitt 8, Punkt 1).
 Die Release-Verantwortliche schreibt den Testerinnen und Testern:
 
 - den Link zur Release-Seite und welches Archiv für welches System gedacht ist (`zip` für Windows und macOS, `tar.gz` für Linux);
-- wie sie die Datei mit `SHA256SUMS` prüfen (Schritt 5);
+- wie sie die Datei mit `SHA256SUMS` prüfen (Testanleitung, Abschnitt 2);
 - dass sie nur uv installieren und dann nach `LIESMICH.txt` und `TESTANLEITUNG.md` im Archiv starten;
 - dass sie nur erfundene Testdaten verwenden und in Rückmeldungen nie Passwörter, API-Schlüssel oder echte Personendaten einfügen;
 - dass Rückmeldungen über die Issue-Vorlage «Beta-Rückmeldung» gehen und Sicherheitsprobleme nicht in ein öffentliches Issue, sondern nach `SECURITY.md`;
@@ -245,7 +254,7 @@ Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten
 
 ## 8. Offene Punkte
 
-1. **Annotierter Tag (entschieden am 17.12.2026).** Handbuch 12.3 sieht annotierte Tags vor, GitHub legt beim Veröffentlichen nur einen einfachen Tag an. Auch Betas erhalten deshalb einen annotierten Tag, vorab gesetzt wie in Schritt 6 unter «Zum Tag» beschrieben.
+1. **Annotierter Tag (entschieden am 17.12.2026).** Handbuch 12.3 sieht annotierte Tags vor, GitHub legt beim Veröffentlichen nur einen einfachen Tag an. Auch Betas erhalten deshalb einen annotierten Tag, vorab gesetzt wie in Schritt 6, Teil 1 («Zuerst den annotierten Tag setzen und prüfen») beschrieben.
 2. **Schutz der Tags `v*`.** Ein Tag-Ruleset, das Verschieben und Löschen sperrt, fehlt (Handbuch 16, PROC-02). Bis dahin gilt die Regel organisatorisch.
 3. **Herkunftsnachweis.** Die Pakete sind nicht signiert, und es gibt keine Provenance-Attestierung (Stufe S6, Lieferketten-Gate Abschnitt 10, Punkt 11). `SHA256SUMS` liegt neben den Archiven auf derselben Release-Seite: Die Datei deckt Übertragungsfehler auf, aber kein verändertes Release. Eine Attestierung aus dem Workflow bräuchte zusätzliche Rechte (`id-token: write`, `attestations: write`) und wäre eine Lockerung (Abschnitt 5).
 4. **Kein Pflicht-Check.** Ein PR, der das Paket bricht, lässt sich trotz rotem Workflow `release` mergen; nur der Release-PR verlangt ihn (Schritt 2). Ob die vier Jobs Pflicht-Checks werden, entscheidet der Owner mit dem Branch-Schutz (Lieferketten-Gate Abschnitt 10, Punkt 1).
