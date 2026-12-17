@@ -2,8 +2,9 @@
 
 ``starten.sh`` runs in every POSIX sh (dash, bash in POSIX mode as ``/bin/sh`` on macOS): it refuses
 Git Bash, MSYS and Cygwin on Windows, changes into its folder, refuses to run outside an unpacked
-package, explains how to install uv, clears the Python paths of the environment, makes uv use its
-own Python, runs ``uv sync --frozen --no-dev`` and hands every argument unchanged to
+package, explains how to install uv, clears the Python paths of the environment and the uv settings
+that stop ``uv sync`` here, makes uv use its own Python, runs ``uv sync --frozen --no-dev`` and
+hands every argument unchanged to
 ``gateway-start``. Here it runs against a fake ``uv`` and a fake ``gateway-start``; nothing is
 installed. ``starten.cmd`` is checked as text (ASCII, LF in git, the same steps); it runs in the
 smoke test on Windows.
@@ -29,10 +30,15 @@ START_SH = PACKAGING / "starten.sh"
 START_CMD = PACKAGING / "starten.cmd"
 UV_INSTALL_DOCS = "https://docs.astral.sh/uv/getting-started/installation/"
 UV_SYNC = "uv sync --frozen --no-dev"
+#: uv settings of a tester that make ``uv sync --frozen --no-dev`` stop at its arguments under the
+#: settings of the start scripts (measured with uv 0.11.32 and 0.13.17): UV_MANAGED_PYTHON and
+#: UV_NO_MANAGED_PYTHON contradict UV_PYTHON_PREFERENCE; UV_NO_SOURCES (any value) and, in uv 0.11,
+#: UV_LOCKED contradict ``--frozen``.
+UV_CONFLICTS = ("UV_MANAGED_PYTHON", "UV_NO_MANAGED_PYTHON", "UV_LOCKED", "UV_NO_SOURCES")
 #: The variables whose value uv gets is recorded: the ones the smoke test drops from the
-#: environment of its children (``scripts/beta_smoke.py``), the Python preference of uv and
-#: the Python version request.
-WATCHED = (*beta_smoke.DROPPED_VARIABLES, "UV_PYTHON_PREFERENCE", "UV_PYTHON")
+#: environment of its children (``scripts/beta_smoke.py``), the uv settings above, the Python
+#: preference of uv and the Python version request.
+WATCHED = (*beta_smoke.DROPPED_VARIABLES, *UV_CONFLICTS, "UV_PYTHON_PREFERENCE", "UV_PYTHON")
 
 #: Stands in for uv: records its arguments and the environment it got, then creates the console
 #: script like ``uv sync`` would (or fails when FAKE_UV_FAIL is 1).
@@ -155,22 +161,30 @@ def lines_before_sync(path: Path) -> list[str]:
     return [line.strip() for line in lines[: syncs[0]]]
 
 
+def cleared_before_sync(path: Path) -> set[str]:
+    """The variables a start script clears before ``uv sync`` (``unset`` or ``set "NAME="``)."""
+    lines = lines_before_sync(path)
+    if path.suffix == ".sh":
+        return {name for line in lines if line.startswith("unset ") for name in line.split()[1:]}
+    return {
+        match.group(1)
+        for line in lines
+        if (match := re.fullmatch(r'set "([A-Z_]+)="', line)) is not None
+    }
+
+
 def test_both_start_scripts_clear_what_the_smoke_test_drops_before_uv_sync() -> None:
     # The smoke test starts the package without these variables; a tester's start script has to
     # clear them itself, or CI would not see what they break (a foreign PYTHONHOME or PYTHONPATH).
-    cleared_sh = {
-        name
-        for line in lines_before_sync(START_SH)
-        if line.startswith("unset ")
-        for name in line.split()[1:]
-    }
-    cleared_cmd = {
-        match.group(1)
-        for line in lines_before_sync(START_CMD)
-        if (match := re.fullmatch(r'set "([A-Z_]+)="', line)) is not None
-    }
-    assert set(beta_smoke.DROPPED_VARIABLES) <= cleared_sh
-    assert set(beta_smoke.DROPPED_VARIABLES) <= cleared_cmd
+    assert set(beta_smoke.DROPPED_VARIABLES) <= cleared_before_sync(START_SH)
+    assert set(beta_smoke.DROPPED_VARIABLES) <= cleared_before_sync(START_CMD)
+
+
+def test_both_start_scripts_clear_uv_settings_that_stop_uv_sync() -> None:
+    # With one of them set, uv stops before it installs anything, and the start ends with the
+    # message about the internet connection.
+    assert set(UV_CONFLICTS) <= cleared_before_sync(START_SH)
+    assert set(UV_CONFLICTS) <= cleared_before_sync(START_CMD)
 
 
 def test_both_start_scripts_make_uv_use_its_own_python_before_uv_sync() -> None:
@@ -181,6 +195,10 @@ def test_both_start_scripts_make_uv_use_its_own_python_before_uv_sync() -> None:
     # only-managed alone would reuse an older managed 3.12.0 to 3.12.3 that is installed already.
     assert "export UV_PYTHON='>=3.12.4,<3.13'" in lines_before_sync(START_SH)
     assert 'set "UV_PYTHON=>=3.12.4,<3.13"' in lines_before_sync(START_CMD)
+    # On every start, not only on the first one: the lines are not indented into a block.
+    sh_lines = START_SH.read_text(encoding="utf-8").splitlines()
+    assert "export UV_PYTHON_PREFERENCE=only-managed" in sh_lines
+    assert "export UV_PYTHON='>=3.12.4,<3.13'" in sh_lines
 
 
 @pytest.mark.parametrize(
@@ -248,33 +266,35 @@ def test_start_sh_installs_and_hands_every_argument_to_gateway_start(
 ) -> None:
     package = Package(tmp_path, shell)
     foreign = {name: f"/fremd/{name.lower()}" for name in beta_smoke.DROPPED_VARIABLES}
-    result = package.run(
-        "--port",
-        "8187",
-        "--openai",
-        "zwei Worte",
-        UV_PYTHON_PREFERENCE="system",
-        UV_PYTHON="3.12.3",
-        **foreign,
-    )
-    assert result.returncode == 0, result.stderr
-    assert package.recorded("uv-args") == ["sync --frozen --no-dev"]
+    tester_uv = {
+        "UV_PYTHON_PREFERENCE": "system",
+        "UV_PYTHON": "3.12.3",
+        **dict.fromkeys(UV_CONFLICTS, "1"),
+    }
     # uv installs into .venv in the package folder with its own Python, whatever the
     # environment says, and the Python paths of the environment do not reach the gateway.
-    assert package.recorded("uv-env") == [
-        *(["unset"] * len(beta_smoke.DROPPED_VARIABLES)),
+    expected_env = [
+        *(["unset"] * (len(beta_smoke.DROPPED_VARIABLES) + len(UV_CONFLICTS))),
         "only-managed",
         ">=3.12.4,<3.13",
     ]
+    result = package.run("--port", "8187", "--openai", "zwei Worte", **tester_uv, **foreign)
+    assert result.returncode == 0, result.stderr
+    assert package.recorded("uv-args") == ["sync --frozen --no-dev"]
+    assert package.recorded("uv-env") == expected_env
     assert package.recorded("start-args") == ["--port", "8187", "--openai", "zwei Worte"]
     assert Path(package.recorded("start-cwd")[0]).resolve() == package.folder.resolve()
     assert result.stdout == (
         "Erster Start: uv lädt Python und die nötigen Pakete aus dem Internet. Das dauert etwa "
         "1 bis 2 Minuten.\n"
     )
-    again = package.run()
+    # The next start, with .venv in place, gets the same settings.
+    (package.record / "uv-env").unlink()
+    again = package.run(**tester_uv, **foreign)
     assert again.returncode == 0, again.stderr
     assert "Erster Start" not in again.stdout
+    assert package.recorded("uv-args") == ["sync --frozen --no-dev"]
+    assert package.recorded("uv-env") == expected_env
     assert package.recorded("start-args") == []
 
 

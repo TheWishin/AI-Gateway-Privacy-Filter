@@ -40,6 +40,9 @@ fi
 
 # uv installiert in den Ordner .venv hier; ein anderer Ort oder fremde Python-Pfade aus der Umgebung gelten nicht.
 unset UV_PROJECT_ENVIRONMENT VIRTUAL_ENV PYTHONPATH PYTHONHOME
+# Eigene uv-Einstellungen, mit denen uv sync hier abbricht (sie widersprechen den Vorgaben unten oder
+# --frozen), gelten nicht.
+unset UV_MANAGED_PYTHON UV_NO_MANAGED_PYTHON UV_LOCKED UV_NO_SOURCES
 # uv nimmt nur ein eigenes Python ab 3.12.4, nie ein installiertes System-Python (Python 3.12.0 bis
 # 3.12.3 scheitert unter Windows an Pfaden mit Umlauten). Eine eigene Vorgabe in UV_PYTHON gilt hier nicht.
 export UV_PYTHON_PREFERENCE=only-managed

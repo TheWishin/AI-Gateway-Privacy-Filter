@@ -19,6 +19,12 @@ set "UV_PROJECT_ENVIRONMENT="
 set "VIRTUAL_ENV="
 set "PYTHONPATH="
 set "PYTHONHOME="
+rem Eigene uv-Einstellungen, mit denen uv sync hier abbricht (sie widersprechen den Vorgaben unten oder
+rem --frozen), gelten nicht.
+set "UV_MANAGED_PYTHON="
+set "UV_NO_MANAGED_PYTHON="
+set "UV_LOCKED="
+set "UV_NO_SOURCES="
 rem uv nimmt nur ein eigenes Python ab 3.12.4, nie ein installiertes System-Python (Python 3.12.0 bis
 rem 3.12.3 scheitert unter Windows an Pfaden mit Umlauten). Eine eigene Vorgabe in UV_PYTHON gilt hier nicht.
 set "UV_PYTHON_PREFERENCE=only-managed"
