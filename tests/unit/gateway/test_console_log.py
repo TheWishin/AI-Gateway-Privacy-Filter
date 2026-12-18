@@ -418,5 +418,23 @@ def test_root_logger_queues_python_warnings_too() -> None:
     assert logging._warnings_showwarning is None  # type: ignore[attr-defined]
 
 
+def test_a_second_close_does_nothing(log: logging.Logger) -> None:
+    """``gateway.main`` can close the queue twice: as PID 1 the end by the signal returns."""
+    stream = io.StringIO()
+    log.addHandler(stream_handler(stream))
+    before = list(log.handlers)
+    console = queue_console_log(log)
+    assert console is not None
+    log.info("before close")
+    console.close()
+    log.info("after close")
+    console.close()
+    assert log.handlers == before
+    assert stream.getvalue().splitlines() == [
+        f"INFO {log.name} before close",
+        f"INFO {log.name} after close",
+    ]
+
+
 def test_limit_default() -> None:
     assert console_log.MAX_PENDING == 10_000

@@ -33,7 +33,8 @@ from __future__ import annotations
 import logging
 import logging.handlers
 import queue
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from typing import Final
 
 #: Records waiting for the stream at most. Measured, a ``request_done`` record takes 600 to 800
@@ -125,9 +126,16 @@ class ConsoleQueue:
     handler: _BoundedQueueHandler
     listener: logging.handlers.QueueListener
     captures_warnings: bool
+    closed: threading.Event = field(default_factory=threading.Event, repr=False, compare=False)
 
     def close(self) -> None:
-        """Put the handlers back, write what is still pending and report unreported drops."""
+        """Put the handlers back, write what is still pending and report unreported drops.
+
+        A further call does nothing.
+        """
+        if self.closed.is_set():
+            return
+        self.closed.set()
         for moved in self.moved:
             self.target.addHandler(moved)
         self.target.removeHandler(self.handler)

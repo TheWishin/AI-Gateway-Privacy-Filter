@@ -143,6 +143,7 @@ def test_refusal_names_control_and_start_check_only() -> None:
 #: keys (review of secrets-ci-ops-01).
 LOADED_AFTER_HARDENING = (
     "gateway.bootstrap",
+    "gateway.serving",
     "uvicorn",
     "fastapi",
     "starlette",
@@ -167,16 +168,17 @@ resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
 from gateway import main
 state = {}
 harden = main.disable_core_dumps
-def report(app, **kwargs):
+def report(server, sockets=None):
     state["limit"] = list(resource.getrlimit(resource.RLIMIT_CORE))
     if sys.platform.startswith("linux"):
         state["dumpable"] = ctypes.CDLL(None, use_errno=True).prctl(3, 0, 0, 0, 0)
     print(json.dumps(state))
+    server.started = True
 def harden_and_watch():
     state["loaded"] = sorted(name for name in MODULES if name in sys.modules)
     harden()
     import uvicorn
-    uvicorn.run = report
+    uvicorn.Server.run = report
 main.disable_core_dumps = harden_and_watch
 main.run()
 """

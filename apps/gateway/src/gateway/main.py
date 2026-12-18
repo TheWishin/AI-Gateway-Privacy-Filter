@@ -4,12 +4,13 @@ log records reach the console through a queue (``gateway.platform.console_log``)
 what is still queued before a stop signal ends the process.
 
 At module level only the standard library and stdlib-only modules of ``gateway.platform`` are
-imported. ``run`` switches core dumps off before it imports the web stack (uvicorn and, through
-``gateway.bootstrap``, FastAPI, SQLAlchemy, the privacy core and the inference adapter), because
-that import takes about half a second and loads native extensions while the environment already
-holds the admin password, the key pepper and provider keys (INV-20). The beta launcher
-(``gateway-start``, ``gateway.launcher``) switches core dumps off itself, before it creates or
-reads any secret, and then calls ``run(core_dumps_disabled=True)``.
+imported. ``run`` switches core dumps off before it imports the web stack (uvicorn through
+``gateway.serving`` and, through ``gateway.bootstrap``, FastAPI, SQLAlchemy, the privacy core and
+the inference adapter), because that import takes about half a second and loads native
+extensions while the environment already holds the admin password, the key pepper and provider
+keys (INV-20). The beta launcher (``gateway-start``, ``gateway.launcher``) switches core dumps
+off itself, before it creates or reads any secret, and then calls
+``run(core_dumps_disabled=True)``.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import logging
 import signal
 import sys
 import threading
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from gateway.platform.config import ConfigError, Settings, load_settings
 from gateway.platform.console_log import queue_console_log
@@ -29,7 +30,7 @@ from gateway.platform.process_hardening import (
 )
 
 if TYPE_CHECKING:
-    from types import FrameType
+    from gateway.platform.console_log import ConsoleQueue
 
 logger = logging.getLogger("gateway.main")
 
@@ -51,64 +52,49 @@ STOP_SIGNALS: Final = tuple(
 )
 
 
-class _Stopped(SystemExit):
-    """A stop signal arrived while ``catch_stop_signals`` had replaced Python's default handler.
+def stop_signals_with_default_handler() -> frozenset[int]:
+    """The stop signals that Python's default handler would end the process with at once.
 
-    A ``SystemExit``, because asyncio passes it on when a callback raises it (any other exception
-    except ``KeyboardInterrupt`` it logs and drops, and the event loop can then hang), and
-    ``uvicorn.run`` does not catch it (``KeyboardInterrupt`` it would).
-    """
-
-    def __init__(self, signum: int) -> None:
-        super().__init__(signum)
-        self.signum = signum
-
-
-def _raise_stopped(signum: int, frame: FrameType | None) -> None:
-    # Only once: a second signal must not interrupt the way out of uvicorn and asyncio (shutdown,
-    # Runner.close), so from now on the caught signals do nothing until release_stop_signals puts
-    # the default handler back.
-    for caught in STOP_SIGNALS:
-        if signal.getsignal(caught) is _raise_stopped:
-            signal.signal(caught, _stop_already_raised)
-    raise _Stopped(signum)
-
-
-def _stop_already_raised(signum: int, frame: FrameType | None) -> None:
-    """A further stop signal while ``_Stopped`` is on its way out: nothing left to do."""
-
-
-def catch_stop_signals(caught: list[int]) -> None:
-    """Let stop signals that would end the process at once raise ``_Stopped`` instead.
-
-    uvicorn takes over ``STOP_SIGNALS`` while it runs. After the graceful shutdown it puts back
-    the handler it found and raises the signal again. With Python's default handler (SIGTERM,
-    and SIGBREAK without the launcher) that ends the process inside ``uvicorn.run``, before the
-    queued log lines are written. With this handler, the signal comes back as ``_Stopped``.
-
-    Each signal goes into ``caught`` before its handler changes, so ``release_stop_signals``
-    puts the default handler back even if a signal interrupts this function. Outside the main
-    thread, signals cannot be set and nothing changes. A signal in the millisecond before
-    uvicorn takes over also ends the start through ``_Stopped``. If it arrives while asyncio
-    builds its event loop, Python may print a warning and an ignored exception about the
-    unfinished loop; the process still ends by the signal.
+    uvicorn raises such a signal again after its shutdown, and the process would end before the
+    queue is written (``gateway.serving``). Outside the main thread uvicorn takes over no
+    signals, so the set is empty there.
     """
     if threading.current_thread() is not threading.main_thread():
+        return frozenset()
+    return frozenset(
+        signum for signum in STOP_SIGNALS if signal.getsignal(signum) is signal.SIG_DFL
+    )
+
+
+def write_console_queue(console: ConsoleQueue | None) -> None:
+    """Close the console queue; a stop signal meanwhile ends the process at once.
+
+    ``close`` waits as long as a selection holds the window. Until it is done, every stop signal
+    has Python's default handler: Ctrl+C or a further ``kill`` then end the process right away
+    instead of raising an exception inside ``close``; lines still in the queue are lost. As PID 1
+    in a container the kernel drops such signals, and ``close`` waits until the output flows
+    again or SIGKILL ends the process. Afterwards the handlers are as before.
+    """
+    if console is None:
         return
-    for signum in STOP_SIGNALS:
-        if signal.getsignal(signum) is signal.SIG_DFL:
-            caught.append(signum)
-            signal.signal(signum, _raise_stopped)
-
-
-def release_stop_signals(caught: list[int]) -> None:
-    """Put Python's default handler back for the signals that ``catch_stop_signals`` took."""
-    for signum in caught:
-        signal.signal(signum, signal.SIG_DFL)
+    previous: list[tuple[int, Any]] = []
+    if threading.current_thread() is threading.main_thread():
+        previous = [(signum, signal.signal(signum, signal.SIG_DFL)) for signum in STOP_SIGNALS]
+    try:
+        console.close()
+    finally:
+        for signum, handler in previous:
+            if handler is not None:  # None: a handler that was not set from Python
+                signal.signal(signum, handler)
 
 
 def end_by_signal(signum: int) -> None:
-    """Raise ``signum`` again with the handler put back, so the process ends as it would have."""
+    """End the process by ``signum`` as Python's default handler does.
+
+    Exit code as without the queue: on POSIX the signal, on Windows 3. As PID 1 in a container
+    the kernel ignores the signal, and the call returns.
+    """
+    signal.signal(signum, signal.SIG_DFL)
     signal.raise_signal(signum)
 
 
@@ -147,43 +133,33 @@ def run(*, core_dumps_disabled: bool = False) -> None:
         raise SystemExit(2) from None
     warn_if_published_on_loopback(settings)
     # The web stack only now, after disable_core_dumps (see the module docstring).
-    import uvicorn  # noqa: PLC0415 - imported after disable_core_dumps (INV-20)
-
     from gateway.bootstrap import create_app  # noqa: PLC0415 - after disable_core_dumps (INV-20)
+    from gateway.serving import serve  # noqa: PLC0415 - imports uvicorn (INV-20)
 
     app = create_app(settings)
     # From here on, log records go through a queue: a selection in the Windows console then
     # holds only the output in the window, not the requests.
     console = queue_console_log()
-    caught: list[int] = []
-    stopped: int | None = None
+
+    def write_then_end(signum: int) -> None:
+        # Right after uvicorn's shutdown, where uvicorn would have raised the signal again.
+        write_console_queue(console)
+        end_by_signal(signum)
+
     try:
-        catch_stop_signals(caught)
-        uvicorn.run(
+        stop_signal = serve(
             app,
             host=settings.bind_host,
             port=settings.port,
-            access_log=False,
-            server_header=False,
-            date_header=True,
-            proxy_headers=False,
-            log_level="info",
-            # No handlers of its own for uvicorn: its records go to the root logger and with it
-            # through the queue, in the same format as the gateway's own lines.
-            log_config=None,
+            kept=stop_signals_with_default_handler(),
+            on_stop=write_then_end,
         )
-    except _Stopped as signal_raised:
-        stopped = signal_raised.signum
     finally:
-        # The default handlers first: a second stop signal while close waits for held output
-        # then ends the process at once.
-        release_stop_signals(caught)
-        if console is not None:
-            console.close()
-    if stopped is not None:
-        # Only now, with the queue written: exit code as without the queue (POSIX: the signal,
-        # Windows: 3); as PID 1 in the container, the signal is ignored and run returns.
-        end_by_signal(stopped)
+        write_console_queue(console)
+    if stop_signal is not None:
+        # Still to do if Ctrl+C broke off uvicorn's serve before write_then_end. And as PID 1 in
+        # a container, where the kernel ignores the signal: run then returns.
+        end_by_signal(stop_signal)
 
 
 if __name__ == "__main__":
