@@ -212,10 +212,21 @@ def test_server_logs_through_the_console_queue(
 
 @pytest.fixture
 def default_sigterm() -> Iterator[None]:
-    """SIGTERM with Python's default handler, as in a fresh process; put back afterwards."""
+    """SIGTERM with Python's default handler, as in a fresh process; put back afterwards.
+
+    SIGINT is put back too, should a change ever replace its handler.
+    """
+    sigint = signal.getsignal(signal.SIGINT)
     previous = signal.signal(signal.SIGTERM, signal.SIG_DFL)
     yield
     signal.signal(signal.SIGTERM, previous)
+    signal.signal(signal.SIGINT, sigint)
+
+
+def raise_sigterm() -> None:
+    """Raise SIGTERM, but never with the default handler: that would end the test process."""
+    assert signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL, "SIGTERM has the default handler"
+    signal.raise_signal(signal.SIGTERM)
 
 
 def sigterm_handler() -> str:
@@ -248,13 +259,11 @@ def test_stop_signal_ends_the_process_only_after_the_queue_is_written(
         found = signal.signal(signal.SIGTERM, signal.SIG_IGN)
         events.append("serve")
         signal.signal(signal.SIGTERM, found)
-        # Raising it with the default handler would end the test process.
-        assert found is not signal.SIG_DFL
         try:
-            signal.raise_signal(signal.SIGTERM)
+            raise_sigterm()
         except main._Stopped:
             # A second SIGTERM on the way out (asyncio, uvicorn) must not raise again.
-            signal.raise_signal(signal.SIGTERM)
+            raise_sigterm()
             events.append(f"second signal, {sigterm_handler()}")
             raise
         events.append("after the signal")
@@ -263,6 +272,7 @@ def test_stop_signal_ends_the_process_only_after_the_queue_is_written(
     environment.setattr(uvicorn, "run", serve)
     environment.setattr(main, "end_by_signal", lambda signum: events.append(f"end {signum}"))
     environment.setenv("GATEWAY_DATABASE_PATH", str(tmp_path / "gateway.sqlite3"))
+    sigint = signal.getsignal(signal.SIGINT)
     main.run()
     assert events == [
         "queue",
@@ -272,6 +282,8 @@ def test_stop_signal_ends_the_process_only_after_the_queue_is_written(
         f"end {int(signal.SIGTERM)}",
     ]
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+    # Only the signals that catch_stop_signals took change: Ctrl+C keeps its handler.
+    assert signal.getsignal(signal.SIGINT) is sigint
 
 
 @pytest.mark.usefixtures("default_sigterm")
@@ -294,7 +306,7 @@ def test_stop_signal_right_after_the_handlers_change_still_writes_the_queue(
 
     def catch_then_signal(caught: list[int]) -> None:
         catch_stop_signals(caught)
-        signal.raise_signal(signal.SIGTERM)
+        raise_sigterm()
 
     environment.setattr(main, "queue_console_log", queue_console_log)
     environment.setattr(main, "catch_stop_signals", catch_then_signal)
@@ -312,7 +324,7 @@ def test_stop_signal_in_an_asyncio_callback_reaches_the_caller() -> None:
     caught: list[int] = []
 
     async def wait_for_the_signal() -> None:
-        asyncio.get_running_loop().call_soon(signal.raise_signal, signal.SIGTERM)
+        asyncio.get_running_loop().call_soon(raise_sigterm)
         await asyncio.sleep(SIGNAL_WAIT_SECONDS)
 
     try:
@@ -322,6 +334,30 @@ def test_stop_signal_in_an_asyncio_callback_reaches_the_caller() -> None:
     finally:
         main.release_stop_signals(caught)
     assert info.value.signum == signal.SIGTERM
+
+
+@pytest.mark.usefixtures("default_sigterm")
+def test_signal_right_after_a_handler_change_is_put_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``catch_stop_signals`` notes each signal before it changes the handler."""
+    signal_signal = signal.signal
+    raised: list[int] = []
+
+    def change_then_signal(signum: int, handler: Any) -> Any:
+        previous = signal_signal(signum, handler)
+        if handler is main._raise_stopped and not raised:
+            raised.append(signum)
+            # Arrives before the next line of catch_stop_signals; the handler is ours by now.
+            signal.raise_signal(signum)
+        return previous
+
+    caught: list[int] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(signal, "signal", change_then_signal)
+        with pytest.raises(main._Stopped):
+            main.catch_stop_signals(caught)
+    main.release_stop_signals(caught)
+    assert raised == [signal.SIGTERM]
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
 
 
 @pytest.mark.usefixtures("default_sigterm")

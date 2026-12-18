@@ -240,7 +240,13 @@ def test_records_that_reach_the_queue_handler_during_close_are_written(
     monkeypatch.setattr(console.listener, "stop", stop_and_log_behind_the_end_mark)
     log.info("before")
     console.close()
-    held.handle(log.makeRecord(log.name, logging.INFO, __file__, 2, "after", (), None))
+    # From another thread: the thread that ran close() would not notice a handler lock that
+    # finish() never released (it is reentrant).
+    after = log.makeRecord(log.name, logging.INFO, __file__, 2, "after", (), None)
+    other = threading.Thread(target=held.handle, args=(after,), daemon=True)
+    other.start()
+    other.join(GATE_TIMEOUT_SECONDS)
+    assert not other.is_alive(), "the late record waits for the handler lock"
     assert stream.getvalue().splitlines() == [
         f"INFO {log.name} before",
         f"INFO {log.name} behind",
@@ -317,6 +323,34 @@ def test_close_writes_a_record_that_another_thread_is_just_queueing(
     assert stream.getvalue().splitlines() == [f"INFO {log.name} from another thread during close"]
 
 
+def test_a_record_right_after_finish_releases_the_lock_is_written(
+    log: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``finish`` switches to direct writes before it releases the handler lock."""
+    stream = io.StringIO()
+    log.addHandler(stream_handler(stream))
+    console = queue_console_log(log)
+    assert console is not None
+    handler = console.handler
+    release = handler.release
+    logged: list[threading.Thread] = []
+
+    def release_then_log() -> None:
+        release()
+        if not logged:  # the first release after the switch is the one of finish()
+            record = log.makeRecord(log.name, logging.INFO, __file__, 1, "right after", (), None)
+            other = threading.Thread(target=handler.handle, args=(record,), daemon=True)
+            logged.append(other)
+            other.start()
+            other.join(GATE_TIMEOUT_SECONDS)
+
+    monkeypatch.setattr(handler, "release", release_then_log)
+    console.close()
+    assert len(logged) == 1
+    assert not logged[0].is_alive()
+    assert stream.getvalue().splitlines() == [f"INFO {log.name} right after"]
+
+
 def test_only_plain_stream_handlers_move(log: logging.Logger) -> None:
     class Collecting(logging.Handler):
         def __init__(self) -> None:
@@ -326,8 +360,14 @@ def test_only_plain_stream_handlers_move(log: logging.Logger) -> None:
         def emit(self, record: logging.LogRecord) -> None:
             self.messages.append(record.getMessage())
 
+    class FileLike(logging.StreamHandler[io.StringIO]):
+        """A subclass of ``StreamHandler``, like ``FileHandler``: it stays where it is."""
+
     collecting = Collecting()
+    file_like_stream = io.StringIO()
+    file_like = FileLike(file_like_stream)
     log.addHandler(collecting)
+    log.addHandler(file_like)
     before = list(log.handlers)
     assert queue_console_log(log) is None
     assert log.handlers == before
@@ -339,10 +379,12 @@ def test_only_plain_stream_handlers_move(log: logging.Logger) -> None:
     console = queue_console_log(log)
     assert console is not None
     assert collecting in log.handlers
+    assert file_like in log.handlers
     assert direct not in log.handlers
     log.info("both")
     console.close()
     assert collecting.messages == ["both"]
+    assert file_like_stream.getvalue() == "both\n"
     assert stream.getvalue() == f"INFO {log.name} both\n"
     assert log.handlers == before
 

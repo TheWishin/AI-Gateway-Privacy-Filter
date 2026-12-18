@@ -54,9 +54,9 @@ STOP_SIGNALS: Final = tuple(
 class _Stopped(SystemExit):
     """A stop signal arrived while ``catch_stop_signals`` had replaced Python's default handler.
 
-    A ``SystemExit``, because asyncio passes it on when a callback raises it (any other
-    ``BaseException`` it logs and drops, and the event loop can then hang), and ``uvicorn.run``
-    does not catch it (``KeyboardInterrupt`` it would).
+    A ``SystemExit``, because asyncio passes it on when a callback raises it (any other exception
+    except ``KeyboardInterrupt`` it logs and drops, and the event loop can then hang), and
+    ``uvicorn.run`` does not catch it (``KeyboardInterrupt`` it would).
     """
 
     def __init__(self, signum: int) -> None:
@@ -65,8 +65,9 @@ class _Stopped(SystemExit):
 
 
 def _raise_stopped(signum: int, frame: FrameType | None) -> None:
-    # Only once: a second signal must not interrupt the way out (asyncio, close), so from now on
-    # the caught signals do nothing until release_stop_signals puts the default handler back.
+    # Only once: a second signal must not interrupt the way out of uvicorn and asyncio (shutdown,
+    # Runner.close), so from now on the caught signals do nothing until release_stop_signals puts
+    # the default handler back.
     for caught in STOP_SIGNALS:
         if signal.getsignal(caught) is _raise_stopped:
             signal.signal(caught, _stop_already_raised)
