@@ -1,6 +1,6 @@
 # Lieferketten-Gate in der CI (SEC-01)
 
-Version 0.5 · 17.12.2026 · Team Gateway AI — DevOps/Platform Engineer · Bezug: Release-Plan R0, Ticket SEC-01; Infrastrukturplanung 8.1 (Stufe S4); CI-Stufen [`ci-pipeline-stufen-und-pflichtpruefungen.md`](../design/platform/supply-chain/ci-pipeline-stufen-und-pflichtpruefungen.md) (S4a bis S4e); [Tech-Stack](../architecture/tech-stack-und-lizenzen.md) §4.7, §6, §8.5; Engineering-Handbuch 9.3, 10.1, 14.3, 14.4, 15.4
+Version 0.6 · 20.12.2026 · Team Gateway AI — DevOps/Platform Engineer · Bezug: Release-Plan R0, Ticket SEC-01; Infrastrukturplanung 8.1 (Stufe S4); CI-Stufen [`ci-pipeline-stufen-und-pflichtpruefungen.md`](../design/platform/supply-chain/ci-pipeline-stufen-und-pflichtpruefungen.md) (S4a bis S4e); [Tech-Stack](../architecture/tech-stack-und-lizenzen.md) §4.7, §6, §8.5; Engineering-Handbuch 9.3, 10.1, 14.3, 14.4, 15.4
 
 ## 1. Zweck
 
@@ -23,7 +23,7 @@ Derselbe Test hält fest, was darüber entscheidet, ob und wie ein Befehl läuft
 
 Exit-Codes aller neuen Skripte unter `scripts/`: 0 bestanden, 1 Befund, 2 Prüfung nicht durchführbar (Werkzeug fehlt, Bericht unvollständig, Eingabe ungültig). Auch 2 macht den Job rot (fail closed).
 
-**Workflow `release`.** Neben `ci` gibt es `.github/workflows/release.yml`. Er baut das Beta-Paket (Webkonsole, SBOMs mit denselben Befehlen wie `sbom-licenses`, Archive mit `SHA256SUMS`), lädt es als Artefakt `gateway-ai-beta-package` hoch (30 Tage) und startet es in drei Smoke-Jobs auf Linux, macOS und Windows. Er gehört nicht zum Gate und ist kein Pflicht-Check; seine Job-Namen («release package (build)», «release smoke (linux)», «release smoke (macos)», «release smoke (windows)») unterscheiden sich von den acht Pflicht-Checks. Er ist nur lesend wie jeder Workflow (Abschnitt 10, Punkt 1): `permissions: {contents: read}` auf oberster Ebene, keine Rechte auf Job-Ebene, keine Matrix, kein Cache, keine Secrets des Repositorys. Tag und Pre-Release legt deshalb ein Mensch von Hand an ([`docs/runbooks/beta-release.md`](../runbooks/beta-release.md)); mehr Rechte für den Workflow wären eine Lockerung (Abschnitt 9). `tests/unit/supply_chain/test_release_workflow.py` hält Auslöser, Rechte, Actions mit Eingaben und die Befehle fest.
+**Workflow `release`.** Neben `ci` gibt es `.github/workflows/release.yml`. Er baut das Beta-Paket (Webkonsole, SBOMs mit denselben Befehlen wie `sbom-licenses`, Archive mit `SHA256SUMS`), lädt es als Artefakt `gateway-ai-beta-package` hoch (30 Tage) und startet es in vier Smoke-Jobs auf Linux, macOS (Apple Silicon und Intel) und Windows. Er gehört nicht zum Gate und ist kein Pflicht-Check; seine Job-Namen («release package (build)», «release smoke (linux)», «release smoke (macos)», «release smoke (macos intel)», «release smoke (windows)») unterscheiden sich von den acht Pflicht-Checks. Er ist nur lesend wie jeder Workflow (Abschnitt 10, Punkt 1): `permissions: {contents: read}` auf oberster Ebene, keine Rechte auf Job-Ebene, keine Matrix, kein Cache, keine Secrets des Repositorys. Tag und Pre-Release legt deshalb ein Mensch von Hand an ([`docs/runbooks/beta-release.md`](../runbooks/beta-release.md)); mehr Rechte für den Workflow wären eine Lockerung (Abschnitt 9). `tests/unit/supply_chain/test_release_workflow.py` hält Auslöser, Rechte, Actions mit Eingaben und die Befehle fest.
 
 ## 3. Secret-Scan (S4b)
 

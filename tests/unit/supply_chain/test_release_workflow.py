@@ -1,17 +1,17 @@
 """The release workflow (.github/workflows/release.yml) builds and starts the beta package.
 
 The workflow builds the package once (web console, SBOMs, archives and SHA256SUMS), uploads
-it as one artifact and starts it on Linux, macOS and Windows. It follows the rules of every
-workflow (docs/infrastructure/lieferketten-gate.md, section 10): a token that may only read
-the contents, no job permissions, no matrix, job names without expressions and different
-from the eight required checks. It is not a required check and publishes nothing: the
-release owner creates the tag and the pre-release by hand from the tested commit and its
-artifact (docs/runbooks/beta-release.md). The tag then names what this workflow tested, so
-this test pins what decides that: the triggers, the actions and their inputs (no persisted
-credentials, no cache), the commands of the build job, the one artifact that the smoke jobs
-download, and that no job uploads anything else (the first start of the gateway writes the
-admin password into the server log of the smoke test). A change to one is a change to this
-test and a sensitive change (engineering handbook 9.3).
+it as one artifact and starts it on Linux, macOS (Apple Silicon and Intel) and Windows. It
+follows the rules of every workflow (docs/infrastructure/lieferketten-gate.md, section 10):
+a token that may only read the contents, no job permissions, no matrix, job names without
+expressions and different from the eight required checks. It is not a required check and
+publishes nothing: the release owner creates the tag and the pre-release by hand from the
+tested commit and its artifact (docs/runbooks/beta-release.md). The tag then names what this
+workflow tested, so this test pins what decides that: the triggers, the actions and their
+inputs (no persisted credentials, no cache), the commands of the build job, the one artifact
+that the smoke jobs download, and that no job uploads anything else (the first start of the
+gateway writes the admin password into the server log of the smoke test). A change to one is
+a change to this test and a sensitive change (engineering handbook 9.3).
 """
 
 from __future__ import annotations
@@ -94,6 +94,7 @@ BUILD = "build"
 SMOKE_JOBS: dict[str, tuple[str, str, str]] = {
     "smoke-linux": ("release smoke (linux)", "ubuntu-24.04", "tar.gz"),
     "smoke-macos": ("release smoke (macos)", "macos-15", "zip"),
+    "smoke-macos-intel": ("release smoke (macos intel)", "macos-15-intel", "zip"),
     "smoke-windows": ("release smoke (windows)", "windows-2025", "zip"),
 }
 JOB_NAMES = {BUILD: "release package (build)"} | {
@@ -363,8 +364,11 @@ def test_build_job_generates_the_sboms_like_the_gate_job() -> None:
     assert sbom_licenses[: len(SBOM_COMMANDS)] == SBOM_COMMANDS
 
 
-def test_smoke_jobs_start_the_built_package_on_three_systems() -> None:
+def test_smoke_jobs_start_the_built_package_on_four_runner_images() -> None:
     assert set(jobs()) == {BUILD, *SMOKE_JOBS}
+    # Each smoke job runs on its own image: macos-15 is Apple Silicon, macos-15-intel x86_64.
+    images = [image for _, image, _ in SMOKE_JOBS.values()]
+    assert len(set(images)) == len(images) == 4
     for key, (_, image, archive_format) in SMOKE_JOBS.items():
         smoke = jobs()[key]
         assert smoke["runs-on"] == image, key

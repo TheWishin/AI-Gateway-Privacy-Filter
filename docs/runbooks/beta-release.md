@@ -1,6 +1,6 @@
 # Beta-Release veröffentlichen (GitHub-Pre-Release)
 
-Status: Entwurf für die erste Beta · Stand: 17.12.2026 · Für: Release-Verantwortliche · Gilt für: Beta-Versionen ab `0.1.0-beta.1` · Bezug: [`.github/workflows/release.yml`](../../.github/workflows/release.yml), `scripts/build_release.py`, `scripts/beta_smoke.py`, `docs/beta/`, `CHANGELOG.md`; Engineering-Handbuch 4.1, 9, 12.3 bis 12.5, 14.4, 15.2, 15.4; [Lieferketten-Gate](../infrastructure/lieferketten-gate.md) Abschnitte 9 und 10
+Status: Entwurf für die erste Beta · Stand: 20.12.2026 · Für: Release-Verantwortliche · Gilt für: Beta-Versionen ab `0.1.0-beta.1` · Bezug: [`.github/workflows/release.yml`](../../.github/workflows/release.yml), `scripts/build_release.py`, `scripts/beta_smoke.py`, `docs/beta/`, `CHANGELOG.md`; Engineering-Handbuch 4.1, 9, 12.3 bis 12.5, 14.4, 15.2, 15.4; [Lieferketten-Gate](../infrastructure/lieferketten-gate.md) Abschnitte 9 und 10
 
 Die Beta ist zum Testen mit erfundenen Daten gedacht, nicht für den produktiven Einsatz.
 
@@ -23,13 +23,14 @@ Das Paket baut und prüft der Workflow `release` (Abschnitt 3). Den Tag und das 
 
 ## 3. Was der Workflow `release` prüft
 
-Der Workflow [`.github/workflows/release.yml`](../../.github/workflows/release.yml) läuft bei jedem Push auf `main`, bei Pull Requests, die das Paket betreffen (Pfadfilter im Workflow), und von Hand («Run workflow», ohne Eingaben). Er hat vier Jobs:
+Der Workflow [`.github/workflows/release.yml`](../../.github/workflows/release.yml) läuft bei jedem Push auf `main`, bei Pull Requests, die das Paket betreffen (Pfadfilter im Workflow), und von Hand («Run workflow», ohne Eingaben). Er hat fünf Jobs:
 
 | Job (Name des Checks) | Runner | Inhalt |
 |---|---|---|
 | «release package (build)» | ubuntu-24.04 | baut die Webkonsole (`npm ci`, `npm run build`), erzeugt die SBOMs mit denselben Befehlen wie der Gate-Job «SBOM and licence check», baut das Paket mit `scripts/build_release.py`, prüft `SHA256SUMS` (`sha256sum --check --strict`; dazu muss die Datei jede andere Datei des Pakets nennen, nach Namen sortiert, und sonst nichts), gibt `SHA256SUMS` im Protokoll aus und lädt das Paket als Artefakt `gateway-ai-beta-package` hoch (30 Tage) |
 | «release smoke (linux)» | ubuntu-24.04 | lädt das Artefakt und testet das Archiv `tar.gz` mit `scripts/beta_smoke.py` |
-| «release smoke (macos)» | macos-15 | dasselbe mit dem Archiv `zip` |
+| «release smoke (macos)» | macos-15 | dasselbe mit dem Archiv `zip` auf einem Mac mit Apple Silicon |
+| «release smoke (macos intel)» | macos-15-intel | dasselbe mit dem Archiv `zip` auf einem Mac mit Intel-Prozessor |
 | «release smoke (windows)» | windows-2025 | dasselbe mit dem Archiv `zip` |
 
 Der Smoke-Test prüft das Archiv gegen `SHA256SUMS`, entpackt es, startet es mit dem Startskript des Systems, prüft das laufende Gateway über HTTP, beendet es und startet es erneut. Die Serverausgabe bleibt in einer Protokolldatei auf dem Runner. Kein Smoke-Job lädt etwas hoch: Der erste Start gibt das Admin-Passwort aus.
@@ -72,13 +73,13 @@ Autor des Release-PR:
 ### Schritt 2: PR prüfen
 
 1. Die acht Pflicht-Checks des Workflows `ci` sind grün: «repo hygiene», «python (ruff, mypy, import-linter, pytest)», «web (typecheck, test, build)», «e2e (browser, demo flow)», «secret scan (gitleaks)», «dependency audit (pip-audit, npm audit)», «SBOM and licence check», «SAST (ruff security rules, web rules)».
-2. Der Workflow `release` ist grün: «release package (build)», «release smoke (linux)», «release smoke (macos)» und «release smoke (windows)».
+2. Der Workflow `release` ist grün: «release package (build)», «release smoke (linux)», «release smoke (macos)», «release smoke (macos intel)» und «release smoke (windows)».
 3. Unabhängiger Review (Handbuch 9). Freigaben gemäss Handbuch 12.4 und 12.5 im Release-Ticket festhalten.
 
 ### Schritt 3: Merge und Lauf auf `main`
 
 1. Den PR nach `main` mergen.
-2. Der Push auf `main` startet den Workflow `release` erneut. Warten, bis alle vier Jobs grün sind. Auch der Workflow `ci` muss für diesen Commit grün sein.
+2. Der Push auf `main` startet den Workflow `release` erneut. Warten, bis alle fünf Jobs grün sind. Auch der Workflow `ci` muss für diesen Commit grün sein.
 3. Den vollen Commit-SHA dieses Laufs (40 Zeichen, im Folgenden `<SHA>`) und die ID des Laufs (`<RUN_ID>`) notieren. Beides steht auf der Seite des Laufs unter «Actions». Mit der GitHub CLI im lokalen Klon (die Platzhalter `{owner}` und `{repo}` füllt `gh` aus dem Remote des Klons):
 
    ```bash
@@ -269,5 +270,6 @@ Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten
 1. **Annotierter Tag (entschieden am 17.12.2026).** Handbuch 12.3 sieht annotierte Tags vor, GitHub legt beim Veröffentlichen nur einen einfachen Tag an. Auch Betas erhalten deshalb einen annotierten Tag, vorab gesetzt wie in Schritt 6, Teil 1 («Zuerst den annotierten Tag setzen und prüfen») beschrieben.
 2. **Schutz der Tags `v*`.** Ein Tag-Ruleset, das Verschieben und Löschen sperrt, fehlt (Handbuch 16, PROC-02). Bis dahin gilt die Regel organisatorisch.
 3. **Herkunftsnachweis.** Die Pakete sind nicht signiert, und es gibt keine Provenance-Attestierung (Stufe S6, Lieferketten-Gate Abschnitt 10, Punkt 11). `SHA256SUMS` liegt neben den Archiven auf derselben Release-Seite: Die Datei deckt Übertragungsfehler auf, aber kein verändertes Release. Eine Attestierung aus dem Workflow bräuchte zusätzliche Rechte (`id-token: write`, `attestations: write`) und wäre eine Lockerung (Abschnitt 5).
-4. **Kein Pflicht-Check.** Ein PR, der das Paket bricht, lässt sich trotz rotem Workflow `release` mergen; nur der Release-PR verlangt ihn (Schritt 2). Ob die vier Jobs Pflicht-Checks werden, entscheidet der Owner mit dem Branch-Schutz (Lieferketten-Gate Abschnitt 10, Punkt 1).
-5. **Systeme der Smoke-Jobs.** Die Smoke-Jobs laufen auf macOS 15 mit Apple Silicon und auf Windows Server 2025. macOS mit Intel-Prozessor, Windows 10 und Windows 11 prüfen erst die Testerinnen und Tester.
+4. **Kein Pflicht-Check.** Ein PR, der das Paket bricht, lässt sich trotz rotem Workflow `release` mergen; nur der Release-PR verlangt ihn (Schritt 2). Ob die fünf Jobs Pflicht-Checks werden, entscheidet der Owner mit dem Branch-Schutz (Lieferketten-Gate Abschnitt 10, Punkt 1).
+5. **Systeme der Smoke-Jobs.** Die Smoke-Jobs laufen auf Ubuntu 24.04, auf Windows Server 2025 und auf macOS 15, einmal mit Apple Silicon und einmal mit Intel-Prozessor. Die beiden macOS-Jobs unterscheiden sich damit nur im Prozessor. Das Archiv `tar.gz` startet nur der Linux-Job. Andere macOS-Versionen als 15 (ältere wie neuere), andere Linux-Systeme als Ubuntu 24.04 auf x86_64, Windows 10 und Windows 11 prüfen erst die Testerinnen und Tester.
+6. **Ende der Images von macOS 15.** GitHub nimmt das Image von macOS 15 im Herbst 2027 aus dem Betrieb und hat für dann auch das Ende von Intel auf macOS angekündigt ([GitHub-Changelog vom 19.09.2025](https://github.blog/changelog/2025-09-19-github-actions-macos-13-runner-image-is-closing-down/)). Seit dem 26.02.2026 bietet GitHub aber auch `macos-26-intel` an ([GitHub-Changelog vom 26.02.2026](https://github.blog/changelog/2026-02-26-macos-26-is-now-generally-available-for-github-hosted-runners/)). Vorher muss der Job «release smoke (macos)» auf ein neueres Image wechseln, etwa `macos-26`. Ob der Job «release smoke (macos intel)» auf `macos-26-intel` wechselt oder entfällt, entscheidet der Owner. Entfällt er, nachdem er Pflicht-Check geworden ist (Punkt 4), muss er auch aus dem Branch-Schutz.
