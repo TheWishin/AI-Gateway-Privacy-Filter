@@ -155,11 +155,12 @@ jobs:
           uv run --no-project --python 3.12 python scripts/beta_smoke.py
           --release-dir "$RUNNER_TEMP/release" --format zip --port 8181
 
-  # The same test on a Mac with an Intel processor (x86_64), on the same macOS version as
-  # smoke-macos (Apple Silicon), so that only the processor differs. GitHub retires the
-  # macOS 15 image in fall 2027 and announced the end of Intel on macOS for then
-  # (changelog of 2025-09-19), but added macos-26-intel later (changelog of 2026-02-26).
-  # Whether this job moves or goes then: docs/runbooks/beta-release.md, section 8.
+  # The same test on a Mac with an Intel processor (x86_64), with the same macOS version
+  # and steps as smoke-macos (Apple Silicon); the runners also differ in cores and memory.
+  # GitHub retires the macOS 15 image in fall 2027 and announced the end of Intel on macOS
+  # for then (changelog of 2025-09-19). macos-26-intel has been generally available since
+  # 2026-02-26 (changelog of that day); neither changelog says whether it stays after fall
+  # 2027. Whether this job moves or goes then: docs/runbooks/beta-release.md, section 8.
   smoke-macos-intel:
     name: release smoke (macos intel)
     needs: build
