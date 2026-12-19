@@ -90,7 +90,7 @@ _VERSION_COMMENT = re.compile(r"\s+# (?P<version>v[0-9]+(?:\.[0-9]+)*)\s*")
 _SCRIPT = re.compile(r"scripts/[A-Za-z0-9_]+\.py")
 
 BUILD = "build"
-# The smoke jobs: check name, runner image and the archive format that the job starts.
+# The smoke jobs: check name, runner label and the archive format that the job starts.
 SMOKE_JOBS: dict[str, tuple[str, str, str]] = {
     "smoke-linux": ("release smoke (linux)", "ubuntu-24.04", "tar.gz"),
     "smoke-macos": ("release smoke (macos)", "macos-15", "zip"),
@@ -364,7 +364,7 @@ def test_build_job_generates_the_sboms_like_the_gate_job() -> None:
     assert sbom_licenses[: len(SBOM_COMMANDS)] == SBOM_COMMANDS
 
 
-def test_smoke_jobs_start_the_built_package_on_four_runner_images() -> None:
+def test_smoke_jobs_start_the_built_package_on_four_runner_labels() -> None:
     assert set(jobs()) == {BUILD, *SMOKE_JOBS}
     # Each smoke job has its own runner label: macos-15 is Apple Silicon, macos-15-intel x86_64.
     images = [image for _, image, _ in SMOKE_JOBS.values()]
