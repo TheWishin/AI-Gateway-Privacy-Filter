@@ -330,8 +330,10 @@ def test_factory_hardening_settings(
 ) -> None:
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
     monkeypatch.setenv("SSL_CERT_FILE", "/nonexistent/ca.pem")
-    monkeypatch.setenv("SSLKEYLOGFILE", str(tmp_path / "keys.log"))
+    keylog = tmp_path / "keys.log"
+    monkeypatch.setenv("SSLKEYLOGFILE", str(keylog))
     with build_http_client(timeout_s=12.0) as client:
+        assert keylog.exists()  # Python read the variable, so the check below means something
         assert client.follow_redirects is False
         assert client.trust_env is False
         assert client.max_redirects == 0

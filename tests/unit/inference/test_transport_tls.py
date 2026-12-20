@@ -18,9 +18,13 @@ from gw_inference.transport import DeadlineTransport
 def test_tls_session_keys_are_not_logged(
     verify: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    monkeypatch.setenv("SSLKEYLOGFILE", str(tmp_path / "keys.log"))
+    keylog = tmp_path / "keys.log"
+    monkeypatch.setenv("SSLKEYLOGFILE", str(keylog))
     transport = DeadlineTransport(limits=httpx.Limits(max_connections=1), verify=verify)
     try:
+        # Precondition: Python read the variable (only ssl.create_default_context does, and only
+        # without -E or -I); otherwise this test would pass without the fix.
+        assert keylog.exists() is verify
         context = transport._pool._ssl_context
         assert context is not None
         assert context.keylog_filename is None
