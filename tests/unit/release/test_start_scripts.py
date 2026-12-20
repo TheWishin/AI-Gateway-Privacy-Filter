@@ -233,29 +233,33 @@ def test_both_start_scripts_make_uv_use_its_own_python_before_uv_sync() -> None:
 
 # From the first line that sets a watched variable up to the start of Gateway AI, starten.cmd may
 # hold only plain lines: blank, ``rem``, ``set "NAME=value"``, the one-line note on the first start,
-# ``uv sync`` and its error check. A block, a label or a goto could skip the settings on later
-# starts. CI would not notice: its second start runs without the variables a tester may have set.
-# Before the first setting come only plain lines and the checks of the folder and of uv, whose
-# gotos lead to an error message. Only the start line runs gateway-start.
+# ``uv sync`` and, right after it, its error check. A block, a label or a goto could skip the
+# settings on later starts. CI would not notice: its second start runs without the variables a
+# tester may have set. Before the first setting come, besides blank and ``rem`` lines, exactly the
+# commands of CMD_BEFORE_SETTINGS in this order: ``setlocal`` and the checks of the folder and of
+# uv, whose gotos lead to an error message. Only the start line runs gateway-start, and exactly the
+# lines of CMD_AFTER_START follow it, so a failed start ends at ``:failed`` with ``pause``.
 CMD_SETTING = re.compile(r'\s*set "([A-Z_]+)=')
+CMD_COMMENT = re.compile(r"|rem [^%!^]*")
 CMD_FIRST_START_NOTE = re.compile(
     r'if not exist "\.venv\\Scripts\\gateway-start\.exe" echo [^%!^&|<>()]*'
 )
 CMD_SETTINGS_LINE = re.compile(
-    r'|rem [^%!^]*|set "[A-Z_]+=[^"%!]*"|' + CMD_FIRST_START_NOTE.pattern
+    CMD_COMMENT.pattern + r'|set "[A-Z_]+=[^"%!]*"|' + CMD_FIRST_START_NOTE.pattern
 )
-CMD_BEFORE_SETTINGS = frozenset(
-    {
-        "@echo off",
-        "setlocal",
-        'pushd "%~dp0" || goto no_folder',
-        'if not exist "pyproject.toml" goto not_extracted',
-        'if not exist "uv.lock" goto not_extracted',
-        "where uv >nul 2>nul",
-        "if errorlevel 1 goto no_uv",
-    }
+CMD_BEFORE_SETTINGS = (
+    "@echo off",
+    "setlocal",
+    'set "GATEWAY_FOLDER_PUSHED="',
+    'pushd "%~dp0" || goto no_folder',
+    'set "GATEWAY_FOLDER_PUSHED=1"',
+    'if not exist "pyproject.toml" goto not_extracted',
+    'if not exist "uv.lock" goto not_extracted',
+    "where uv >nul 2>nul",
+    "if errorlevel 1 goto no_uv",
 )
 CMD_GATEWAY_START = '".venv\\Scripts\\gateway-start.exe" %*'
+CMD_AFTER_START = ("if errorlevel 1 goto failed", "popd", "exit /b 0")
 CMD_WATCHED_VALUES = {
     **dict.fromkeys((*beta_smoke.DROPPED_VARIABLES, *UV_CONFLICTS), ""),
     "UV_PYTHON_PREFERENCE": "only-managed",
@@ -275,22 +279,23 @@ def test_start_cmd_applies_its_settings_on_every_start() -> None:
         if "gateway-start" in line.lower() and CMD_FIRST_START_NOTE.fullmatch(line) is None
     ] == [CMD_GATEWAY_START]
     start = lines.index(CMD_GATEWAY_START)
+    assert lines[start + 1 : start + 1 + len(CMD_AFTER_START)] == list(CMD_AFTER_START)
     first = min(
         index
         for index, line in enumerate(lines[:start])
         if (match := CMD_SETTING.match(line)) is not None and match.group(1) in WATCHED
     )
-    assert [
-        line
-        for line in lines[:first]
-        if line not in CMD_BEFORE_SETTINGS and CMD_SETTINGS_LINE.fullmatch(line) is None
-    ] == []
+    assert [line for line in lines[:first] if CMD_COMMENT.fullmatch(line) is None] == list(
+        CMD_BEFORE_SETTINGS
+    )
     allowed = {UV_SYNC, "if errorlevel 1 goto sync_failed"}
     assert [
         line
         for line in lines[first:start]
         if line not in allowed and CMD_SETTINGS_LINE.fullmatch(line) is None
     ] == []
+    # Without the check right after it, a failed uv sync would go on to the start.
+    assert lines[lines.index(UV_SYNC) + 1] == "if errorlevel 1 goto sync_failed"
     # Each watched variable once, with the value the start needs: a second line would override
     # the first on every start.
     settings = sorted(
