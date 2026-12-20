@@ -576,15 +576,14 @@ def test_root_logger_logs_python_warnings_without_their_text() -> None:
     assert warnings.showwarning is showwarning
 
 
-def test_a_warning_hook_installed_before_stays_in_place() -> None:
-    """Only Python's own hook is replaced; a hook installed on purpose keeps the warnings."""
-    root = logging.getLogger()
-    stream = io.StringIO()
-    direct = stream_handler(stream)
-    root.addHandler(direct)
-    seen: list[type[Warning]] = []
+class WarningHook:
+    """A ``warnings.showwarning`` installed on purpose; keeps the class of each warning."""
 
-    def own_hook(  # noqa: PLR0917 - the signature of warnings.showwarning
+    def __init__(self) -> None:
+        self.seen: list[type[Warning]] = []
+
+    def __call__(  # noqa: PLR0917 - the signature of warnings.showwarning
+        self,
         message: Warning | str,
         category: type[Warning],
         filename: str,
@@ -592,8 +591,29 @@ def test_a_warning_hook_installed_before_stays_in_place() -> None:
         file: object = None,
         line: str | None = None,
     ) -> None:
-        seen.append(category)
+        self.seen.append(category)
 
+
+class SignalingHandler(RecordingHandler):
+    """Keeps the records and notes when one from ``py.warnings`` arrives."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.warning_arrived = threading.Event()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        super().emit(record)
+        if record.name == "py.warnings":
+            self.warning_arrived.set()
+
+
+def test_a_warning_hook_installed_before_stays_in_place() -> None:
+    """Only Python's own hook is replaced; a hook installed on purpose keeps the warnings."""
+    root = logging.getLogger()
+    stream = io.StringIO()
+    direct = stream_handler(stream)
+    root.addHandler(direct)
+    own_hook = WarningHook()
     console = None
     with warnings.catch_warnings():
         warnings.showwarning = own_hook
@@ -609,8 +629,135 @@ def test_a_warning_hook_installed_before_stays_in_place() -> None:
                 console.close()
             root.removeHandler(direct)
         assert warnings.showwarning is own_hook
-    assert seen == [UserWarning]
+    assert own_hook.seen == [UserWarning]
     assert "py.warnings" not in stream.getvalue()
+
+
+def test_a_warning_hook_installed_while_the_queue_is_active_stays_in_place() -> None:
+    """``close`` puts Python's hook back only in place of ``log_warning``, not of a later hook."""
+    root = logging.getLogger()
+    stream = io.StringIO()
+    direct = stream_handler(stream)
+    root.addHandler(direct)
+    later_hook = WarningHook()
+    console = None
+    with warnings.catch_warnings():
+        try:
+            console = queue_console_log()
+            assert console is not None
+            assert console.takes_warnings
+            warnings.showwarning = later_hook
+            console.close()
+            assert warnings.showwarning is later_hook
+            warnings.simplefilter("always")
+            warnings.warn("synthetic", UserWarning, stacklevel=1)
+        finally:
+            if console is not None:
+                console.close()
+            root.removeHandler(direct)
+    assert later_hook.seen == [UserWarning]
+    assert "py.warnings" not in stream.getvalue()
+
+
+def test_a_queue_of_another_logger_leaves_the_warnings_alone(log: logging.Logger) -> None:
+    """Only the queue of the root logger takes the warnings."""
+    log.addHandler(stream_handler(io.StringIO()))
+    with warnings.catch_warnings():
+        showwarning = warnings.showwarning
+        console = queue_console_log(log)
+        assert console is not None
+        try:
+            assert not console.takes_warnings
+            assert warnings.showwarning is showwarning
+        finally:
+            console.close()
+        assert warnings.showwarning is showwarning
+
+
+def test_a_warning_while_close_writes_the_pending_lines_is_logged_by_its_class() -> None:
+    """Python's hook comes back only once ``close`` has written the lines that were pending.
+
+    A warning from another thread while ``close`` waits for the window would otherwise reach
+    Python's hook, which writes its text to the window.
+    """
+    root = logging.getLogger()
+    stream = GatedStream()
+    direct = stream_handler(stream)
+    signaling = SignalingHandler()  # not a plain StreamHandler: it stays at the root logger
+    root.addHandler(direct)
+    root.addHandler(signaling)
+    console = None
+    threads: list[threading.Thread] = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("always")
+        showwarning = warnings.showwarning
+        try:
+            console = queue_console_log()
+            assert console is not None
+            assert console.takes_warnings
+            records = console.listener.queue
+            assert isinstance(records, queue.SimpleQueue)
+            root.warning("pending")
+            wait_at_gate(stream)
+            closer = threading.Thread(target=console.close)
+            threads.append(closer)
+            closer.start()
+            # close() has put the handlers back and the listener's end mark into the queue: it
+            # waits for the window now.
+            deadline = time.monotonic() + GATE_TIMEOUT_SECONDS
+            while records.qsize() < 1 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert records.qsize() == 1
+            assert closer.is_alive()
+
+            def warn() -> None:
+                warnings.warn("synthetic warning text", UserWarning, stacklevel=1)
+
+            warner = threading.Thread(target=warn)
+            threads.append(warner)
+            warner.start()
+            # log_warning logs the warning and then waits for the window like close(); Python's
+            # hook would return at once without a record.
+            while not signaling.warning_arrived.wait(0.01) and warner.is_alive():
+                pass
+            assert signaling.warning_arrived.is_set()
+        finally:
+            stream.gate.set()
+            for thread in threads:
+                thread.join(GATE_TIMEOUT_SECONDS)
+            if console is not None:
+                console.close()
+            root.removeHandler(direct)
+            root.removeHandler(signaling)
+        assert warnings.showwarning is showwarning
+    assert not any(thread.is_alive() for thread in threads)
+    lines = stream.getvalue().splitlines()
+    assert lines == ["WARNING root pending", f"WARNING py.warnings {console_log.PYTHON_WARNING}"]
+    [record] = [record for record in signaling.records if record.name == "py.warnings"]
+    assert extra_fields(record) == {"exc_type": "builtins.UserWarning"}
+
+
+def test_a_warning_with_a_file_of_its_own_is_logged_without_writing_to_it(
+    log: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``log_warning`` writes nothing to a file the caller names; the record has only the class."""
+    recording = RecordingHandler()
+    log.addHandler(recording)
+    monkeypatch.setattr(console_log, "warnings_logger", log)
+    file = io.StringIO()
+    console_log.log_warning(
+        "synthetic canary text",
+        UserWarning,
+        "canary_path.py",
+        7,
+        file=file,
+        line="canary source line",
+    )
+    assert file.getvalue() == ""
+    [record] = recording.records
+    assert record.getMessage() == console_log.PYTHON_WARNING
+    assert extra_fields(record) == {"exc_type": "builtins.UserWarning"}
+    assert "canary" not in repr(vars(record))
 
 
 def test_a_warning_class_that_is_no_qualified_name_is_logged_without_it(

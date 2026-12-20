@@ -20,7 +20,9 @@ Nr. 4 and LR-08 require of the exception bridge: one record ``python_warning`` o
 ``py.warnings`` with the qualified warning class as field ``exc_type``; text, file path, line
 number and source line of the warning are dropped. Only Python's own ``warnings.showwarning``,
 which would write the whole warning to the window itself, is replaced; a hook installed on
-purpose before stays in place. ``ConsoleQueue.close`` puts Python's hook back.
+purpose before stays in place. ``ConsoleQueue.close`` puts Python's hook back once it has written
+the pending lines, and only where ``log_warning`` is still installed: a hook installed while the
+queue was active stays in place as well.
 
 The queue holds at most ``MAX_PENDING`` records. Beyond that, new records are dropped and
 counted. Once there is room for the report and the next record, a record
@@ -196,14 +198,16 @@ class ConsoleQueue:
         for moved in self.moved:
             self.target.addHandler(moved)
         self.target.removeHandler(self.handler)
-        if self.takes_warnings and warnings.showwarning is log_warning:
-            warnings.showwarning = _PYTHON_SHOWWARNING
         # Writes every record that entered the queue before the listener's end mark; waits while
         # a selection holds the window.
         self.listener.stop()
         # A thread that took the queue handler before the removal above can still put a record
         # into the queue, behind the end mark.
         self.handler.finish(self.moved)
+        # Python's hook only now: a warning while the lines above wait for the window is still
+        # logged by its class only. A hook installed while the queue was active stays.
+        if self.takes_warnings and warnings.showwarning is log_warning:
+            warnings.showwarning = _PYTHON_SHOWWARNING
 
 
 def queue_console_log(
