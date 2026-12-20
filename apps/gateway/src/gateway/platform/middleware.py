@@ -142,11 +142,12 @@ class GatewayMiddleware:
     A connection that is gone before any answer began, usually because the client went away,
     is no failure of the gateway. It counts as gone only if the server reported the disconnect
     before any answer began (``_Exchange.client_gone``) and the app then ended with Starlette's
-    ``ClientDisconnect``, usually from reading the body. No answer can reach the client any
-    more, so the middleware sends none, the only extra line is ``client_disconnected`` at INFO,
-    and ``request_done`` reports the status of the answer begun so far: 0 in this gateway, where
-    nothing reads a body or raises ``ClientDisconnect`` after an answer has begun. Every other
-    case is handled as before, including a client that goes away once the answer has begun.
+    ``ClientDisconnect``, usually from reading the body, raised while no other exception was
+    being handled. No answer can reach the client any more, so the middleware sends none, the
+    only extra line is ``client_disconnected`` at INFO, and ``request_done`` reports the status
+    of the answer begun so far: 0 in this gateway, where nothing reads a body or raises
+    ``ClientDisconnect`` after an answer has begun. Every other case is handled as before,
+    including a client that goes away once the answer has begun.
     """
 
     def __init__(self, app: ASGIApp, allowed_hosts: frozenset[str] = LOOPBACK_HOSTS) -> None:
@@ -233,7 +234,9 @@ class GatewayMiddleware:
         reported the disconnect (``exchange.client_gone``). The exception alone proves nothing:
         Starlette raises it when ``receive`` returns ``http.disconnect`` while the app reads the
         body, but from ASGI HTTP 2.4 on also for every ``OSError`` while a ``StreamingResponse``
-        is sent, including one of the app's own stream.
+        is sent, including one of the app's own stream. It must also have arisen while no other
+        exception was being handled (``__context__``): code that reads the body in an ``except``
+        or ``finally`` block after a real failure must not turn that failure into a disconnect.
 
         Nothing is logged inside the ``except`` block: a failing log handler prints the
         exception being handled, message included (``--- Logging error ---``).
@@ -241,7 +244,11 @@ class GatewayMiddleware:
         try:
             await self.app(scope, receive, send)
         except Exception as exc:  # noqa: BLE001 - last resort, see the class docstring
-            if isinstance(exc, ClientDisconnect) and exchange.client_gone:
+            if (
+                isinstance(exc, ClientDisconnect)
+                and exchange.client_gone
+                and exc.__context__ is None
+            ):
                 return _ClientGone.DISCONNECTED
             return type(exc).__name__, _error_origin(exc)
         return None

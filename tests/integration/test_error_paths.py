@@ -87,6 +87,20 @@ async def _fails_after_disconnect(request: Request, kind: str) -> None:
         raise RuntimeError(CONTENT) from None
 
 
+async def _reads_body_after_failure(request: Request, where: str) -> None:
+    """Fails, then reads the body while the failure is being handled."""
+    if where == "finally":
+        try:
+            _boom()
+        finally:
+            await request.body()
+    try:
+        _boom()
+    except RuntimeError:
+        await request.body()
+        raise
+
+
 async def _json_echo(request: Request) -> dict[str, object]:
     body = await read_json_body(request)
     return {"keys": len(body) if isinstance(body, dict) else 0}
@@ -105,6 +119,9 @@ def app(settings: Settings, bare_services: Services) -> FastAPI:
     app.add_api_route("/test/claims-disconnect", _claims_disconnect, methods=["POST"])
     app.add_api_route(
         "/test/fails-after-disconnect/{kind}", _fails_after_disconnect, methods=["POST"]
+    )
+    app.add_api_route(
+        "/test/reads-body-after-failure/{where}", _reads_body_after_failure, methods=["POST"]
     )
     app.add_api_route("/test/json", _json_echo, methods=["POST"])
     return app
@@ -426,6 +443,19 @@ def test_failure_after_the_client_left_stays_a_failure(
     sent = _send_partial_body(app, f"/test/fails-after-disconnect/{kind}")
     assert sent[0]["status"] == 503
     _assert_failure_logged(caplog, error_type)
+
+
+@pytest.mark.parametrize("where", ["except", "finally"])
+def test_disconnect_while_a_failure_is_handled_stays_a_failure(
+    app: FastAPI, caplog: pytest.LogCaptureFixture, where: str
+) -> None:
+    """Code that reads the body in an ``except`` or ``finally`` block after a real failure
+    gets ``ClientDisconnect`` once the client is gone. That must not hide the failure: it stays
+    an ``unexpected_error`` and is answered fail closed."""
+    caplog.set_level(logging.INFO)
+    sent = _send_partial_body(app, f"/test/reads-body-after-failure/{where}")
+    assert sent[0]["status"] == 503
+    _assert_failure_logged(caplog, "ClientDisconnect")
 
 
 @pytest.mark.parametrize(
