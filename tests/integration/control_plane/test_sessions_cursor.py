@@ -146,8 +146,11 @@ def test_cursor_tampering_is_detected(
 
 def test_cursor_longer_than_512_characters_is_refused() -> None:
     codec = CursorCodec()
-    assert len(codec.encode("scope", ["x" * 363])) == 512
-    with pytest.raises(ValueError, match="cursor too long"):
+    # 363 characters give 367 bytes of JSON, 490 base64 characters and 22 for the MAC: 512.
+    longest = codec.encode("scope", ["x" * 363])
+    assert len(longest) == 512
+    assert codec.decode("scope", longest, types=[str]) == ["x" * 363]
+    with pytest.raises(ValueError, match=r"^cursor too long$"):
         codec.encode("scope", ["x" * 364])
 
 
