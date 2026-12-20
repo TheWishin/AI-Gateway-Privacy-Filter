@@ -7,9 +7,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from gateway.application.control import cursor as cursor_module
 from gateway.application.control.cursor import CursorCodec, keyset_page
 from gateway.application.control.sessions import SessionStore, is_well_formed_token
-from gateway.platform.errors import GatewayError
+from gateway.platform.errors import ErrorCode, ErrorReason, GatewayError
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -98,8 +99,25 @@ def test_concurrent_creation_is_safe() -> None:
 
 # --- Cursor codec ---------------------------------------------------------------------------------
 
+# A cursor holds at most 512 characters: a 22-character MAC and the position as base64url-encoded
+# JSON, which leaves room for 367 bytes of JSON, or 121 bytes for each of three values besides the
+# brackets and commas. json.dumps escapes a control or non-ASCII character to at most 6 bytes
+# (\uXXXX) and a character outside the BMP to a surrogate pair of 12 bytes. The longest values
+# drawn below stay within 121 bytes, so every drawn position fits
+# (test_drawn_positions_fit_the_cursor_limit).
+ANY_TEXT_MAX_SIZE = 9  # 2 quotes + 9 * 12 = 110 bytes
+BMP_TEXT_MAX_SIZE = 19  # 2 + 19 * 6 = 116 bytes
+ASCII_TEXT_MAX_SIZE = 40  # quote and backslash take 2 bytes: 2 + 40 * 2 = 82 bytes
+
+bmp_characters = st.characters(codec="utf-8", max_codepoint=0xFFFF)  # without surrogates
+printable_ascii = st.characters(min_codepoint=0x20, max_codepoint=0x7E)
 positions = st.lists(
-    st.one_of(st.integers(min_value=-(2**53), max_value=2**53), st.text(max_size=40)),
+    st.one_of(
+        st.integers(min_value=-(2**53), max_value=2**53),  # at most 17 bytes
+        st.text(max_size=ANY_TEXT_MAX_SIZE),  # any character, also outside the BMP
+        st.text(bmp_characters, max_size=BMP_TEXT_MAX_SIZE),
+        st.text(printable_ascii, max_size=ASCII_TEXT_MAX_SIZE),
+    ),
     min_size=1,
     max_size=3,
 )
@@ -127,6 +145,56 @@ def test_cursor_tampering_is_detected(
     tampered = cursor[:index] + replacement + cursor[index + 1 :]
     with pytest.raises(GatewayError):
         codec.decode("scope", tampered, types=[type(v) for v in position])
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(-(2**53), id="integer"),
+        pytest.param("\U0010ffff" * ANY_TEXT_MAX_SIZE, id="any-text"),
+        pytest.param("\x00" * BMP_TEXT_MAX_SIZE, id="bmp-text"),
+        pytest.param('"' * ASCII_TEXT_MAX_SIZE, id="ascii-text"),
+    ],
+)
+def test_drawn_positions_fit_the_cursor_limit(value: int | str) -> None:
+    """Three of the longest values of each kind that ``positions`` draws still encode.
+
+    JSON lengths add up, so no mix of kinds is longer than three values of the longest kind.
+    """
+    assert len(CursorCodec().encode("scope", [value, value, value])) <= 512
+
+
+@pytest.mark.parametrize(
+    ("character", "longest"),
+    [
+        pytest.param("x", 363, id="ascii"),  # 1 byte of JSON per character
+        pytest.param("\x1f", 60, id="control"),  # 6 bytes
+        pytest.param("\U00010000", 30, id="astral"),  # 12 bytes
+    ],
+)
+def test_cursor_encode_refuses_more_than_512_characters(character: str, longest: int) -> None:
+    """A text of ``longest`` characters still fits in a cursor, one character more does not."""
+    codec = CursorCodec()
+    assert len(codec.encode("scope", [character * longest])) <= 512
+    with pytest.raises(ValueError, match="cursor too long"):
+        codec.encode("scope", [character * (longest + 1)])
+
+
+def test_cursor_decode_refuses_more_than_512_characters() -> None:
+    codec = CursorCodec()
+    longest = codec.encode("scope", ["x" * 363])
+    assert len(longest) == 512
+    assert codec.decode("scope", longest, types=[str]) == ["x" * 363]
+    # encode signs nothing longer, so its limit is lifted for one call: the cursor of 513
+    # characters carries a valid MAC, and decode has to refuse it for its length alone.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(cursor_module, "_MAX_CURSOR_LENGTH", 513)
+        too_long = codec.encode("scope", ["x" * 364])
+    assert len(too_long) == 513
+    with pytest.raises(GatewayError) as caught:
+        codec.decode("scope", too_long, types=[str])
+    assert caught.value.code is ErrorCode.INVALID_REQUEST
+    assert caught.value.reason is ErrorReason.INVALID_VALUE
 
 
 def test_cursor_rejects_other_scope_key_and_types() -> None:
