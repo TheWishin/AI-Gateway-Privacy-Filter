@@ -135,6 +135,10 @@ def get(port: int, path: str) -> tuple[int, Any]:
         connection.close()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="on Windows the start already logs WARNING core_dumps_not_limited (no RLIMIT_CORE)",
+)
 def test_client_gone_mid_body_is_logged_without_error(tmp_path: Path) -> None:
     """The client closes the connection while the login waits for the rest of its body. The
     same server then still fails closed on an unexpected exception: 503 and one ERROR line."""

@@ -117,6 +117,14 @@ def client(app: FastAPI) -> Iterator[TestClient]:
         yield test_client
 
 
+#: Attributes every log record has; anything else came in through ``extra``.
+STANDARD_RECORD_ATTRIBUTES = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime"}
+
+
+def _extra_fields(record: logging.LogRecord) -> list[str]:
+    return [key for key in vars(record) if key not in STANDARD_RECORD_ATTRIBUTES]
+
+
 def _assert_no_content_logged(caplog: pytest.LogCaptureFixture) -> None:
     for record in caplog.records:
         assert record.exc_info is None
@@ -328,6 +336,9 @@ def _assert_client_disconnect_logged(caplog: pytest.LogCaptureFixture) -> None:
     assert len(done) == 1
     assert gone[0].name == "gateway.access"
     assert gone[0].levelno == logging.INFO
+    # Metadata only (INV-14): the request id is the line's single field, no arguments.
+    assert gone[0].args == ()
+    assert _extra_fields(gone[0]) == ["request_id"]
     assert gone[0].__dict__["request_id"] == done[0].__dict__["request_id"]
     assert done[0].__dict__["request_id"].startswith("req_")
     assert done[0].__dict__["status"] == 0
