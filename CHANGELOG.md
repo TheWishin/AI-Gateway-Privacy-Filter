@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an Gateway AI. Versionen folgen [Semantic Version
 
 ## Unveröffentlicht
 
+### Behoben
+
+- Schliesst ein Client die Verbindung, bevor Gateway AI den Body der Anfrage ganz gelesen hat (zum Beispiel ein abgebrochener Login, auch während des Herunterfahrens), erscheint in der Ausgabe kein `ERROR gateway.errors unexpected_error` mehr, sondern nur die Zeile `client_disconnected` (INFO, nur mit Request-ID). Gateway AI schickt dem getrennten Client auch keine Antwort mehr. Alle anderen unerwarteten Fehler bleiben ERROR `unexpected_error` mit der Antwort 503.
+
 ## 0.1.0-beta.1 (2026-12-17)
 
 Erste Beta zum Ausprobieren auf dem eigenen Rechner, nur mit erfundenen Daten und nicht für den produktiven Einsatz. Anleitung: [docs/beta/testanleitung.md](docs/beta/testanleitung.md), Release-Hinweise: [docs/beta/release-notes-0.1.0-beta.1.md](docs/beta/release-notes-0.1.0-beta.1.md).

@@ -2,7 +2,8 @@
 last-resort error envelope (D1-01).
 
 The access log contains method, route template, status, duration and request id only. Never
-paths with values, query strings, headers or bodies.
+paths with values, query strings, headers or bodies. A client that closes the connection while
+its request is read adds one line ``client_disconnected`` with the request id only.
 """
 
 from __future__ import annotations
@@ -11,9 +12,11 @@ import logging
 import secrets
 import time
 from collections.abc import MutableMapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
+from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -93,6 +96,29 @@ def log_unexpected_error(request_id: str, exc: BaseException) -> None:
     _log_failure(request_id, type(exc).__name__, _error_origin(exc))
 
 
+class _Failure(NamedTuple):
+    """An exception that ended the app: type and code location only, never the message."""
+
+    error_type: str
+    error_origin: str
+    #: Starlette's ``ClientDisconnect``. On its own no proof that the client left (see
+    #: ``GatewayMiddleware``).
+    client_disconnect: bool
+
+
+@dataclass(slots=True)
+class _Progress:
+    """What ``GatewayMiddleware`` has seen of one HTTP request so far."""
+
+    #: Status of the response begun so far, by the app or by the middleware; 0 while none.
+    status: int = 0
+    #: The server returned ``http.disconnect`` while no response had begun: the client closed
+    #: the connection. Only one before any response counts: after a complete response uvicorn
+    #: returns ``http.disconnect`` to every further ``receive`` although the client is still
+    #: connected.
+    client_left: bool = False
+
+
 def _single_host_header(scope: Scope) -> str | None:
     values = [value for name, value in scope.get("headers", []) if name == b"host"]
     return values[0].decode("latin-1") if len(values) == 1 else None
@@ -111,6 +137,18 @@ class GatewayMiddleware:
     ``PRIVACY_UNAVAILABLE`` itself (with request id and security headers) and does not re-raise.
     Otherwise Starlette's outermost ``ServerErrorMiddleware`` would answer without these headers
     and re-raise, and the server would log the traceback including the exception message.
+
+    A client that closes the connection while its request is read is no failure of the gateway.
+    Starlette then raises ``ClientDisconnect`` from the body read. The middleware takes that
+    exception as a departed client only if the server itself returned ``http.disconnect`` before
+    any response began (``_Progress.client_left``): it sends no response, since none can reach
+    the client, and writes one INFO line ``client_disconnected`` with the request id only;
+    ``request_done`` shows the status of the response begun so far, normally 0. The exception
+    alone is no proof: application code can raise it while the client still waits (sending
+    nothing would then leave uvicorn to answer 500 without the envelope), and under ASGI HTTP 2.4
+    Starlette's ``StreamingResponse`` raises it for any ``OSError`` while streaming. Every other
+    case stays a failure as described above, including a client that leaves after the response
+    has begun.
     """
 
     def __init__(self, app: ASGIApp, allowed_hosts: frozenset[str] = LOOPBACK_HOSTS) -> None:
@@ -130,11 +168,17 @@ class GatewayMiddleware:
             return
         rid = request_id_of(scope)
         started = time.perf_counter()
-        status_holder = {"status": 0}
+        progress = _Progress()
+
+        async def receive_wrapper() -> Message:
+            message = await receive()
+            if message["type"] == "http.disconnect" and progress.status == 0:
+                progress.client_left = True
+            return message
 
         async def send_wrapper(message: Message) -> None:
             if message["type"] == "http.response.start":
-                status_holder["status"] = message["status"]
+                progress.status = message["status"]
                 headers = [
                     (k, v)
                     for k, v in message.get("headers", [])
@@ -158,11 +202,15 @@ class GatewayMiddleware:
                     details={"reason": ErrorReason.INVALID_VALUE.value},
                 )
                 return
-            failure = await self._call_app(scope, receive, send_wrapper)
-            if failure is not None:
+            failure = await self._call_app(scope, receive_wrapper, send_wrapper)
+            if failure is not None and failure.client_disconnect and progress.client_left:
+                # The client left while its request was read: no failure of the gateway, and no
+                # response can reach the client any more (see the class docstring).
+                logger.info("client_disconnected", extra={"request_id": rid})
+            elif failure is not None:
                 # Fail closed. Deliberately no re-raise: see the class docstring.
-                _log_failure(rid, *failure)
-                if status_holder["status"] == 0:
+                _log_failure(rid, failure.error_type, failure.error_origin)
+                if progress.status == 0:
                     await _send_unavailable(scope, receive, send_wrapper, rid)
                 # A response that had already started stays incomplete; the server then closes
                 # the connection instead of delivering a partial answer as complete.
@@ -175,12 +223,12 @@ class GatewayMiddleware:
                     "request_id": rid,
                     "method": scope.get("method", ""),
                     "route": template,
-                    "status": status_holder["status"],
+                    "status": progress.status,
                     "duration_ms": int((time.perf_counter() - started) * 1000),
                 },
             )
 
-    async def _call_app(self, scope: Scope, receive: Receive, send: Send) -> tuple[str, str] | None:
+    async def _call_app(self, scope: Scope, receive: Receive, send: Send) -> _Failure | None:
         """Run the app; on an exception return its type and code location only.
 
         Nothing is logged inside the ``except`` block: a failing log handler prints the
@@ -189,7 +237,9 @@ class GatewayMiddleware:
         try:
             await self.app(scope, receive, send)
         except Exception as exc:  # noqa: BLE001 - last resort, see the class docstring
-            return type(exc).__name__, _error_origin(exc)
+            return _Failure(
+                type(exc).__name__, _error_origin(exc), isinstance(exc, ClientDisconnect)
+            )
         return None
 
 
