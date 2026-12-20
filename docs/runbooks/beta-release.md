@@ -1,6 +1,6 @@
 # Beta-Release veröffentlichen (GitHub-Pre-Release)
 
-Status: Entwurf für die erste Beta · Stand: 17.12.2026 · Für: Release-Verantwortliche · Gilt für: Beta-Versionen ab `0.1.0-beta.1` · Bezug: [`.github/workflows/release.yml`](../../.github/workflows/release.yml), `scripts/build_release.py`, `scripts/beta_smoke.py`, `docs/beta/`, `CHANGELOG.md`; Engineering-Handbuch 4.1, 9, 12.3 bis 12.5, 14.4, 15.2, 15.4; [Lieferketten-Gate](../infrastructure/lieferketten-gate.md) Abschnitte 9 und 10
+Status: Entwurf für die erste Beta · Stand: 20.12.2026 · Für: Release-Verantwortliche · Gilt für: Beta-Versionen ab `0.1.0-beta.1` · Bezug: [`.github/workflows/release.yml`](../../.github/workflows/release.yml), `scripts/build_release.py`, `scripts/beta_smoke.py`, `docs/beta/`, `CHANGELOG.md`; Engineering-Handbuch 4.1, 9, 12.3 bis 12.5, 14.4, 15.2, 15.4; [Lieferketten-Gate](../infrastructure/lieferketten-gate.md) Abschnitte 9 und 10
 
 Die Beta ist zum Testen mit erfundenen Daten gedacht, nicht für den produktiven Einsatz.
 
@@ -122,16 +122,16 @@ ls -1 "$PAKET/dateien"
 Unter Linux:
 
 ```bash
-cd "$PAKET/dateien" && sha256sum --check --strict SHA256SUMS
+(cd "$PAKET/dateien" && sha256sum --check --strict SHA256SUMS)
 ```
 
 Unter macOS:
 
 ```bash
-cd "$PAKET/dateien" && shasum -a 256 --check SHA256SUMS
+(cd "$PAKET/dateien" && shasum -a 256 --check SHA256SUMS)
 ```
 
-Alle vier Dateien müssen «OK» melden. Unter Windows in PowerShell `Get-FileHash -Algorithm SHA256 <Datei>` für jede Datei mit `SHA256SUMS` vergleichen (Gross- und Kleinschreibung der Hex-Zeichen spielt keine Rolle). Zusätzlich `SHA256SUMS` mit der Ausgabe des Schritts «Verify the checksums of the package» im Protokoll des Jobs «release package (build)» vergleichen: Die Werte müssen gleich sein. Weicht etwas ab: nicht veröffentlichen (Abschnitt 7).
+Alle vier Dateien müssen «OK» melden. Die Klammern lassen die Shell im Klon, wo Schritt 6 weitergeht. Unter Windows in PowerShell `Get-FileHash -Algorithm SHA256 <Datei>` für jede Datei mit `SHA256SUMS` vergleichen (Gross- und Kleinschreibung der Hex-Zeichen spielt keine Rolle). Zusätzlich `SHA256SUMS` mit der Ausgabe des Schritts «Verify the checksums of the package» im Protokoll des Jobs «release package (build)» vergleichen: Die Werte müssen gleich sein. Weicht etwas ab: nicht veröffentlichen (Abschnitt 7).
 
 ### Schritt 6: Tag setzen und Pre-Release erstellen
 
@@ -156,17 +156,21 @@ test "$(git cat-file -t v0.1.0-beta.1)" = tag &&
 
 Neu gepusht ist der Tag, wenn `git push` «[new tag]» meldet; «Everything up-to-date» heisst, dass genau dieser Tag schon auf GitHub liegt. Gibt der Befehl nichts oder nur einen Fehler aus, hat er nichts gepusht. Ob der Tag auf GitHub liegt und stimmt, zeigen die beiden Tag-Abfragen aus Variante B, Schritt 3 (`tag` und `<SHA>`). Ein gepushter Tag wird nie verschoben oder gelöscht.
 
-Ohne lokalen Klon geht dasselbe über REST, mit `GH_REPO` wie zu Beginn von Schritt 4 (sonst füllt `gh` die Platzhalter `{owner}` und `{repo}` nur im Klon): zuerst das Tag-Objekt, dann die Referenz darauf. Die zweite Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`, und die dritte `<SHA>`:
+Ohne lokalen Klon geht dasselbe über REST, mit `GH_REPO` wie zu Beginn von Schritt 4 (sonst füllt `gh` die Platzhalter `{owner}` und `{repo}` nur im Klon): zuerst das Tag-Objekt, dann die Referenz darauf. Die Referenz entsteht nur, wenn das neue Tag-Objekt `v0.1.0-beta.1` heisst und auf `<SHA>` zeigt. Ihre Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`, und die letzte Abfrage muss `<SHA>` ausgeben:
 
 ```bash
-gh api --method POST "repos/{owner}/{repo}/git/tags" \
+TAG_OBJEKT=$(gh api --method POST "repos/{owner}/{repo}/git/tags" \
   -f tag=v0.1.0-beta.1 -f object=<SHA> -f type=commit \
   -f message="Gateway AI 0.1.0-beta.1 (Beta)" \
-  -f 'tagger[name]=<Rolle>' -f 'tagger[email]=<Adresse>' --jq '.sha'
-gh api --method POST "repos/{owner}/{repo}/git/refs" \
-  -f ref=refs/tags/v0.1.0-beta.1 -f sha=<SHA_DES_TAG_OBJEKTS> --jq '.object.type'
+  -f 'tagger[name]=<Rolle>' -f 'tagger[email]=<Adresse>' --jq '.sha')
+test "$(gh api "repos/{owner}/{repo}/git/tags/$TAG_OBJEKT" \
+    --jq '.tag + " " + .object.type + " " + .object.sha')" = "v0.1.0-beta.1 commit <SHA>" &&
+  gh api --method POST "repos/{owner}/{repo}/git/refs" \
+    -f ref=refs/tags/v0.1.0-beta.1 -f sha="$TAG_OBJEKT" --jq '.object.type'
 gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'
 ```
+
+Gibt der mittlere Befehl nichts aus, ist keine Referenz entstanden: nicht weitermachen. Ein Tag-Objekt ohne Referenz ist kein Tag; es bleibt unsichtbar und stört nicht.
 
 **2. Release-Text aus dem geprüften Commit holen.** Der Text stammt so aus demselben Commit wie das Paket, unabhängig davon, welcher Branch im Klon ausgecheckt ist und ob dort Änderungen liegen. Im Klon:
 
@@ -271,7 +275,7 @@ Jeder Workflow läuft mit einem Token, das nur den Inhalt des Repositorys lesen 
 
 Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten-Gate Abschnitt 9): eigener PR mit Label `review:security`, Begründung, Ticket, Security-Review und Freigabe durch zwei Menschen. Zudem setzen nach Handbuch 12.3 nur Menschen Tags, und Agenten erstellen weder Tags noch Releases (Handbuch 15.2). Deshalb baut und prüft der Workflow das Paket, und ein Mensch veröffentlicht es.
 
-**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 im Auftrag des Owners aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Kann der Agent keinen Tag setzen (am 20.12.2026 lehnte GitHub seinen Push ab), setzt der Owner den annotierten Tag selbst (Schritt 6, Teil 1). Danach erstellt der Agent das Pre-Release und prüft es (übriger Schritt 6 und Schritt 7). Lehnt GitHub auch das ab, führt der Owner die Schritte 4 bis 7 selbst aus. Für `0.1.0-beta.1` sind `<SHA>` der Merge-Commit `74095068f7734de4898de74fd991462344902345` und `<RUN_ID>` der Lauf `50083325526`. Bricht dabei etwas ab, gilt der Rat des Hilfsskripts, das der Integrator dem Owner dafür gibt. Zum Löschen rät es höchstens bei einem Entwurf, den es selbst als falsch meldet, nie bei einem Tag, einem veröffentlichten Release oder einer Datei darin. Hilft der Rat nicht weiter, geht die Ausgabe an den Integrator; wie es nach Abschnitt 7 weitergeht, entscheiden Owner und Integrator gemeinsam. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
+**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 im Auftrag des Owners aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Kann der Agent keinen Tag setzen (am 20.12.2026 lehnte GitHub seinen Push ab), setzt der Owner den annotierten Tag selbst (Schritt 6, Teil 1). Danach erstellt der Agent das Pre-Release und prüft es (übriger Schritt 6 und Schritt 7). Lehnt GitHub auch das ab, führt der Owner die Schritte 4 bis 7 selbst aus. Für `0.1.0-beta.1` sind `<SHA>` der Merge-Commit `74095068f7734de4898de74fd991462344902345` und `<RUN_ID>` der Lauf `50083325526`. Bricht beim Owner etwas ab, gilt der Rat des Hilfsskripts, das der Integrator dem Owner dafür gibt (es liegt nicht im Repository). Zum Löschen rät es höchstens bei einem Entwurf, den es selbst als falsch meldet, nie bei einem Tag, einem veröffentlichten Release oder einer Datei darin. Hilft der Rat nicht weiter, geht die Ausgabe an den Integrator. Bricht der Agent in seinem Teil ab, löscht er höchstens einen eigenen Entwurf, den sein Skript als falsch meldet; am Tag und am veröffentlichten Release ändert er nichts und gibt die Ausgabe dem Owner. In beiden Fällen entscheiden Owner und Integrator gemeinsam, wie es nach Abschnitt 7 weitergeht. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
 
 ## 6. Regeln
 

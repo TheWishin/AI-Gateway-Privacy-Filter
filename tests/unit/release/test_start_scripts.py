@@ -204,10 +204,25 @@ def test_both_start_scripts_make_uv_use_its_own_python_before_uv_sync() -> None:
 # hold only plain lines: blank, ``rem``, ``set "NAME=value"``, the one-line note on the first start,
 # ``uv sync`` and its error check. A block, a label or a goto could skip the settings on later
 # starts. CI would not notice: its second start runs without the variables a tester may have set.
+# Before the first setting come only plain lines and the checks of the folder and of uv, whose
+# gotos lead to an error message. Only the start line runs gateway-start.
 CMD_SETTING = re.compile(r'\s*set "([A-Z_]+)=')
+CMD_FIRST_START_NOTE = re.compile(
+    r'if not exist "\.venv\\Scripts\\gateway-start\.exe" echo [^%!^&|<>()]*'
+)
 CMD_SETTINGS_LINE = re.compile(
-    r'|rem [^%!^]*|set "[A-Z_]+=[^"%!]*"'
-    r'|if not exist "\.venv\\Scripts\\gateway-start\.exe" echo [^%!^&|<>()]*'
+    r'|rem [^%!^]*|set "[A-Z_]+=[^"%!]*"|' + CMD_FIRST_START_NOTE.pattern
+)
+CMD_BEFORE_SETTINGS = frozenset(
+    {
+        "@echo off",
+        "setlocal",
+        'pushd "%~dp0" || goto no_folder',
+        'if not exist "pyproject.toml" goto not_extracted',
+        'if not exist "uv.lock" goto not_extracted',
+        "where uv >nul 2>nul",
+        "if errorlevel 1 goto no_uv",
+    }
 )
 CMD_GATEWAY_START = '".venv\\Scripts\\gateway-start.exe" %*'
 
@@ -217,12 +232,23 @@ def test_start_cmd_applies_its_settings_on_every_start() -> None:
     text = START_CMD.read_bytes().decode("ascii")
     assert re.fullmatch(r"[ -~\n]*", text) is not None
     lines = text.split("\n")
+    # The note on the first start only names gateway-start; no other line may.
+    assert [
+        line
+        for line in lines
+        if "gateway-start" in line.lower() and CMD_FIRST_START_NOTE.fullmatch(line) is None
+    ] == [CMD_GATEWAY_START]
     start = lines.index(CMD_GATEWAY_START)
     first = min(
         index
         for index, line in enumerate(lines[:start])
         if (match := CMD_SETTING.match(line)) is not None and match.group(1) in WATCHED
     )
+    assert [
+        line
+        for line in lines[:first]
+        if line not in CMD_BEFORE_SETTINGS and CMD_SETTINGS_LINE.fullmatch(line) is None
+    ] == []
     allowed = {UV_SYNC, "if errorlevel 1 goto sync_failed"}
     assert [
         line
