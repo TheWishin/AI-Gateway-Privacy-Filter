@@ -2,7 +2,8 @@
 last-resort error envelope (D1-01).
 
 The access log contains method, route template, status, duration and request id only. Never
-paths with values, query strings, headers or bodies.
+paths with values, query strings, headers or bodies. A client that closes the connection while
+its request is read adds one line ``client_disconnected`` with the request id only.
 """
 
 from __future__ import annotations
