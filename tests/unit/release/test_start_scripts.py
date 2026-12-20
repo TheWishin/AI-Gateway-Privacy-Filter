@@ -232,21 +232,20 @@ def test_both_start_scripts_make_uv_use_its_own_python_before_uv_sync() -> None:
 
 
 # From the first line that sets a watched variable up to the start of Gateway AI, starten.cmd may
-# hold only plain lines: blank, ``rem``, ``set "NAME=value"``, the one-line note on the first start,
-# ``uv sync`` and, right after it, its error check. A block, a label or a goto could skip the
-# settings on later starts. CI would not notice: its second start runs without the variables a
-# tester may have set. Before the first setting come, besides blank and ``rem`` lines, exactly the
-# commands of CMD_BEFORE_SETTINGS in this order: ``setlocal`` and the checks of the folder and of
-# uv, whose gotos lead to an error message. Only the start line runs gateway-start, and exactly the
-# lines of CMD_AFTER_START follow it, so a failed start ends at ``:failed`` with ``pause``.
+# hold, besides blank and ``rem`` lines, only the watched settings (in any order, each once with its
+# value) and, in this order, the one-line note on the first start, ``uv sync`` and right after it
+# its error check. A block, a label, a goto or a further setting could change later starts. CI
+# would not notice: its second start runs without the variables a tester may have set. Before the
+# first setting come, besides blank and ``rem`` lines, exactly the commands of CMD_BEFORE_SETTINGS
+# in this order: ``setlocal`` and the checks of the folder and of uv, whose gotos lead to an error
+# message. Only the start line runs gateway-start, and exactly the lines of CMD_AFTER_START follow
+# it, so a failed start ends at ``:failed`` with ``pause``.
 CMD_SETTING = re.compile(r'\s*set "([A-Z_]+)=')
 CMD_COMMENT = re.compile(r"|rem [^%!^]*")
 CMD_FIRST_START_NOTE = re.compile(
     r'if not exist "\.venv\\Scripts\\gateway-start\.exe" echo [^%!^&|<>()]*'
 )
-CMD_SETTINGS_LINE = re.compile(
-    CMD_COMMENT.pattern + r'|set "[A-Z_]+=[^"%!]*"|' + CMD_FIRST_START_NOTE.pattern
-)
+CMD_AFTER_SETTINGS = (UV_SYNC, "if errorlevel 1 goto sync_failed")
 CMD_BEFORE_SETTINGS = (
     "@echo off",
     "setlocal",
@@ -288,12 +287,15 @@ def test_start_cmd_applies_its_settings_on_every_start() -> None:
     assert [line for line in lines[:first] if CMD_COMMENT.fullmatch(line) is None] == list(
         CMD_BEFORE_SETTINGS
     )
-    allowed = {UV_SYNC, "if errorlevel 1 goto sync_failed"}
-    assert [
+    others = [
         line
         for line in lines[first:start]
-        if line not in allowed and CMD_SETTINGS_LINE.fullmatch(line) is None
-    ] == []
+        if CMD_COMMENT.fullmatch(line) is None
+        and ((match := CMD_SETTING.match(line)) is None or match.group(1) not in WATCHED)
+    ]
+    assert len(others) == 1 + len(CMD_AFTER_SETTINGS)
+    assert CMD_FIRST_START_NOTE.fullmatch(others[0]) is not None
+    assert others[1:] == list(CMD_AFTER_SETTINGS)
     # Without the check right after it, a failed uv sync would go on to the start.
     assert lines[lines.index(UV_SYNC) + 1] == "if errorlevel 1 goto sync_failed"
     # Each watched variable once, with the value the start needs: a second line would override
