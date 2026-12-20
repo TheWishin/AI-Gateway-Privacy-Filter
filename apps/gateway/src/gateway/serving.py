@@ -23,6 +23,8 @@ listener needs about 0.3 ms for them, and a further stop signal in that moment c
 ``GatewayServer.handle_exit`` repeats what uvicorn 0.55 does for a signal, and ``serve`` relies on
 uvicorn putting back the handlers and raising the noted signals again. A test in
 ``test_serving.py`` pins that code of uvicorn, so that a newer uvicorn is checked against it.
+Checked is only the version in ``uv.lock``: ``apps/gateway/pyproject.toml`` still allows
+``uvicorn>=0.32``, and every way of installing Gateway AI uses the lockfile.
 Imported by ``gateway.main.run`` only after ``disable_core_dumps``, because it imports uvicorn
 (INV-20).
 """

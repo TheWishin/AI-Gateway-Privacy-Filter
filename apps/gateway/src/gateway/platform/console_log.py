@@ -11,13 +11,23 @@ one from ``logging.basicConfig`` on the root logger) behind a queue. A logging c
 record into the queue; a thread of its own writes it to the stream. A selection then holds only
 the output in the window, and the lines appear once it ends. Format and order of the lines stay
 as before: the queue handler formats nothing but the message, the moved handler formats the
-line as it did. For the root logger, Python warnings take the same way while the queue is active
-(``logging.captureWarnings``, which the gateway turns on nowhere else).
+line as it did. The copy that waits in the queue keeps only the attributes every log record has,
+no extra field: the console format uses none, and a field such as the HTTP method of
+``request_done`` is chosen by the client, so it would decide how much a waiting record takes.
+
+For the root logger, Python warnings take the same way while the queue is active, as ADR-019 E4
+Nr. 4 and LR-08 require of the exception bridge: one record ``python_warning`` on the logger
+``py.warnings`` with the qualified warning class as field ``exc_type``; text, file path, line
+number and source line of the warning are dropped. Only Python's own ``warnings.showwarning``,
+which would write the whole warning to the window itself, is replaced; a hook installed on
+purpose before stays in place. ``ConsoleQueue.close`` puts Python's hook back.
 
 The queue holds at most ``MAX_PENDING`` records. Beyond that, new records are dropped and
-counted. Once there is room again, a record ``console_lines_dropped`` with the field ``count``
-reports how many; ``ConsoleQueue.close`` reports drops that were not reported yet. Like every
-log event of the gateway, the line shows the event name; the number is only in the field.
+counted. Once there is room for the report and the next record, a record
+``console_lines_dropped`` with the field ``count`` reports how many, so a window that writes
+more slowly than records arrive still gets the real lines first; ``ConsoleQueue.close`` reports
+drops that were not reported yet. Like every log event of the gateway, the line shows the event
+name; the number is only in the field.
 
 ``queue_console_log`` and ``ConsoleQueue.close`` attach the new handlers before they remove the
 old ones, so a record logged at that moment can appear twice, but none is lost. ``close`` then
@@ -33,18 +43,35 @@ from __future__ import annotations
 import logging
 import logging.handlers
 import queue
+import re
 import threading
+import warnings
 from dataclasses import dataclass, field
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
-#: Records waiting for the stream at most. Measured, a ``request_done`` record takes 600 to 800
-#: bytes in the queue, so a full queue stays below 10 MB, however long a selection holds the
-#: window.
+if TYPE_CHECKING:
+    from typing import TextIO
+
+#: Records waiting for the stream at most. Measured with records shaped like ``request_done``, a
+#: record takes about 600 bytes in the queue, whatever the client sent (extra fields are left out,
+#: see ``_BoundedQueueHandler.prepare``): a full queue holds about 6 MB, and the process grows by
+#: about 7 MB, however long a selection holds the window.
 MAX_PENDING: Final = 10_000
 #: Log event once records were dropped because the queue was full (field ``count``).
 CONSOLE_LINES_DROPPED: Final = "console_lines_dropped"
+#: Log event for a Python warning while the queue is active (field ``exc_type``, LR-08).
+PYTHON_WARNING: Final = "python_warning"
+#: Attributes that every log record has, and ``message``, which ``QueueHandler.prepare`` sets.
+#: The copy that waits in the queue keeps only these.
+KEPT_ATTRIBUTES: Final = frozenset(vars(logging.makeLogRecord({}))) | {"message"}
+#: Field F24 of the log rules (``exc_type``): a qualified class name.
+_EXC_TYPE: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,119}")
+#: Python's own ``warnings.showwarning``, which writes the whole warning to stderr. ``gateway.main``
+#: imports this module before anything could replace it.
+_PYTHON_SHOWWARNING: Final = warnings.showwarning
 
 logger = logging.getLogger("gateway.platform.console_log")
+warnings_logger = logging.getLogger("py.warnings")
 
 
 class _BoundedQueueHandler(logging.handlers.QueueHandler):
@@ -53,12 +80,21 @@ class _BoundedQueueHandler(logging.handlers.QueueHandler):
     After ``finish``, it writes each record to the moved handlers itself.
     """
 
-    def __init__(self, records: queue.SimpleQueue[logging.LogRecord], max_pending: int) -> None:
+    def __init__(
+        self, records: queue.SimpleQueue[logging.LogRecord | None], max_pending: int
+    ) -> None:
         super().__init__(records)
         self._records = records
         self._max_pending = max_pending
         self._direct: tuple[logging.Handler, ...] | None = None
         self.dropped = 0
+
+    def prepare(self, record: logging.LogRecord) -> logging.LogRecord:
+        """The copy for the queue: message formatted as before, without extra fields."""
+        prepared = super().prepare(record)
+        return logging.makeLogRecord(
+            {key: value for key, value in vars(prepared).items() if key in KEPT_ATTRIBUTES}
+        )
 
     def enqueue(self, record: logging.LogRecord) -> None:
         # Runs under the handler lock (logging.Handler.handle): one record at a time. qsize may
@@ -66,7 +102,8 @@ class _BoundedQueueHandler(logging.handlers.QueueHandler):
         if self._direct is not None:
             _write(self._direct, record)
             return
-        if self.dropped and self._records.qsize() < self._max_pending:
+        # The report only once the record fits behind it, so that real lines go first.
+        if self.dropped and self._records.qsize() < self._max_pending - 1:
             self._records.put_nowait(dropped_record(self.dropped))
             self.dropped = 0
         if self._records.qsize() < self._max_pending:
@@ -88,7 +125,9 @@ class _BoundedQueueHandler(logging.handlers.QueueHandler):
                     record = self._records.get_nowait()
                 except queue.Empty:
                     break
-                _write(handlers, record)
+                # The end mark of the listener is still here if its thread ended before it.
+                if record is not None:
+                    _write(handlers, record)
             if self.dropped:
                 _write(handlers, dropped_record(self.dropped))
                 self.dropped = 0
@@ -117,6 +156,24 @@ def dropped_record(count: int) -> logging.LogRecord:
     )
 
 
+def log_warning(  # noqa: PLR0917 - the signature of warnings.showwarning
+    message: Warning | str,
+    category: type[Warning],
+    filename: str,
+    lineno: int,
+    file: TextIO | None = None,
+    line: str | None = None,
+) -> None:
+    """``warnings.showwarning`` while the queue is active: logs the warning class, nothing else.
+
+    Text, file path, line number and source line of the warning are dropped (LR-08), also when
+    the caller names a file to write to.
+    """
+    name = f"{getattr(category, '__module__', '')}.{getattr(category, '__qualname__', '')}"
+    extra = {"exc_type": name} if _EXC_TYPE.fullmatch(name) else None
+    warnings_logger.warning(PYTHON_WARNING, extra=extra)
+
+
 @dataclass(frozen=True, slots=True)
 class ConsoleQueue:
     """The handlers behind the queue; ``close`` puts them back."""
@@ -125,7 +182,7 @@ class ConsoleQueue:
     moved: tuple[logging.Handler, ...]
     handler: _BoundedQueueHandler
     listener: logging.handlers.QueueListener
-    captures_warnings: bool
+    takes_warnings: bool
     closed: threading.Event = field(default_factory=threading.Event, repr=False, compare=False)
 
     def close(self) -> None:
@@ -139,8 +196,8 @@ class ConsoleQueue:
         for moved in self.moved:
             self.target.addHandler(moved)
         self.target.removeHandler(self.handler)
-        if self.captures_warnings:
-            logging.captureWarnings(False)
+        if self.takes_warnings and warnings.showwarning is log_warning:
+            warnings.showwarning = _PYTHON_SHOWWARNING
         # Writes every record that entered the queue before the listener's end mark; waits while
         # a selection holds the window.
         self.listener.stop()
@@ -164,7 +221,7 @@ def queue_console_log(
     )
     if not streams:
         return None
-    records: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
+    records: queue.SimpleQueue[logging.LogRecord | None] = queue.SimpleQueue()
     listener = logging.handlers.QueueListener(records, *streams, respect_handler_level=True)
     listener.start()
     handler = _BoundedQueueHandler(records, max_pending)
@@ -172,7 +229,7 @@ def queue_console_log(
     target.addHandler(handler)
     for stream in streams:
         target.removeHandler(stream)
-    captures_warnings = target is logging.getLogger()
-    if captures_warnings:
-        logging.captureWarnings(True)
-    return ConsoleQueue(target, streams, handler, listener, captures_warnings)
+    takes_warnings = target is logging.getLogger() and warnings.showwarning is _PYTHON_SHOWWARNING
+    if takes_warnings:
+        warnings.showwarning = log_warning
+    return ConsoleQueue(target, streams, handler, listener, takes_warnings)

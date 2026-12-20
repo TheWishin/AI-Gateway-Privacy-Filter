@@ -4,22 +4,25 @@ A selection in the Windows console blocks every write to the window. ``GatedStre
 window: its ``write`` waits until the gate opens. Should a logging call ever write to the stream
 itself again, the stream notes it instead of waiting, so the tests fail at once and not after the
 gate timeout. Each test uses a logger of its own, so the root logger stays untouched, except in
-the test for warnings. pytest also attaches its capture handlers to a logger that does not
+the tests for warnings. pytest also attaches its capture handlers to a logger that does not
 propagate; the tests therefore compare the handler list with the list before the queue, not with
 a fixed list.
 """
 
 from __future__ import annotations
 
+import inspect
 import io
 import itertools
 import logging
 import queue
+import re
 import threading
 import time
 import warnings
 from collections.abc import Iterator
 
+import gateway.main
 import pytest
 from gateway.platform import console_log
 from gateway.platform.console_log import CONSOLE_LINES_DROPPED, queue_console_log
@@ -77,6 +80,66 @@ def stream_handler(stream: io.StringIO, fmt: str = FORMAT) -> logging.StreamHand
     handler = logging.StreamHandler(stream)
     handler.setFormatter(logging.Formatter(fmt, defaults={"count": "-"}))
     return handler
+
+
+class RecordingHandler(logging.Handler):
+    """Keeps the records as the logging call made them; not a plain ``StreamHandler``."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+class RecordingFormatter(logging.Formatter):
+    """Formats as usual and keeps each record it formatted, the copy from the queue."""
+
+    def __init__(self, fmt: str) -> None:
+        super().__init__(fmt)
+        self.records: list[logging.LogRecord] = []
+
+    def format(self, record: logging.LogRecord) -> str:
+        self.records.append(record)
+        return super().format(record)
+
+
+#: Attributes every log record has; anything else came in through ``extra``.
+STANDARD_ATTRIBUTES = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime"}
+
+
+def extra_fields(record: logging.LogRecord) -> dict[str, object]:
+    return {key: value for key, value in vars(record).items() if key not in STANDARD_ATTRIBUTES}
+
+
+class PermitStream(io.StringIO):
+    """A window that writes one line per permit, like one that writes more slowly than needed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.permits = threading.Semaphore(0)
+        self.attempts = 0
+        self.attempted = threading.Condition()
+
+    def write(self, text: str) -> int:
+        with self.attempted:
+            self.attempts += 1
+            self.attempted.notify_all()
+        if not self.permits.acquire(timeout=GATE_TIMEOUT_SECONDS):
+            raise TimeoutError("no permit to write")
+        return super().write(text)
+
+    def wait_for_attempts(self, count: int) -> None:
+        with self.attempted:
+            assert self.attempted.wait_for(lambda: self.attempts >= count, GATE_TIMEOUT_SECONDS)
+
+
+def wait_for_lines(stream: io.StringIO, count: int) -> None:
+    deadline = time.monotonic() + GATE_TIMEOUT_SECONDS
+    while stream.getvalue().count("\n") < count and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert stream.getvalue().count("\n") >= count
 
 
 def test_logging_call_does_not_wait_for_a_held_stream(log: logging.Logger) -> None:
@@ -185,6 +248,92 @@ def test_close_reports_drops_that_were_not_reported_yet(log: logging.Logger) -> 
         f"WARNING {CONSOLE_LINES_DROPPED} 2",
     ]
     assert console.handler.dropped == 0
+
+
+def test_a_slow_window_gets_the_real_lines_before_the_report(log: logging.Logger) -> None:
+    """With one free place, the next record goes in; the report waits until both fit."""
+    stream = PermitStream()
+    log.addHandler(stream_handler(stream, "%(levelname)s %(message)s %(count)s"))
+    console = queue_console_log(log, max_pending=3)
+    assert console is not None
+    try:
+        log.info("r1")
+        stream.wait_for_attempts(1)  # r1 is out of the queue, at the window
+        for number in range(2, 7):
+            log.info("r%d", number)  # r2 to r4 fit, r5 and r6 are dropped
+        assert console.handler.dropped == 2
+        stream.permits.release()  # r1 is written, r2 leaves the queue and waits at the window
+        stream.wait_for_attempts(2)
+        log.info("r7")  # one free place: r7 goes in, the report waits
+        log.info("r8")  # full again: dropped
+        assert console.handler.dropped == 3
+        stream.permits.release(100)
+        wait_for_lines(stream, 5)  # r1 to r4 and r7: the queue is empty
+        log.info("after")
+    finally:
+        stream.permits.release(100)
+        console.close()
+    assert stream.getvalue().splitlines() == [
+        "INFO r1 -",
+        "INFO r2 -",
+        "INFO r3 -",
+        "INFO r4 -",
+        "INFO r7 -",
+        f"WARNING {CONSOLE_LINES_DROPPED} 3",
+        "INFO after -",
+    ]
+
+
+def test_close_skips_the_end_mark_of_a_listener_that_has_ended(log: logging.Logger) -> None:
+    """If the listener thread ended early, its end mark is still in the queue at ``close``."""
+    stream = GatedStream()
+    log.addHandler(stream_handler(stream, "%(levelname)s %(message)s %(count)s"))
+    console = queue_console_log(log, max_pending=3)
+    assert console is not None
+    try:
+        log.info("r1")
+        wait_at_gate(stream)  # r1 is out of the queue, at the gate
+        console.listener.enqueue_sentinel()  # the listener thread ends right after r1
+        log.info("r2")  # r2 and r3 wait behind that end mark, nobody takes them
+        log.info("r3")
+        log.info("r4")  # dropped: the end mark takes a place
+    finally:
+        stream.gate.set()
+        console.close()  # puts a second end mark behind r3
+    assert stream.getvalue().splitlines() == [
+        "INFO r1 -",
+        "INFO r2 -",
+        "INFO r3 -",
+        f"WARNING {CONSOLE_LINES_DROPPED} 1",
+    ]
+
+
+def test_the_queue_keeps_no_extra_fields(log: logging.Logger) -> None:
+    """A field chosen by the client, here a long HTTP method, does not wait in the queue."""
+    stream = io.StringIO()
+    formatter = RecordingFormatter(FORMAT)
+    direct = logging.StreamHandler(stream)
+    direct.setFormatter(formatter)
+    log.addHandler(direct)
+    console = queue_console_log(log)
+    assert console is not None
+    try:
+        log.info("request_done", extra={"method": "X" * 15_000, "request_id": "synthetic"})
+    finally:
+        console.close()
+    assert stream.getvalue() == f"INFO {log.name} request_done\n"
+    [record] = formatter.records
+    assert extra_fields(record) == {}
+
+
+def test_the_gateway_console_format_uses_no_extra_field() -> None:
+    """The queue keeps no extra field, so the console format of ``gateway.main`` uses none."""
+    formats = re.findall(r'format="([^"]*)"', inspect.getsource(gateway.main.run))
+    assert formats, "no console format found in gateway.main.run"
+    for fmt in formats:
+        used = set(re.findall(r"%\((\w+)\)", fmt))
+        assert used
+        assert used <= console_log.KEPT_ATTRIBUTES | {"asctime"}
 
 
 class SwitchingLogger(logging.Logger):
@@ -389,11 +538,14 @@ def test_only_plain_stream_handlers_move(log: logging.Logger) -> None:
     assert log.handlers == before
 
 
-def test_root_logger_queues_python_warnings_too() -> None:
+def test_root_logger_logs_python_warnings_without_their_text() -> None:
+    """While the queue is active, a warning is one record with its class only (LR-08)."""
     root = logging.getLogger()
     stream = io.StringIO()
     direct = stream_handler(stream, "%(levelname)s %(name)s %(message)s")
+    recording = RecordingHandler()  # not a plain StreamHandler: it stays at the root logger
     root.addHandler(direct)
+    root.addHandler(recording)
     showwarning = warnings.showwarning
     console = None
     try:
@@ -401,21 +553,90 @@ def test_root_logger_queues_python_warnings_too() -> None:
         assert console is not None
         assert console.handler in root.handlers
         assert direct not in root.handlers
+        assert warnings.showwarning is console_log.log_warning
         with warnings.catch_warnings():
             warnings.simplefilter("always")
-            warnings.warn("synthetic warning", UserWarning, stacklevel=1)
+            warnings.warn("synthetic warning text", UserWarning, stacklevel=1)
     finally:
         # Also when an assertion fails: the root logger and warnings stay as they were.
         if console is not None:
             console.close()
         root.removeHandler(direct)
+        root.removeHandler(recording)
     assert console is not None
-    assert "WARNING py.warnings" in stream.getvalue()
-    assert "UserWarning: synthetic warning" in stream.getvalue()
+    warning_lines = [line for line in stream.getvalue().splitlines() if "py.warnings" in line]
+    assert warning_lines == [f"WARNING py.warnings {console_log.PYTHON_WARNING}"]
+    assert "synthetic warning text" not in stream.getvalue()
+    assert "test_console_log" not in stream.getvalue()  # neither the file nor its source line
+    [record] = [record for record in recording.records if record.name == "py.warnings"]
+    assert record.getMessage() == console_log.PYTHON_WARNING
+    assert extra_fields(record) == {"exc_type": "builtins.UserWarning"}
     assert console.handler not in root.handlers
-    # close() switches the capture off again, so warnings take their old way.
+    # close() puts Python's hook back, so warnings take their old way.
     assert warnings.showwarning is showwarning
-    assert logging._warnings_showwarning is None  # type: ignore[attr-defined]
+
+
+def test_a_warning_hook_installed_before_stays_in_place() -> None:
+    """Only Python's own hook is replaced; a hook installed on purpose keeps the warnings."""
+    root = logging.getLogger()
+    stream = io.StringIO()
+    direct = stream_handler(stream)
+    root.addHandler(direct)
+    seen: list[type[Warning]] = []
+
+    def own_hook(  # noqa: PLR0917 - the signature of warnings.showwarning
+        message: Warning | str,
+        category: type[Warning],
+        filename: str,
+        lineno: int,
+        file: object = None,
+        line: str | None = None,
+    ) -> None:
+        seen.append(category)
+
+    console = None
+    with warnings.catch_warnings():
+        warnings.showwarning = own_hook
+        try:
+            console = queue_console_log()
+            assert console is not None
+            assert not console.takes_warnings
+            assert warnings.showwarning is own_hook
+            warnings.simplefilter("always")
+            warnings.warn("synthetic", UserWarning, stacklevel=1)
+        finally:
+            if console is not None:
+                console.close()
+            root.removeHandler(direct)
+        assert warnings.showwarning is own_hook
+    assert seen == [UserWarning]
+    assert "py.warnings" not in stream.getvalue()
+
+
+def test_a_warning_class_that_is_no_qualified_name_is_logged_without_it(
+    log: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``exc_type`` only takes a qualified class name (field F24); anything else is left out."""
+    recording = RecordingHandler()
+    log.addHandler(recording)
+    monkeypatch.setattr(console_log, "warnings_logger", log)
+
+    def local_class() -> type[Warning]:
+        class Local(UserWarning):
+            pass
+
+        return Local
+
+    console_log.log_warning("synthetic", local_class(), "synthetic.py", 1)
+    console_log.log_warning("synthetic", DeprecationWarning, "synthetic.py", 2)
+    assert [record.getMessage() for record in recording.records] == [
+        console_log.PYTHON_WARNING,
+        console_log.PYTHON_WARNING,
+    ]
+    assert [extra_fields(record) for record in recording.records] == [
+        {},
+        {"exc_type": "builtins.DeprecationWarning"},
+    ]
 
 
 def test_a_second_close_does_nothing(log: logging.Logger) -> None:

@@ -6,7 +6,7 @@ Alle nennenswerten Änderungen an Gateway AI. Versionen folgen [Semantic Version
 
 ### Behoben
 
-- Windows: Ein Klick ins Fenster von Gateway AI (eine Markierung in der klassischen Konsole) hält Gateway AI nach dem Start nicht mehr an. Bis Esc pausiert nur die Ausgabe im Fenster; die Konsole im Browser funktioniert weiter. Dazu laufen die Meldungen über eine Warteschlange. Das hilft überall, wo die Ausgabe stockt, auch bei einer vollen Pipe unter Linux und macOS. Stockt sie sehr lange, hält die Warteschlange höchstens 10 000 Meldungen; weitere fallen weg, und danach meldet das die Zeile `console_lines_dropped`. Die Meldungen des Webservers (uvicorn) haben jetzt dasselbe Format wie die übrigen.
+- Windows: Ein Klick ins Fenster von Gateway AI (eine Markierung in der klassischen Konsole) hält Gateway AI nach dem Start nicht mehr an. Bis Esc pausiert nur die Ausgabe im Fenster; die Konsole im Browser funktioniert weiter. Dazu laufen die Meldungen über eine Warteschlange. Das hilft überall, wo die Ausgabe stockt, auch bei einer vollen Pipe unter Linux und macOS. Stockt sie sehr lange, hält die Warteschlange höchstens 10 000 Meldungen; weitere fallen weg, und danach meldet das die Zeile `console_lines_dropped`. Die Meldungen des Webservers (uvicorn) haben jetzt dasselbe Format wie die übrigen. Eine Python-Warnung erscheint während des Betriebs nur noch als Zeile `python_warning`, ohne ihren Text.
 
 ## 0.1.0-beta.1 (2026-12-17)
 
