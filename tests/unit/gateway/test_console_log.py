@@ -738,21 +738,28 @@ def test_a_warning_while_close_writes_the_pending_lines_is_logged_by_its_class()
 
 
 def test_a_warning_with_a_file_of_its_own_is_logged_without_writing_to_it(
-    log: logging.Logger, monkeypatch: pytest.MonkeyPatch
+    log: logging.Logger, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    """``log_warning`` writes nothing to a file the caller names; the record has only the class."""
+    """``log_warning`` writes nothing to a file the caller names; the record has only the class.
+
+    pytest records the warnings of every test, so Python's own hook writes nothing there. The test
+    records them itself: a warning handed on to that hook shows up, as does any write to stderr.
+    """
     recording = RecordingHandler()
     log.addHandler(recording)
     monkeypatch.setattr(console_log, "warnings_logger", log)
     file = io.StringIO()
-    console_log.log_warning(
-        "synthetic canary text",
-        UserWarning,
-        "canary_path.py",
-        7,
-        file=file,
-        line="canary source line",
-    )
+    with warnings.catch_warnings(record=True) as shown:
+        console_log.log_warning(
+            "synthetic canary text",
+            UserWarning,
+            "canary_path.py",
+            7,
+            file=file,
+            line="canary source line",
+        )
+    assert shown == []
+    assert capfd.readouterr() == ("", "")
     assert file.getvalue() == ""
     [record] = recording.records
     assert record.getMessage() == console_log.PYTHON_WARNING
