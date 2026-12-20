@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an Gateway AI. Versionen folgen [Semantic Version
 
 ## Unveröffentlicht
 
+### Sicherheit
+
+- Ist auf dem Rechner die Variable `SSLKEYLOGFILE` gesetzt, schreibt Gateway AI die TLS-Sitzungsschlüssel der Verbindungen zu den Providern nicht mehr in diese Datei. Bisher übernahm Python die Variable trotz `trust_env=False`; wer die Datei lesen konnte, hätte mitgeschnittenen Verkehr samt API-Schlüssel entschlüsseln können.
+
 ## 0.1.0-beta.1 (2026-12-17)
 
 Erste Beta zum Ausprobieren auf dem eigenen Rechner, nur mit erfundenen Daten und nicht für den produktiven Einsatz. Anleitung: [docs/beta/testanleitung.md](docs/beta/testanleitung.md), Release-Hinweise: [docs/beta/release-notes-0.1.0-beta.1.md](docs/beta/release-notes-0.1.0-beta.1.md).

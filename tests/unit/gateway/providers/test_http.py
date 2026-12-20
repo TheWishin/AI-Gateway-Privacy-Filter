@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 import socket
 import ssl
 import time
@@ -324,9 +325,12 @@ def test_outbound_request_repr_hides_headers_and_body() -> None:
 # --- Client factory -----------------------------------------------------------------------------
 
 
-def test_factory_hardening_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_factory_hardening_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
     monkeypatch.setenv("SSL_CERT_FILE", "/nonexistent/ca.pem")
+    monkeypatch.setenv("SSLKEYLOGFILE", str(tmp_path / "keys.log"))
     with build_http_client(timeout_s=12.0) as client:
         assert client.follow_redirects is False
         assert client.trust_env is False
@@ -339,6 +343,7 @@ def test_factory_hardening_settings(monkeypatch: pytest.MonkeyPatch) -> None:
         context = client._transport._pool._ssl_context  # type: ignore[attr-defined]
         assert context.verify_mode == ssl.CERT_REQUIRED
         assert context.check_hostname is True
+        assert context.keylog_filename is None
 
 
 def test_factory_short_deadline_caps_connect_timeout() -> None:
