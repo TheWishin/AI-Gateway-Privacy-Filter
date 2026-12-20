@@ -237,6 +237,11 @@ class GatewayMiddleware:
         is sent, including one of the app's own stream. It must also have arisen while no other
         exception was being handled (``__context__``): code that reads the body in an ``except``
         or ``finally`` block after a real failure must not turn that failure into a disconnect.
+        Python sets ``__context__`` each time the exception is raised while another one is being
+        handled, so a layer between this middleware and the route that re-raises it that way, as
+        Starlette's ``BaseHTTPMiddleware`` and its collapsing task group do, would turn every
+        disconnect into a failure (fail closed). The stack has no such layer; every case of
+        ``test_client_gone_mid_body_is_no_error`` would show one.
 
         Nothing is logged inside the ``except`` block: a failing log handler prints the
         exception being handled, message included (``--- Logging error ---``).
