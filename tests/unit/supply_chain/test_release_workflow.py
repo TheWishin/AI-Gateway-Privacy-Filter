@@ -367,11 +367,11 @@ def test_build_job_generates_the_sboms_like_the_gate_job() -> None:
 def test_smoke_jobs_start_the_built_package_on_four_runner_labels() -> None:
     assert set(jobs()) == {BUILD, *SMOKE_JOBS}
     # Each smoke job has its own runner label: macos-15 is Apple Silicon, macos-15-intel x86_64.
-    images = [image for _, image, _ in SMOKE_JOBS.values()]
-    assert len(set(images)) == len(images) == 4
-    for key, (_, image, archive_format) in SMOKE_JOBS.items():
+    labels = [label for _, label, _ in SMOKE_JOBS.values()]
+    assert len(set(labels)) == len(labels) == 4
+    for key, (_, label, archive_format) in SMOKE_JOBS.items():
         smoke = jobs()[key]
-        assert smoke["runs-on"] == image, key
+        assert smoke["runs-on"] == label, key
         assert smoke["needs"] == BUILD, key
         assert [action(step) for step in smoke["steps"]] == [
             "actions/checkout",

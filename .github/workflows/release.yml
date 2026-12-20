@@ -159,10 +159,10 @@ jobs:
   # and steps as smoke-macos (Apple Silicon). The runners differ in image, processor,
   # cores and memory. GitHub retires the macOS 15 image in fall 2027 and will no longer
   # support Intel on macOS after that (changelog of 2025-09-19). macos-26-intel has been
-  # generally available since 2026-02-26; that changelog names no end for it and does not
-  # withdraw the earlier notice. This job goes at the latest when Intel on macOS ends;
-  # whether it moves to macos-26-intel before that: docs/runbooks/beta-release.md,
-  # section 8.
+  # generally available since 2026-02-26 (changelog of that day), which names no end for
+  # it and does not withdraw the earlier notice. This job goes at the latest when Intel
+  # on macOS ends. Whether it moves to macos-26-intel before that: section 8 of
+  # docs/runbooks/beta-release.md.
   smoke-macos-intel:
     name: release smoke (macos intel)
     needs: build
