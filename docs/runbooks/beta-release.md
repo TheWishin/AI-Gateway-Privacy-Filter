@@ -170,7 +170,7 @@ test "$(gh api "repos/{owner}/{repo}/git/tags/$TAG_OBJEKT" \
 gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'
 ```
 
-Gibt der mittlere Befehl nichts aus, ist keine Referenz entstanden: nicht weitermachen. Ein Tag-Objekt ohne Referenz ist kein Tag; es bleibt unsichtbar und stört nicht.
+Gibt der mittlere Befehl nicht `tag` aus, sondern nichts oder einen Fehler: nicht weitermachen. Ob der Tag trotzdem auf GitHub liegt und stimmt, zeigen die beiden Tag-Abfragen aus Variante B, Schritt 3 (`tag` und `<SHA>`); die Referenz kann bestehen, auch wenn die Antwort auf ihr Anlegen verloren ging. Ein Tag-Objekt ohne Referenz ist kein Tag; es bleibt unsichtbar und stört nicht.
 
 **2. Release-Text aus dem geprüften Commit holen.** Der Text stammt so aus demselben Commit wie das Paket, unabhängig davon, welcher Branch im Klon ausgecheckt ist und ob dort Änderungen liegen. Im Klon:
 

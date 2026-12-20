@@ -122,6 +122,15 @@ def test_start_cmd_is_ascii_and_does_the_same_steps() -> None:
     targets = set(re.findall(r"\bgoto (\w+)", text))
     labels = set(re.findall(r"^:(\w+)$", text, flags=re.MULTILINE))
     assert targets == labels
+    # Each label once and in this order. cmd finds a label in any case and after leading blanks, so
+    # a second one with the same name could take over a goto.
+    assert [line for line in lines if line.lstrip(" \t,;=").startswith(":")] == [
+        ":no_folder",
+        ":not_extracted",
+        ":no_uv",
+        ":sync_failed",
+        ":failed",
+    ]
 
 
 def label_lines(text: str, label: str) -> list[str]:
@@ -133,11 +142,33 @@ def label_lines(text: str, label: str) -> list[str]:
 
 
 def test_start_cmd_messages() -> None:
+    # Only messages and the way to the end: the checks of the folder and of uv jump here before the
+    # settings, so a command here could start Gateway AI without them.
     text = START_CMD.read_text(encoding="ascii")
     assert label_lines(text, "no_folder") == [
         "echo Gateway AI kann den eigenen Ordner nicht oeffnen.",
         "echo Entpacken Sie das Archiv auf ein lokales Laufwerk, zum Beispiel in den Ordner "
         "Downloads, und starten Sie dort starten.cmd.",
+        "goto failed",
+    ]
+    assert label_lines(text, "not_extracted") == [
+        "echo Gateway AI ist nicht vollstaendig entpackt.",
+        "echo Entpacken Sie zuerst das ganze ZIP-Archiv: Rechtsklick auf die Datei, dann "
+        '"Alle extrahieren".',
+        "echo Starten Sie danach starten.cmd im entpackten Ordner.",
+        "goto failed",
+    ]
+    assert label_lines(text, "no_uv") == [
+        "echo Gateway AI braucht das Programm uv. Es ist auf diesem Rechner nicht installiert.",
+        "echo.",
+        "echo Installieren Sie uv in PowerShell mit:",
+        'echo   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"',
+        "echo oder mit:",
+        "echo   winget install --id=astral-sh.uv -e",
+        "echo.",
+        f"echo Anleitung: {UV_INSTALL_DOCS}",
+        "echo Oeffnen Sie nach der Installation ein neues Fenster und starten Sie starten.cmd "
+        "erneut.",
         "goto failed",
     ]
     assert label_lines(text, "sync_failed") == [
@@ -225,6 +256,11 @@ CMD_BEFORE_SETTINGS = frozenset(
     }
 )
 CMD_GATEWAY_START = '".venv\\Scripts\\gateway-start.exe" %*'
+CMD_WATCHED_VALUES = {
+    **dict.fromkeys((*beta_smoke.DROPPED_VARIABLES, *UV_CONFLICTS), ""),
+    "UV_PYTHON_PREFERENCE": "only-managed",
+    "UV_PYTHON": ">=3.12.4,<3.13",
+}
 
 
 def test_start_cmd_applies_its_settings_on_every_start() -> None:
@@ -255,6 +291,14 @@ def test_start_cmd_applies_its_settings_on_every_start() -> None:
         for line in lines[first:start]
         if line not in allowed and CMD_SETTINGS_LINE.fullmatch(line) is None
     ] == []
+    # Each watched variable once, with the value the start needs: a second line would override
+    # the first on every start.
+    settings = sorted(
+        line
+        for line in lines[:start]
+        if (match := CMD_SETTING.match(line)) is not None and match.group(1) in WATCHED
+    )
+    assert settings == sorted(f'set "{name}={value}"' for name, value in CMD_WATCHED_VALUES.items())
 
 
 @pytest.mark.parametrize(
