@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an Gateway AI. Versionen folgen [Semantic Version
 
 ## Unveröffentlicht
 
+### Behoben
+
+- Liefert Anthropic einen Inhaltsblock, dessen Typ keine Zeichenkette ist, blockiert der Adapter die Antwort jetzt wie bei einem unbekannten Blocktyp, statt mit einem internen Fehler abzubrechen; Protokoll und Übersicht erfassen dabei die verrechneten Tokens.
+
 ## 0.1.0-beta.1 (2026-12-17)
 
 Erste Beta zum Ausprobieren auf dem eigenen Rechner, nur mit erfundenen Daten und nicht für den produktiven Einsatz. Anleitung: [docs/beta/testanleitung.md](docs/beta/testanleitung.md), Release-Hinweise: [docs/beta/release-notes-0.1.0-beta.1.md](docs/beta/release-notes-0.1.0-beta.1.md).
