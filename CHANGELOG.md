@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen an Gateway AI. Versionen folgen [Semantic Version
 
 ## Unveröffentlicht
 
+### Behoben
+
+- Windows: Ein Klick ins Fenster von Gateway AI (eine Markierung in der klassischen Konsole) hält Gateway AI nach dem Start nicht mehr an. Bis Esc pausiert nur die Ausgabe im Fenster; die Konsole im Browser funktioniert weiter. Dazu laufen die Meldungen über eine Warteschlange. Das hilft überall, wo die Ausgabe stockt, auch bei einer vollen Pipe unter Linux und macOS. Stockt sie sehr lange, hält die Warteschlange höchstens 10 000 Meldungen; weitere fallen weg, und danach meldet das die Zeile `console_lines_dropped`. Die Meldungen des Webservers (uvicorn) haben jetzt dasselbe Format wie die übrigen. Eine Python-Warnung erscheint während des Betriebs nur noch als Zeile `python_warning`, ohne ihren Text.
+- Schliesst ein Client die Verbindung, bevor Gateway AI den Body der Anfrage ganz gelesen hat (zum Beispiel ein abgebrochener Login, auch während des Herunterfahrens), erscheint in der Ausgabe kein `ERROR gateway.errors unexpected_error` mehr, sondern nur die INFO-Zeile `client_disconnected` ohne weitere Angaben. Gateway AI schickt dem getrennten Client auch keine Antwort mehr. Alle anderen unerwarteten Fehler bleiben ERROR `unexpected_error` mit der Antwort 503.
+
 ### Sicherheit
 
 - Ist auf dem Rechner die Variable `SSLKEYLOGFILE` gesetzt, schreibt Gateway AI die TLS-Sitzungsschlüssel der Verbindungen zu den Providern nicht mehr in diese Datei. Bisher übernahm Python die Variable trotz `trust_env=False`; wer die Datei lesen konnte, hätte mitgeschnittenen Verkehr samt API-Schlüssel entschlüsseln können.
