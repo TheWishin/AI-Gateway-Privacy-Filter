@@ -1001,17 +1001,18 @@ resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
 from gateway import launcher
 state = {}
 harden = launcher.disable_core_dumps
-def report(app, **kwargs):
+def report(server, sockets=None):
     state["limit"] = list(resource.getrlimit(resource.RLIMIT_CORE))
     if sys.platform.startswith("linux"):
         state["dumpable"] = ctypes.CDLL(None, use_errno=True).prctl(3, 0, 0, 0, 0)
-    state["port"] = kwargs["port"]
-    state["host"] = kwargs["host"]
+    state["port"] = server.config.port
+    state["host"] = server.config.host
+    server.started = True
 def harden_and_watch():
     state["loaded"] = sorted(name for name in MODULES if name in sys.modules)
     harden()
     import uvicorn
-    uvicorn.run = report
+    uvicorn.Server.run = report
 launcher.disable_core_dumps = harden_and_watch
 code = launcher.main(["--port", PORT])
 pathlib.Path("state.json").write_text(json.dumps(state))

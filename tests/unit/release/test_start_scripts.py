@@ -4,10 +4,9 @@
 Git Bash, MSYS and Cygwin on Windows, changes into its folder, refuses to run outside an unpacked
 package, explains how to install uv, clears the Python paths of the environment and the uv settings
 that stop ``uv sync`` here, makes uv use its own Python, runs ``uv sync --frozen --no-dev`` and
-hands every argument unchanged to
-``gateway-start``. Here it runs against a fake ``uv`` and a fake ``gateway-start``; nothing is
-installed. ``starten.cmd`` is checked as text (ASCII, LF in git, the same steps); it runs in the
-smoke test on Windows.
+hands every argument unchanged to ``gateway-start``. Here it runs against a fake ``uv`` and a fake
+``gateway-start``; nothing is installed. ``starten.cmd`` is checked as text (ASCII, LF in git, the
+same steps, its settings on every start); it runs in the smoke test on Windows.
 """
 
 from __future__ import annotations
@@ -123,6 +122,15 @@ def test_start_cmd_is_ascii_and_does_the_same_steps() -> None:
     targets = set(re.findall(r"\bgoto (\w+)", text))
     labels = set(re.findall(r"^:(\w+)$", text, flags=re.MULTILINE))
     assert targets == labels
+    # Each label once and in this order. cmd finds a label in any case and after leading blanks, so
+    # a second one with the same name could take over a goto.
+    assert [line for line in lines if line.lstrip(" \t,;=").startswith(":")] == [
+        ":no_folder",
+        ":not_extracted",
+        ":no_uv",
+        ":sync_failed",
+        ":failed",
+    ]
 
 
 def label_lines(text: str, label: str) -> list[str]:
@@ -134,11 +142,33 @@ def label_lines(text: str, label: str) -> list[str]:
 
 
 def test_start_cmd_messages() -> None:
+    # Only messages and the way to the end: the checks of the folder and of uv jump here before the
+    # settings, so a command here could start Gateway AI without them.
     text = START_CMD.read_text(encoding="ascii")
     assert label_lines(text, "no_folder") == [
         "echo Gateway AI kann den eigenen Ordner nicht oeffnen.",
         "echo Entpacken Sie das Archiv auf ein lokales Laufwerk, zum Beispiel in den Ordner "
         "Downloads, und starten Sie dort starten.cmd.",
+        "goto failed",
+    ]
+    assert label_lines(text, "not_extracted") == [
+        "echo Gateway AI ist nicht vollstaendig entpackt.",
+        "echo Entpacken Sie zuerst das ganze ZIP-Archiv: Rechtsklick auf die Datei, dann "
+        '"Alle extrahieren".',
+        "echo Starten Sie danach starten.cmd im entpackten Ordner.",
+        "goto failed",
+    ]
+    assert label_lines(text, "no_uv") == [
+        "echo Gateway AI braucht das Programm uv. Es ist auf diesem Rechner nicht installiert.",
+        "echo.",
+        "echo Installieren Sie uv in PowerShell mit:",
+        'echo   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"',
+        "echo oder mit:",
+        "echo   winget install --id=astral-sh.uv -e",
+        "echo.",
+        f"echo Anleitung: {UV_INSTALL_DOCS}",
+        "echo Oeffnen Sie nach der Installation ein neues Fenster und starten Sie starten.cmd "
+        "erneut.",
         "goto failed",
     ]
     assert label_lines(text, "sync_failed") == [
@@ -199,6 +229,83 @@ def test_both_start_scripts_make_uv_use_its_own_python_before_uv_sync() -> None:
     sh_lines = START_SH.read_text(encoding="utf-8").splitlines()
     assert "export UV_PYTHON_PREFERENCE=only-managed" in sh_lines
     assert "export UV_PYTHON='>=3.12.4,<3.13'" in sh_lines
+
+
+# From the first line that sets a watched variable up to the start of Gateway AI, starten.cmd may
+# hold, besides blank and ``rem`` lines, only the watched settings (in any order, each once with its
+# value) and, in this order, the one-line note on the first start, ``uv sync`` and right after it
+# its error check. A block, a label, a goto or a further setting could change later starts. CI
+# would not notice: its second start runs without the variables a tester may have set. Before the
+# first setting come, besides blank and ``rem`` lines, exactly the commands of CMD_BEFORE_SETTINGS
+# in this order: ``setlocal`` and the checks of the folder and of uv, whose gotos lead to an error
+# message. Only the start line runs gateway-start, and exactly the lines of CMD_AFTER_START follow
+# it, so a failed start ends at ``:failed`` with ``pause``.
+CMD_SETTING = re.compile(r'\s*set "([A-Z_]+)=')
+CMD_COMMENT = re.compile(r"|rem [^%!^]*")
+CMD_FIRST_START_NOTE = re.compile(
+    r'if not exist "\.venv\\Scripts\\gateway-start\.exe" echo [^%!^&|<>()]*'
+)
+CMD_AFTER_SETTINGS = (UV_SYNC, "if errorlevel 1 goto sync_failed")
+CMD_BEFORE_SETTINGS = (
+    "@echo off",
+    "setlocal",
+    'set "GATEWAY_FOLDER_PUSHED="',
+    'pushd "%~dp0" || goto no_folder',
+    'set "GATEWAY_FOLDER_PUSHED=1"',
+    'if not exist "pyproject.toml" goto not_extracted',
+    'if not exist "uv.lock" goto not_extracted',
+    "where uv >nul 2>nul",
+    "if errorlevel 1 goto no_uv",
+)
+CMD_GATEWAY_START = '".venv\\Scripts\\gateway-start.exe" %*'
+CMD_AFTER_START = ("if errorlevel 1 goto failed", "popd", "exit /b 0")
+CMD_WATCHED_VALUES = {
+    **dict.fromkeys((*beta_smoke.DROPPED_VARIABLES, *UV_CONFLICTS), ""),
+    "UV_PYTHON_PREFERENCE": "only-managed",
+    "UV_PYTHON": ">=3.12.4,<3.13",
+}
+
+
+def test_start_cmd_applies_its_settings_on_every_start() -> None:
+    # cmd ends a line only at LF: split there, and allow nothing but printable ASCII and LF.
+    text = START_CMD.read_bytes().decode("ascii")
+    assert re.fullmatch(r"[ -~\n]*", text) is not None
+    lines = text.split("\n")
+    # The note on the first start only names gateway-start; no other line may.
+    assert [
+        line
+        for line in lines
+        if "gateway-start" in line.lower() and CMD_FIRST_START_NOTE.fullmatch(line) is None
+    ] == [CMD_GATEWAY_START]
+    start = lines.index(CMD_GATEWAY_START)
+    assert lines[start + 1 : start + 1 + len(CMD_AFTER_START)] == list(CMD_AFTER_START)
+    first = min(
+        index
+        for index, line in enumerate(lines[:start])
+        if (match := CMD_SETTING.match(line)) is not None and match.group(1) in WATCHED
+    )
+    assert [line for line in lines[:first] if CMD_COMMENT.fullmatch(line) is None] == list(
+        CMD_BEFORE_SETTINGS
+    )
+    others = [
+        line
+        for line in lines[first:start]
+        if CMD_COMMENT.fullmatch(line) is None
+        and ((match := CMD_SETTING.match(line)) is None or match.group(1) not in WATCHED)
+    ]
+    assert len(others) == 1 + len(CMD_AFTER_SETTINGS)
+    assert CMD_FIRST_START_NOTE.fullmatch(others[0]) is not None
+    assert others[1:] == list(CMD_AFTER_SETTINGS)
+    # Without the check right after it, a failed uv sync would go on to the start.
+    assert lines[lines.index(UV_SYNC) + 1] == "if errorlevel 1 goto sync_failed"
+    # Each watched variable once, with the value the start needs: a second line would override
+    # the first on every start.
+    settings = sorted(
+        line
+        for line in lines[:start]
+        if (match := CMD_SETTING.match(line)) is not None and match.group(1) in WATCHED
+    )
+    assert settings == sorted(f'set "{name}={value}"' for name, value in CMD_WATCHED_VALUES.items())
 
 
 @pytest.mark.parametrize(
