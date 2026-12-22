@@ -21,7 +21,7 @@ describe("Dialog", () => {
       </Dialog>,
     );
     for (let press = 1; press <= 6; press += 1) {
-      // Also with the focus outside: a click on plain text moves it to the page body.
+      // Also with the focus outside the dialog, on the page body.
       const target = press % 2 === 0 ? document.body : screen.getByRole("button", { name: "Schliessen" });
       expect(pressEscape(target), `Escape ${press}`).toBe(false);
       expect(onCancel).toHaveBeenCalledTimes(press);
@@ -41,6 +41,23 @@ describe("Dialog", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(pressEscape(document.body, { isComposing: true })).toBe(true);
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the owner as it is now, not as it was when the dialog opened", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(
+      <Dialog title="Titel" onCancel={first}>
+        <p>Inhalt</p>
+      </Dialog>,
+    );
+    rerender(
+      <Dialog title="Titel" onCancel={second}>
+        <p>Inhalt</p>
+      </Dialog>,
+    );
+    pressEscape();
+    expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1]);
   });
 
   it("asks only the top one of two dialogs, and nobody once they are gone", () => {

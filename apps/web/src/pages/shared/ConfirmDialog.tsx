@@ -55,7 +55,7 @@ export function Dialog({
     openDialogs.push(dialog);
     // Escape must not reach the browser: a page can refuse its close request only a few times
     // in a row, then the browser closes the dialog and leaves the content in the page unseen.
-    // On the document, because after a click on plain text the focus is outside the dialog.
+    // On the document, because the focus can be outside the dialog, for example on the page body.
     function onKeyDown(event: KeyboardEvent) {
       if (
         event.key !== "Escape" ||

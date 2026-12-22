@@ -85,8 +85,14 @@ test("Schlüsselanzeige: wiederholtes Escape schliesst sie nie ohne Bestätigung
   await expect(revealDialog().getByRole("alert")).toContainText("Bestätigen Sie zuerst");
   await expectShown(first);
 
-  // The same without focus in the dialog: a click on plain text moves the focus to the page.
+  // The same after a click on plain text and with the focus outside the dialog.
   await revealDialog().getByText("Nur jetzt sichtbar.").click();
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+  expect(await page.evaluate(() => document.activeElement === document.body), "Fokus auf der Seite").toBe(true);
   for (let press = 1; press <= 6; press += 1) {
     await page.keyboard.press("Escape");
     await expect(revealDialog(), `Dialog nach Klick und Escape ${press}`).toBeVisible();
