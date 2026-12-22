@@ -20,7 +20,7 @@ from typing import Any, Self, cast
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from gateway.api.static import MEDIA_TYPES, _known_files
+from gateway.api.static import _known_files
 from gateway.application.services import Services
 from gateway.bootstrap import create_app
 from gateway.platform.middleware import CONTENT_SECURITY_POLICY
@@ -32,6 +32,8 @@ SCRIPT = "assets/index-a1b2c3.js"
 FILES = {
     "index.html": INDEX,
     "favicon.svg": b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+    "manifest.json": b"{}\n",
+    "icons/app.png": b"\x89PNG\r\n\x1a\n",
     "icons/app.svg": b"<svg xmlns='http://www.w3.org/2000/svg' id='app'/>",
     "no-extension": b"a name without a dot\n",
     ".hidden": b"a name that starts with a dot\n",
@@ -211,17 +213,20 @@ def test_content_types_do_not_depend_on_the_system(
     bare_services: Services, web_dist: Path, request: pytest.FixtureRequest
 ) -> None:
     """A program can change the table of the system on Windows; then no script would run."""
+    expected = {
+        "index.html": "text/html; charset=utf-8",
+        "favicon.svg": "image/svg+xml",
+        "manifest.json": "application/json",
+        "icons/app.png": "image/png",
+        SCRIPT: "text/javascript; charset=utf-8",
+        "assets/parts/page-d4e5f6.css": "text/css; charset=utf-8",
+    }
     request.addfinalizer(mimetypes.init)  # back to the table of the system
-    for suffix in MEDIA_TYPES:
-        mimetypes.add_type("text/plain", suffix)
+    for name in expected:
+        mimetypes.add_type("text/plain", Path(name).suffix)
     client = TestClient(_app(bare_services, web_dist))
-    for name, media_type in (
-        ("index.html", "text/html; charset=utf-8"),
-        ("favicon.svg", "image/svg+xml"),
-        (SCRIPT, "text/javascript; charset=utf-8"),
-        ("assets/parts/page-d4e5f6.css", "text/css; charset=utf-8"),
-    ):
-        assert client.get(f"/{name}").headers["content-type"] == media_type
+    sent = {name: client.get(f"/{name}").headers["content-type"] for name in expected}
+    assert sent == expected
 
 
 def test_the_list_has_every_regular_file(web_dist: Path) -> None:
