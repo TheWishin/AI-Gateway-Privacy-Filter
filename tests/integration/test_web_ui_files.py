@@ -7,6 +7,7 @@ import builtins
 import errno
 import io
 import logging
+import mimetypes
 import ntpath
 import os
 from collections.abc import Iterator
@@ -19,7 +20,7 @@ from typing import Any, Self, cast
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from gateway.api.static import _known_files
+from gateway.api.static import MEDIA_TYPES, _known_files
 from gateway.application.services import Services
 from gateway.bootstrap import create_app
 from gateway.platform.middleware import CONTENT_SECURITY_POLICY
@@ -206,6 +207,23 @@ def test_known_files_and_the_fallback(
     assert response.headers["cache-control"] == "no-store"
 
 
+def test_content_types_do_not_depend_on_the_system(
+    bare_services: Services, web_dist: Path, request: pytest.FixtureRequest
+) -> None:
+    """A program can change the table of the system on Windows; then no script would run."""
+    request.addfinalizer(mimetypes.init)  # back to the table of the system
+    for suffix in MEDIA_TYPES:
+        mimetypes.add_type("text/plain", suffix)
+    client = TestClient(_app(bare_services, web_dist))
+    for name, media_type in (
+        ("index.html", "text/html; charset=utf-8"),
+        ("favicon.svg", "image/svg+xml"),
+        (SCRIPT, "text/javascript; charset=utf-8"),
+        ("assets/parts/page-d4e5f6.css", "text/css; charset=utf-8"),
+    ):
+        assert client.get(f"/{name}").headers["content-type"] == media_type
+
+
 def test_the_list_has_every_regular_file(web_dist: Path) -> None:
     (web_dist / "empty").mkdir()
     assert _known_files(web_dist) == {name: web_dist / name for name in FILES}
@@ -241,7 +259,9 @@ def test_only_the_exact_name_finds_an_asset(client: TestClient, path: str) -> No
     assert client.get(path).status_code == 404
 
 
-@pytest.mark.parametrize("path", ["/api/v1/unknown", "/v1/unknown", "/health/unknown"])
+@pytest.mark.parametrize(
+    "path", ["/api", "/v1", "/health", "/api/v1/unknown", "/v1/unknown", "/health/unknown"]
+)
 def test_api_prefixes_never_fall_back(client: TestClient, path: str) -> None:
     response = client.get(path)
     assert response.status_code == 404

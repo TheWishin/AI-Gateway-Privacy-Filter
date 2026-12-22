@@ -12,6 +12,7 @@ replaced by a link.
 from __future__ import annotations
 
 import logging
+import mimetypes
 import os
 from collections.abc import Mapping
 from contextlib import suppress
@@ -26,6 +27,17 @@ logger = logging.getLogger("gateway.web_ui")
 
 API_PREFIXES = ("api/", "v1/", "health/", "api", "v1", "health")
 
+#: Content types of the web UI. The table of the system can differ, for example when a program
+#: on Windows changed it, and a browser does not run a script that is delivered as text.
+MEDIA_TYPES = {
+    ".css": "text/css",
+    ".html": "text/html",
+    ".js": "text/javascript",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+}
+
 
 def mount_web_ui(app: FastAPI, web_dist: Path | None) -> None:
     if web_dist is None or not (web_dist / "index.html").is_file():
@@ -37,6 +49,8 @@ def mount_web_ui(app: FastAPI, web_dist: Path | None) -> None:
         logger.warning("component_unavailable", extra={"component": "web_ui"})
     if index is None:
         return
+    for suffix, media_type in MEDIA_TYPES.items():
+        mimetypes.add_type(media_type, suffix)
     assets = web_dist / "assets"
     if assets.is_dir():
         app.mount("/assets", _KnownAssets(assets, files), name="assets")

@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an Gateway AI. Versionen folgen [Semantic Version
 
 ## Unveröffentlicht
 
+### Behoben
+
+- Die Konsole blieb leer, wenn ein Programm unter Windows den Dateityp `.js` anders eingetragen hatte. Gateway AI legt die Inhaltstypen der Konsole jetzt selbst fest.
+
 ### Sicherheit
 
 - Gateway AI liefert für die Konsole nur noch die Dateien aus, die beim Start in ihrem Ordner liegen. Nach einem neuen `npm run build` braucht es deshalb einen Neustart.
