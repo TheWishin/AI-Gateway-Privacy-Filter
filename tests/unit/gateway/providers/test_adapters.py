@@ -104,6 +104,70 @@ def test_anthropic_parser_only_raises_provider_errors(data: dict[str, Any]) -> N
     )
 
 
+# The same contract one level deeper: fields inside the nested objects get arbitrary JSON values.
+# Same example budget as the top-level tests above: with it, the Anthropic test below found the
+# non-string block type crash in 30 of 30 seeded runs. No deadline: these tests check which
+# exceptions escape, not speed. deadline=None only matters in local runs: in CI, Hypothesis loads
+# its built-in "ci" profile, which has no deadline anyway.
+NESTED = settings(max_examples=150, deadline=None)
+ANTHROPIC_BLOCK = ANTHROPIC_OK["content"][0]
+OPENAI_CHOICE = OPENAI_OK["choices"][0]
+
+
+def _fields(*names: str) -> st.SearchStrategy[dict[str, Any]]:
+    """Some of ``names`` set to arbitrary JSON values; the others keep the fixture's values."""
+    keys = sorted(set(names))
+    return st.dictionaries(st.sampled_from(keys), json_values, max_size=len(keys))
+
+
+@NESTED
+@given(
+    blocks=st.lists(_fields("type", "text", "citations"), min_size=1, max_size=3),
+    usage=_fields(*ANTHROPIC_OK["usage"]),
+)
+def test_anthropic_parser_only_raises_provider_errors_for_nested_fields(
+    blocks: list[dict[str, Any]], usage: dict[str, Any]
+) -> None:
+    data = {
+        **ANTHROPIC_OK,
+        "content": [{**ANTHROPIC_BLOCK, **block} for block in blocks],
+        "usage": {**ANTHROPIC_OK["usage"], **usage},
+    }
+    assert isinstance(_run(parse_message, data), CanonicalResponse | ProviderError)
+
+
+@NESTED
+@given(
+    choice=_fields(*OPENAI_CHOICE),
+    message=_fields(
+        *OPENAI_CHOICE["message"], "audio", "function_call", "tool_calls", "unknown_field"
+    ),
+    usage=_fields(*OPENAI_OK["usage"]),
+)
+def test_openai_parser_only_raises_provider_errors_for_nested_fields(
+    choice: dict[str, Any], message: dict[str, Any], usage: dict[str, Any]
+) -> None:
+    # A "message" drawn for the choice replaces the whole message (it may be no object at all).
+    merged = {**OPENAI_CHOICE, "message": {**OPENAI_CHOICE["message"], **message}, **choice}
+    data = {**OPENAI_OK, "choices": [merged], "usage": {**OPENAI_OK["usage"], **usage}}
+    assert isinstance(_run(parse_chat_completion, data), CanonicalResponse | ProviderError)
+
+
+@pytest.mark.parametrize("block_type", [[], {}, None, 5], ids=["list", "object", "null", "number"])
+@pytest.mark.parametrize("after_text", [False, True], ids=["only-block", "after-text-block"])
+def test_anthropic_block_type_that_is_not_a_string_is_unsupported(
+    block_type: object, *, after_text: bool
+) -> None:
+    """Blocked like every block type the adapter does not know, also a list or an object (found
+    by fuzzing: such a type once escaped the parser as ``TypeError``)."""
+    content = [ANTHROPIC_BLOCK] if after_text else []
+    result = _run(parse_message, {**ANTHROPIC_OK, "content": [*content, {"type": block_type}]})
+    assert isinstance(result, ProviderError)
+    assert result.reason is ProviderReason.RESPONSE_UNSUPPORTED
+    assert result.usage == TokenUsage(input_tokens=61, output_tokens=27)
+    assert result.__context__ is None
+
+
 @pytest.mark.parametrize(
     "stop_reason", ["end_turn", "stop_sequence", "max_tokens", "model_context_window_exceeded"]
 )
