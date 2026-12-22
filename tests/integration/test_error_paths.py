@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterator
+from contextlib import suppress
 from typing import Any
 
 import pytest
@@ -79,12 +80,12 @@ async def _claims_disconnect(request: Request) -> None:
 
 
 async def _fails_after_disconnect(request: Request, kind: str) -> None:
-    try:
+    with suppress(ClientDisconnect):
         await request.body()
-    except ClientDisconnect:
-        if kind == "os":
-            raise OSError(CONTENT) from None
-        raise RuntimeError(CONTENT) from None
+    # Not inside an ``except``: ``__context__`` stays empty, so only the exception type decides.
+    if kind == "os":
+        raise OSError(CONTENT)
+    raise RuntimeError(CONTENT)
 
 
 async def _reads_body_after_failure(request: Request, where: str) -> None:
