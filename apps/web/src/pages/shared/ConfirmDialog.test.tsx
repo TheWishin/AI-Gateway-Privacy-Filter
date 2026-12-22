@@ -60,6 +60,18 @@ describe("Dialog", () => {
     expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1]);
   });
 
+  it("refuses a close request of the browser that does not come from the key, and asks its owner", () => {
+    const onCancel = vi.fn();
+    render(
+      <Dialog title="Titel" onCancel={onCancel}>
+        <p>Inhalt</p>
+      </Dialog>,
+    );
+    const request = new Event("cancel", { cancelable: true });
+    expect(fireEvent(screen.getByRole("dialog"), request)).toBe(false);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it("asks only the top one of two dialogs, and nobody once they are gone", () => {
     const lower = vi.fn();
     const upper = vi.fn();

@@ -3,8 +3,9 @@
  * request of the browser.
  *
  * The file signs in on its own, creates its own keys and revokes them at the end. It creates no
- * policy version and sends no chat, so demo-flow.spec.ts does not depend on it. A failing check
- * names the place and never the key.
+ * policy version and sends no chat, so demo-flow.spec.ts does not depend on it. The comparisons
+ * name the place, not the key; Playwright's own call log and test-results/ can still contain the
+ * key of the run, which is worthless afterwards.
  */
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -97,6 +98,8 @@ test("Schlüsselanzeige: wiederholtes Escape schliesst sie nie ohne Bestätigung
     await page.keyboard.press("Escape");
     await expect(revealDialog(), `Dialog nach Klick und Escape ${press}`).toBeVisible();
   }
+  // Had the browser closed the dialog in between, the reopened one would hold the focus.
+  expect(await page.evaluate(() => document.activeElement === document.body), "Fokus weiter auf der Seite").toBe(true);
 
   // T-UX-14: after the confirmed close the key is gone from the document.
   await confirmAndClose();
