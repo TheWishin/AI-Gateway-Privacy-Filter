@@ -6,7 +6,7 @@ Alle nennenswerten Änderungen an Gateway AI. Versionen folgen [Semantic Version
 
 ### Behoben
 
-- Liefert Anthropic einen Inhaltsblock, dessen Typ keine Zeichenkette ist, blockiert der Adapter die Antwort jetzt wie bei einem unbekannten Blocktyp, statt mit einem internen Fehler abzubrechen; Protokoll und Übersicht erfassen dabei die verrechneten Tokens.
+- Liefert Anthropic einen Inhaltsblock, dessen Typ eine Liste oder ein Objekt ist, blockiert der Adapter die Antwort jetzt wie bei einem unbekannten Blocktyp, statt mit einem internen Fehler abzubrechen; Protokoll und Übersicht erfassen dabei die verrechneten Tokens.
 
 ## 0.1.0-beta.1 (2026-12-17)
 

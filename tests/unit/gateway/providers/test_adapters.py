@@ -107,7 +107,8 @@ def test_anthropic_parser_only_raises_provider_errors(data: dict[str, Any]) -> N
 # The same contract one level deeper: fields inside the nested objects get arbitrary JSON values.
 # Same example budget as the top-level tests above: with it, the Anthropic test below found the
 # non-string block type crash in 30 of 30 seeded runs. No deadline: these tests check which
-# exceptions escape, not speed, and a time limit would only add noise on slow CI runners.
+# exceptions escape, not speed. deadline=None only matters in local runs: in CI, Hypothesis loads
+# its built-in "ci" profile, which has no deadline anyway.
 NESTED = settings(max_examples=150, deadline=None)
 ANTHROPIC_BLOCK = ANTHROPIC_OK["content"][0]
 OPENAI_CHOICE = OPENAI_OK["choices"][0]
