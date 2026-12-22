@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an Gateway AI. Versionen folgen [Semantic Version
 
 ## Unveröffentlicht
 
+### Sicherheit
+
+- Gateway AI liefert für die Konsole nur noch die Dateien aus, die beim Start in ihrem Ordner liegen. Nach einem neuen `npm run build` braucht es deshalb einen Neustart.
+
 ## 0.1.0-beta.1 (2026-12-17)
 
 Erste Beta zum Ausprobieren auf dem eigenen Rechner, nur mit erfundenen Daten und nicht für den produktiven Einsatz. Anleitung: [docs/beta/testanleitung.md](docs/beta/testanleitung.md), Release-Hinweise: [docs/beta/release-notes-0.1.0-beta.1.md](docs/beta/release-notes-0.1.0-beta.1.md).
