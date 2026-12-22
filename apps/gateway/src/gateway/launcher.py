@@ -456,9 +456,10 @@ def break_like_ctrl_c() -> None:
     """Windows: Ctrl+Break (``SIGBREAK``) ends the start like Ctrl+C.
 
     uvicorn shuts down on ``SIGBREAK`` and then raises the signal again with the handler it found
-    at the start. With Python's default handler that ends the process at once (exit code 3,
-    without the closing line); with ``default_int_handler`` it is a ``KeyboardInterrupt`` that
-    ``uvicorn.run`` catches, as after Ctrl+C. The beta smoke test stops the gateway this way.
+    at the start. With Python's default handler the process would end with exit code 3, without
+    the closing line; with ``default_int_handler`` it is a ``KeyboardInterrupt`` that
+    ``gateway.serving.serve`` catches, as after Ctrl+C. The beta smoke test stops the gateway
+    this way.
     """
     sigbreak = getattr(signal, "SIGBREAK", None)
     if sigbreak is not None:

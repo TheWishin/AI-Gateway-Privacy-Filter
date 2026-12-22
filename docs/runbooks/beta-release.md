@@ -1,6 +1,6 @@
 # Beta-Release veröffentlichen (GitHub-Pre-Release)
 
-Status: Entwurf für die erste Beta · Stand: 20.12.2026 · Für: Release-Verantwortliche · Gilt für: Beta-Versionen ab `0.1.0-beta.1` · Bezug: [`.github/workflows/release.yml`](../../.github/workflows/release.yml), `scripts/build_release.py`, `scripts/beta_smoke.py`, `docs/beta/`, `CHANGELOG.md`; Engineering-Handbuch 4.1, 9, 12.3 bis 12.5, 14.4, 15.2, 15.4; [Lieferketten-Gate](../infrastructure/lieferketten-gate.md) Abschnitte 9 und 10
+Status: Entwurf für die erste Beta · Stand: 22.12.2026 · Für: Release-Verantwortliche · Gilt für: Beta-Versionen ab `0.1.0-beta.1` · Bezug: [`.github/workflows/release.yml`](../../.github/workflows/release.yml), `scripts/build_release.py`, `scripts/beta_smoke.py`, `docs/beta/`, `CHANGELOG.md`; Engineering-Handbuch 4.1, 9, 12.3 bis 12.5, 14.4, 15.2, 15.4; [Lieferketten-Gate](../infrastructure/lieferketten-gate.md) Abschnitte 9 und 10
 
 Die Beta ist zum Testen mit erfundenen Daten gedacht, nicht für den produktiven Einsatz.
 
@@ -91,6 +91,8 @@ Veröffentlicht wird nur dieser Commit, auch wenn `main` inzwischen weiter ist. 
 
 ### Schritt 4: Artefakt herunterladen
 
+Ohne lokalen Klon zuerst `export GH_REPO=<owner>/<repo>` setzen. Dann füllt `gh` die Platzhalter `{owner}` und `{repo}` in allen Befehlen der Schritte 4 bis 7, und `gh release download` in Schritt 7 findet das Repository ohne `--repo`. In einem neuen Terminal-Fenster müssen `GH_REPO` und die Variable `PAKET` (unten) erneut gesetzt werden, `PAKET` ohne erneutes `mkdir`; wer mit einem Klon arbeitet, wechselt zudem mit `cd` wieder in den Klon.
+
 Das Paket kommt in ein neues, leeres Verzeichnis ausserhalb des Klons, damit nichts davon in git landet:
 
 ```bash
@@ -99,7 +101,7 @@ mkdir "$PAKET"
 ```
 
 - **Oberfläche:** Seite des Laufs, Abschnitt «Artifacts», `gateway-ai-beta-package` herunterladen und als `$PAKET/artefakt.zip` speichern. GitHub liefert eine ZIP-Datei mit dem Inhalt des Artefakts.
-- **REST mit der GitHub CLI** (im Klon):
+- **REST mit der GitHub CLI** (im Klon oder mit `GH_REPO`):
 
   ```bash
   gh api "repos/{owner}/{repo}/actions/runs/<RUN_ID>/artifacts" \
@@ -118,12 +120,19 @@ ls -1 "$PAKET/dateien"
 
 ### Schritt 5: Prüfsummen lokal prüfen
 
+Unter Linux:
+
 ```bash
-cd "$PAKET/dateien" && sha256sum --check --strict SHA256SUMS   # Linux
-cd "$PAKET/dateien" && shasum -a 256 --check SHA256SUMS        # macOS
+(cd "$PAKET/dateien" && sha256sum --check --strict SHA256SUMS)
 ```
 
-Alle vier Dateien müssen «OK» melden. Unter Windows in PowerShell `Get-FileHash -Algorithm SHA256 <Datei>` für jede Datei mit `SHA256SUMS` vergleichen (Gross- und Kleinschreibung der Hex-Zeichen spielt keine Rolle). Zusätzlich `SHA256SUMS` mit der Ausgabe des Schritts «Verify the checksums of the package» im Protokoll des Jobs «release package (build)» vergleichen: Die Werte müssen gleich sein. Weicht etwas ab: nicht veröffentlichen (Abschnitt 7).
+Unter macOS:
+
+```bash
+(cd "$PAKET/dateien" && shasum -a 256 --check SHA256SUMS)
+```
+
+Alle vier Dateien müssen «OK» melden. Die Klammern lassen die Shell im Klon, wo Schritt 6 weitergeht. Unter Windows in PowerShell `Get-FileHash -Algorithm SHA256 <Datei>` für jede Datei mit `SHA256SUMS` vergleichen (Gross- und Kleinschreibung der Hex-Zeichen spielt keine Rolle). Zusätzlich `SHA256SUMS` mit der Ausgabe des Schritts «Verify the checksums of the package» im Protokoll des Jobs «release package (build)» vergleichen: Die Werte müssen gleich sein. Weicht etwas ab: nicht veröffentlichen (Abschnitt 7).
 
 ### Schritt 6: Tag setzen und Pre-Release erstellen
 
@@ -134,30 +143,50 @@ Erst jetzt, und nur wenn die Schritte 3 bis 5 ohne Befund sind. Hochgeladen werd
 ```bash
 git fetch origin main
 git tag -a v0.1.0-beta.1 <SHA> -m "Gateway AI 0.1.0-beta.1 (Beta)"
-git cat-file -t v0.1.0-beta.1             # muss tag ausgeben (annotierter Tag)
-git rev-parse 'v0.1.0-beta.1^{commit}'   # muss <SHA> ausgeben
-git push origin v0.1.0-beta.1
+git cat-file -t v0.1.0-beta.1
+git rev-parse 'v0.1.0-beta.1^{commit}'
 ```
 
-Gibt eine der beiden Prüfungen vor dem Push etwas anderes aus, den lokalen Tag mit `git tag -d v0.1.0-beta.1` löschen und neu setzen. Ein gepushter Tag wird nie verschoben oder gelöscht.
-
-Ohne lokalen Klon geht dasselbe über REST: zuerst das Tag-Objekt, dann die Referenz darauf. Die zweite Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`:
+Die erste Prüfung muss `tag` ausgeben (ein annotierter Tag), die zweite `<SHA>`. Gibt eine der beiden etwas anderes aus, den lokalen Tag mit `git tag -d v0.1.0-beta.1` löschen und neu setzen. Erst dann pushen. Der Befehl prüft den Tag noch einmal und pusht nur, wenn beides stimmt:
 
 ```bash
-gh api --method POST "repos/{owner}/{repo}/git/tags" \
-  -f tag=v0.1.0-beta.1 -f object=<SHA> -f type=commit \
-  -f message="Gateway AI 0.1.0-beta.1 (Beta)" \
-  -f 'tagger[name]=<Rolle>' -f 'tagger[email]=<Adresse>' --jq '.sha'
-gh api --method POST "repos/{owner}/{repo}/git/refs" \
-  -f ref=refs/tags/v0.1.0-beta.1 -f sha=<SHA_DES_TAG_OBJEKTS> --jq '.object.type'
-gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'   # muss <SHA> ausgeben
+test "$(git cat-file -t v0.1.0-beta.1)" = tag &&
+  test "$(git rev-parse 'v0.1.0-beta.1^{commit}')" = "<SHA>" &&
+  git push origin v0.1.0-beta.1
 ```
 
-**2. Release-Text aus dem geprüften Commit holen** (im Klon). Der Text stammt so aus demselben Commit wie das Paket, unabhängig davon, welcher Branch im Klon ausgecheckt ist und ob dort Änderungen liegen:
+Neu gepusht ist der Tag, wenn `git push` «[new tag]» meldet; «Everything up-to-date» heisst, dass genau dieser Tag schon auf GitHub liegt. Gibt der Befehl nichts oder nur einen Fehler aus, hat er nichts gepusht. Ob der Tag auf GitHub liegt und stimmt, zeigen die beiden Tag-Abfragen aus Variante B, Schritt 3 (`tag` und `<SHA>`). Ein gepushter Tag wird nie verschoben oder gelöscht.
+
+Ohne lokalen Klon geht dasselbe über REST, mit `GH_REPO` wie zu Beginn von Schritt 4 (sonst füllt `gh` die Platzhalter `{owner}` und `{repo}` nur im Klon): zuerst das Tag-Objekt, dann die Referenz darauf. Die Referenz entsteht nur, wenn das neue Tag-Objekt `v0.1.0-beta.1` heisst und auf `<SHA>` zeigt. Ihre Antwort muss `tag` lauten (ein annotierter Tag), nicht `commit`, und die letzte Abfrage muss `<SHA>` ausgeben:
+
+```bash
+TAG_OBJEKT=$(gh api --method POST "repos/{owner}/{repo}/git/tags" \
+  -f tag=v0.1.0-beta.1 -f object=<SHA> -f type=commit \
+  -f message="Gateway AI 0.1.0-beta.1 (Beta)" \
+  -f 'tagger[name]=<Rolle>' -f 'tagger[email]=<Adresse>' --jq '.sha')
+test "$(gh api "repos/{owner}/{repo}/git/tags/$TAG_OBJEKT" \
+    --jq '.tag + " " + .object.type + " " + .object.sha')" = "v0.1.0-beta.1 commit <SHA>" &&
+  gh api --method POST "repos/{owner}/{repo}/git/refs" \
+    -f ref=refs/tags/v0.1.0-beta.1 -f sha="$TAG_OBJEKT" --jq '.object.type'
+gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'
+```
+
+Gibt der mittlere Befehl nicht `tag` aus, sondern nichts oder einen Fehler: nicht weitermachen. Ob der Tag trotzdem auf GitHub liegt und stimmt, zeigen die beiden Tag-Abfragen aus Variante B, Schritt 3 (`tag` und `<SHA>`); die Referenz kann bestehen, auch wenn die Antwort auf ihr Anlegen verloren ging. Ein Tag-Objekt ohne Referenz ist kein Tag; es bleibt unsichtbar und stört nicht.
+
+**2. Release-Text aus dem geprüften Commit holen.** Der Text stammt so aus demselben Commit wie das Paket, unabhängig davon, welcher Branch im Klon ausgecheckt ist und ob dort Änderungen liegen. Im Klon:
 
 ```bash
 git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.md"
 ```
+
+Ohne Klon, mit `GH_REPO`:
+
+```bash
+gh api "repos/{owner}/{repo}/contents/docs/beta/release-notes-0.1.0-beta.1.md?ref=<SHA>" \
+  -H "Accept: application/vnd.github.raw" > "$PAKET/release-notes.md"
+```
+
+Danach muss `head -n 1 "$PAKET/release-notes.md"` genau `# Gateway AI 0.1.0-beta.1` ausgeben. Sonst ist die Datei nicht der Release-Text (zum Beispiel leer oder eine Fehlermeldung von GitHub); dann nicht weitermachen.
 
 **3. Pre-Release erstellen**, mit einer der beiden Varianten.
 
@@ -170,7 +199,7 @@ git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.m
 5. «Set as a pre-release» ankreuzen.
 6. Zuerst «Save draft» und den Entwurf prüfen (Tag, Titel, Text, Pre-Release, fünf Dateien). Dann den Tag auf GitHub prüfen wie in Variante B, Schritt 3 (`tag` und `<SHA>`), und erst danach «Publish release».
 
-**Variante B: REST mit der GitHub CLI** (im Klon; `<owner>`, `<repo>` und `<RELEASE_ID>` aus den Antworten übernehmen)
+**Variante B: REST mit der GitHub CLI** (im Klon oder mit `GH_REPO`; `<owner>`, `<repo>` und `<RELEASE_ID>` aus den Antworten übernehmen)
 
 1. Entwurf zum bestehenden Tag anlegen. Ein Entwurf ist für andere nicht sichtbar:
 
@@ -197,10 +226,12 @@ git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.m
 
    ```bash
    gh api "repos/{owner}/{repo}/releases/<RELEASE_ID>" \
-     --jq '.draft, .prerelease, .tag_name, .name, [.assets[].name]'
-   gh api "repos/{owner}/{repo}/git/ref/tags/v0.1.0-beta.1" --jq '.object.type'   # muss tag ausgeben
-   gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'                # muss <SHA> ausgeben
+     --jq '.draft, .prerelease, .tag_name, .name, (.body // "" | split("\n") | .[0]), [.assets[].name]'
+   gh api "repos/{owner}/{repo}/git/ref/tags/v0.1.0-beta.1" --jq '.object.type'
+   gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'
    ```
+
+   Die erste Abfrage zeigt nach dem Titel die erste Zeile des Release-Texts; sie muss `# Gateway AI 0.1.0-beta.1` lauten. Die zweite Abfrage muss `tag` ausgeben, die dritte `<SHA>`.
 
 4. Nur wenn die beiden Tag-Prüfungen `tag` und `<SHA>` ausgeben, veröffentlichen; sonst nicht veröffentlichen (Abschnitt 7). Der Befehl prüft den Tag noch einmal und veröffentlicht nur, wenn beides stimmt:
 
@@ -210,15 +241,19 @@ git show <SHA>:docs/beta/release-notes-0.1.0-beta.1.md > "$PAKET/release-notes.m
      gh api --method PATCH "repos/{owner}/{repo}/releases/<RELEASE_ID>" -F draft=false --jq '.html_url'
    ```
 
+   Gibt der Befehl keine Adresse der Release-Seite aus, im Browser unter «Releases» nachsehen. Steht beim Release «Pre-release» und nicht mehr «Draft», ist es trotzdem veröffentlicht (zum Beispiel, weil die Antwort von GitHub verloren ging): weiter mit Schritt 7. Steht dort noch «Draft», ist nichts veröffentlicht: die beiden Tag-Abfragen aus Schritt 3 einzeln ausführen; stimmen sie, den Befehl wiederholen, sonst Abschnitt 7.
+
 ### Schritt 7: Release-Seite und Downloads prüfen
 
 1. Die Release-Seite zeigt «Pre-release», den Tag `v0.1.0-beta.1` und genau die fünf Dateien.
 2. Der Tag ist annotiert und zeigt auf den geprüften Commit:
 
    ```bash
-   gh api "repos/{owner}/{repo}/git/ref/tags/v0.1.0-beta.1" --jq '.object.type'   # muss tag ausgeben
-   gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'                # muss <SHA> ausgeben
+   gh api "repos/{owner}/{repo}/git/ref/tags/v0.1.0-beta.1" --jq '.object.type'
+   gh api "repos/{owner}/{repo}/commits/v0.1.0-beta.1" --jq '.sha'
    ```
+
+   Die erste Abfrage muss `tag` ausgeben, die zweite `<SHA>`.
 
 3. Die fünf Dateien von der Release-Seite in ein neues, leeres Verzeichnis laden (im Browser oder mit `gh release download v0.1.0-beta.1 --dir <leeres Verzeichnis>`) und dort die Prüfung aus Schritt 5 wiederholen. Alle vier Dateien müssen «OK» melden, und `SHA256SUMS` muss mit der Datei aus dem Artefakt übereinstimmen (`cmp`).
 
@@ -230,7 +265,7 @@ Die Release-Verantwortliche schreibt den Testerinnen und Testern:
 - wie sie die Datei mit `SHA256SUMS` prüfen (Testanleitung, Abschnitt 2);
 - dass sie nur uv installieren und dann nach `LIESMICH.txt` und `TESTANLEITUNG.md` im Archiv starten;
 - dass sie nur erfundene Testdaten verwenden und in Rückmeldungen nie Passwörter, API-Schlüssel oder echte Personendaten einfügen;
-- dass Rückmeldungen über die Issue-Vorlage «Beta-Rückmeldung» gehen und Sicherheitsprobleme nicht in ein öffentliches Issue, sondern nach `SECURITY.md`;
+- dass Rückmeldungen über die Issue-Vorlage «Beta-Rückmeldung» gehen und Sicherheitsprobleme nicht ins Formular, sondern nach `SECURITY.md` (in öffentlichen Issues nie technische Details);
 - den Satz «Die Beta ist zum Testen mit erfundenen Daten gedacht, nicht für den produktiven Einsatz.»
 
 Für diese Nachricht gelten dieselben Regeln wie für den Release-Text (Abschnitt 6). Namen und Kontaktdaten der Testerinnen und Tester gehören nicht ins Repository.
@@ -241,7 +276,7 @@ Jeder Workflow läuft mit einem Token, das nur den Inhalt des Repositorys lesen 
 
 Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten-Gate Abschnitt 9): eigener PR mit Label `review:security`, Begründung, Ticket, Security-Review und Freigabe durch zwei Menschen. Zudem setzen nach Handbuch 12.3 nur Menschen Tags, und Agenten erstellen weder Tags noch Releases (Handbuch 15.2). Deshalb baut und prüft der Workflow das Paket, und ein Mensch veröffentlicht es.
 
-**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 in seinem Auftrag aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
+**Ausnahme für `0.1.0-beta.1`.** Der Owner hat am 17.12.2026 angewiesen, diese Beta als GitHub-Pre-Release zu veröffentlichen. Die Freigabe liegt damit beim Owner (Handbuch 4.1, letzter Absatz). Der Agent in der Rolle Integrator führt die Schritte 3 bis 7 im Auftrag des Owners aus, mit dem annotierten Tag aus Schritt 6, und hält den geprüften Commit und den Lauf im Release-PR fest. Kann der Agent keinen Tag setzen (am 20.12.2026 lehnte GitHub seinen Push ab), setzt der Owner den annotierten Tag selbst (Schritt 6, Teil 1). Danach erstellt der Agent das Pre-Release und prüft es (übriger Schritt 6 und Schritt 7). Lehnt GitHub auch das ab, führt der Owner die Schritte 4 bis 7 selbst aus. `<SHA>` ist dabei der Merge-Commit des Release-PR und `<RUN_ID>` der Lauf des Workflows `release` auf `main` für genau diesen Commit; beide stehen nach dem Merge als Kommentar im Release-PR. Bricht beim Owner etwas ab, gilt der Rat des Hilfsskripts, das der Integrator dem Owner dafür gibt (es liegt nicht im Repository). Zum Löschen rät es höchstens bei einem Entwurf, den es selbst als falsch meldet, nie bei einem Tag, einem veröffentlichten Release oder einer Datei darin. Hilft der Rat nicht weiter, geht die Ausgabe an den Integrator. Bricht der Agent in seinem Teil ab, löscht er höchstens einen eigenen Entwurf, den sein Skript als falsch meldet; am Tag und am veröffentlichten Release ändert er nichts und gibt die Ausgabe dem Owner. In beiden Fällen entscheiden Owner und Integrator gemeinsam, wie es nach Abschnitt 7 weitergeht. Für spätere Versionen gilt wieder der Ablauf oben, solange der Owner nichts anderes festlegt.
 
 ## 6. Regeln
 
@@ -258,8 +293,8 @@ Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten
 | Workflow `release` rot oder abgebrochen | kein Tag. Fehler über einen normalen PR beheben oder den Lauf wiederholen («Re-run all jobs»), dann weiter mit Schritt 3 |
 | Artefakt abgelaufen (nach 30 Tagen) | den Lauf des Commits wiederholen. Das neue Artefakt stammt vom selben Commit und ist wieder von den Smoke-Jobs geprüft; Archive und Prüfsummen können sich vom früheren Artefakt unterscheiden. Weiter mit Schritt 4 |
 | Prüfsumme stimmt vor der Veröffentlichung nicht (Schritt 5) | nicht veröffentlichen. Artefakt neu laden; bleibt die Abweichung, Lauf wiederholen und den Security Engineer informieren |
-| Tag fehlt auf GitHub (Schritt 6) | nicht veröffentlichen. Den annotierten Tag wie in Schritt 6, Teil 1 setzen und pushen, dann die Prüfungen wiederholen |
-| Tag auf GitHub nicht annotiert (Ausgabe `commit`) | nicht veröffentlichen und den Tag nicht löschen. Owner informieren; er entscheidet, ob die Beta mit diesem Tag oder als neue Version erscheint |
+| Tag fehlt auf GitHub (Schritt 6; die Abfragen melden `Not Found (HTTP 404)` oder `No commit found`) | nicht veröffentlichen. Den lokalen Tag prüfen wie in Schritt 6, Teil 1, nur falls er fehlt oder nicht stimmt, neu setzen, dann mit dem abgesicherten Befehl pushen und die Prüfungen wiederholen |
+| Tag auf GitHub nicht annotiert (Ausgabe `commit`) | nicht veröffentlichen und den Tag nicht löschen. Owner informieren; der Owner entscheidet, ob die Beta mit diesem Tag oder als neue Version erscheint |
 | Prüfsumme stimmt nach der Veröffentlichung nicht (Schritt 7) | Testerinnen und Tester noch nicht informieren. Die abweichende Datei im Release löschen, die Datei aus dem Artefakt neu hochladen und Schritt 7 wiederholen. Bleibt die Abweichung, Security Engineer informieren und im Release-Text davor warnen; der Tag bleibt |
 | Fehler in einer veröffentlichten Beta | Tag und Release bleiben. Neue Beta-Version über einen neuen Release-PR; das fehlerhafte Release im Text als zurückgezogen kennzeichnen und im Changelog vermerken (Handbuch 12.3) |
 | Tag auf einem falschen Commit | nicht verschieben und nicht löschen. Release im Text als zurückgezogen kennzeichnen und eine neue Version vom geprüften Commit veröffentlichen |

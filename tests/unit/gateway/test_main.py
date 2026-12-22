@@ -1,18 +1,25 @@
 """Start of ``gateway-demo`` beyond loopback (auth-web-06): refused without the container flag,
 a warning without secrets with it. Core dumps are switched off first, and a failure there stops
-the start (secrets-ci-ops-01). Nothing binds: ``uvicorn.run`` is replaced (``run`` imports
-uvicorn only after the hardening), and the hardening of the real process is replaced too
-(tests/unit/gateway/test_process_hardening.py runs it in a child)."""
+the start (secrets-ci-ops-01). Nothing binds: ``gateway.serving.serve`` is replaced (``run``
+imports it, and with it uvicorn, only after the hardening), and the hardening of the real
+process is replaced too (tests/unit/gateway/test_process_hardening.py runs it in a child).
+
+A stop signal ends the process only after the console queue is written. The tests here cover
+the part of ``gateway.main`` and raise no real signal; tests/unit/gateway/test_serving.py covers
+the part of uvicorn, and tests/unit/gateway/test_stop_signal.py the real process.
+"""
 
 from __future__ import annotations
 
 import logging
 import os
+import signal
+import threading
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-import uvicorn
-from gateway import main
+from gateway import main, serving
 from gateway.platform.config import load_settings
 from gateway.platform.process_hardening import ProcessHardeningError
 
@@ -52,8 +59,13 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 
 @pytest.fixture
 def served(environment: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Calls of ``gateway.serving.serve``; each returns at once, without a stop signal."""
     calls: list[dict[str, Any]] = []
-    environment.setattr(uvicorn, "run", lambda app, **kwargs: calls.append(kwargs))
+
+    def serve(app: Any, **kwargs: Any) -> None:
+        calls.append(kwargs)
+
+    environment.setattr(serving, "serve", serve)
     return calls
 
 
@@ -172,3 +184,241 @@ def test_start_is_refused_when_core_dumps_stay_possible(
     assert vars(record)["control"] == "PR_SET_DUMPABLE"
     assert vars(record)["check"] == "START_SWAP_COREDUMP"
     assert all(secret not in err + str(vars(record)) for secret in SECRETS)
+
+
+def name_of(handler: Any) -> str:
+    if isinstance(handler, signal.Handlers):
+        return handler.name
+    return str(getattr(handler, "__name__", handler))
+
+
+def handler_name(signum: int) -> str:
+    """Name of the current handler of ``signum``, for the order of events."""
+    return name_of(signal.getsignal(signum))
+
+
+def signal_name(signum: int) -> str:
+    return signal.Signals(signum).name
+
+
+class Console:
+    """Stands in for ``ConsoleQueue``; notes its creation, and each ``close`` with the handlers
+    that SIGTERM and SIGINT have at that moment."""
+
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+        events.append("queue")
+
+    def close(self) -> None:
+        self.events.append(f"close {handler_name(signal.SIGTERM)} {handler_name(signal.SIGINT)}")
+
+
+def note(signum: int, frame: Any) -> None:
+    """A handler set from Python; never called, since no test here raises a signal."""
+
+
+@pytest.fixture
+def fresh_stop_signals() -> Iterator[None]:
+    """The stop signals with the handlers of a fresh process; the old ones come back afterwards.
+
+    Python's handler for SIGINT raises KeyboardInterrupt; SIGTERM (and SIGBREAK on Windows) has
+    the default handler, which ends the process.
+    """
+    previous = [(signum, signal.getsignal(signum)) for signum in main.STOP_SIGNALS]
+    for signum in main.STOP_SIGNALS:
+        fresh = signal.default_int_handler if signum == signal.SIGINT else signal.SIG_DFL
+        signal.signal(signum, fresh)
+    yield
+    for signum, handler in previous:
+        if handler is not None:
+            signal.signal(signum, handler)
+
+
+def test_console_queue_closes_even_when_the_server_ends_badly(
+    environment: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    events: list[str] = []
+
+    def serve(app: Any, **kwargs: Any) -> None:
+        events.append("serve")
+        raise SystemExit(3)  # what gateway.serving.serve does when the server did not start
+
+    environment.setattr(main, "queue_console_log", lambda: Console(events))
+    environment.setattr(serving, "serve", serve)
+    environment.setenv("GATEWAY_DATABASE_PATH", str(tmp_path / "gateway.sqlite3"))
+    with pytest.raises(SystemExit) as info:
+        main.run()
+    assert info.value.code == 3
+    assert events == ["queue", "serve", "close SIG_DFL SIG_DFL"]
+
+
+@pytest.mark.usefixtures("fresh_stop_signals")
+def test_stop_signal_ends_the_process_right_after_the_queue_is_written(
+    environment: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """``on_stop`` runs where uvicorn would raise the signal again: write the queue, then end."""
+    events: list[str] = []
+
+    def serve(
+        app: Any, *, host: str, port: int, kept: frozenset[int], on_stop: Callable[[int], None]
+    ) -> int:
+        assert signal.SIGTERM in kept  # the default handler would end the process at once
+        assert signal.SIGINT not in kept  # Python's handler: KeyboardInterrupt, as before
+        events.append("serve")
+        on_stop(signal.SIGTERM)  # as GatewayServer.serve does right after uvicorn's shutdown
+        events.append("on_stop returned")
+        return signal.SIGTERM
+
+    def end_by_signal(signum: int) -> None:
+        # Returns, as for PID 1 in a container, where the kernel ignores the signal.
+        events.append(f"end {signal_name(signum)}")
+
+    environment.setattr(main, "queue_console_log", lambda: Console(events))
+    environment.setattr(serving, "serve", serve)
+    environment.setattr(main, "end_by_signal", end_by_signal)
+    environment.setenv("GATEWAY_DATABASE_PATH", str(tmp_path / "gateway.sqlite3"))
+    main.run()
+    assert events == [
+        "queue",
+        "serve",
+        "close SIG_DFL SIG_DFL",
+        "end SIGTERM",
+        "on_stop returned",
+        # run writes and ends once more; a second close of the real queue does nothing.
+        "close SIG_DFL SIG_DFL",
+        "end SIGTERM",
+    ]
+    assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+@pytest.mark.usefixtures("fresh_stop_signals")
+@pytest.mark.parametrize(
+    ("returned", "ending"),
+    [(None, []), (signal.SIGTERM, ["end SIGTERM"])],
+    ids=["no stop signal", "Ctrl+C before on_stop"],
+)
+def test_run_ends_by_the_stop_signal_that_serve_returns(
+    environment: pytest.MonkeyPatch,
+    tmp_path: Any,
+    returned: int | None,
+    ending: list[str],
+) -> None:
+    """A kept signal comes back without ``on_stop`` when uvicorn raised Ctrl+C again first."""
+    events: list[str] = []
+
+    def serve(app: Any, **kwargs: Any) -> int | None:
+        events.append("serve")
+        return returned
+
+    def end_by_signal(signum: int) -> None:
+        events.append(f"end {signal_name(signum)}")
+
+    environment.setattr(main, "queue_console_log", lambda: Console(events))
+    environment.setattr(serving, "serve", serve)
+    environment.setattr(main, "end_by_signal", end_by_signal)
+    environment.setenv("GATEWAY_DATABASE_PATH", str(tmp_path / "gateway.sqlite3"))
+    main.run()
+    assert events == ["queue", "serve", "close SIG_DFL SIG_DFL", *ending]
+
+
+@pytest.mark.usefixtures("fresh_stop_signals")
+def test_stop_signals_have_the_default_handler_while_the_queue_is_written() -> None:
+    """Ctrl+C or a further ``kill`` meanwhile ends the process at once, as without the queue."""
+    signal.signal(signal.SIGTERM, note)
+    events: list[str] = []
+    main.write_console_queue(Console(events))
+    assert events == ["queue", "close SIG_DFL SIG_DFL"]
+    assert signal.getsignal(signal.SIGTERM) is note
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+@pytest.mark.usefixtures("fresh_stop_signals")
+def test_handlers_come_back_when_writing_the_queue_fails() -> None:
+    class FailingConsole:
+        def close(self) -> None:
+            raise RuntimeError("synthetic failure")
+
+    signal.signal(signal.SIGTERM, note)
+    with pytest.raises(RuntimeError):
+        main.write_console_queue(FailingConsole())
+    assert signal.getsignal(signal.SIGTERM) is note
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+@pytest.mark.usefixtures("fresh_stop_signals")
+def test_without_a_console_queue_nothing_is_written() -> None:
+    signal.signal(signal.SIGTERM, note)
+    main.write_console_queue(None)
+    assert signal.getsignal(signal.SIGTERM) is note
+
+
+@pytest.mark.usefixtures("fresh_stop_signals")
+def test_queue_is_written_without_handler_changes_outside_the_main_thread() -> None:
+    """Only the main thread may change signal handlers; elsewhere uvicorn takes over none."""
+    signal.signal(signal.SIGTERM, note)
+    events: list[str] = []
+    console = Console(events)
+    thread = threading.Thread(target=main.write_console_queue, args=(console,))
+    thread.start()
+    thread.join()
+    assert events == ["queue", "close note default_int_handler"]
+
+
+@pytest.mark.usefixtures("fresh_stop_signals")
+def test_a_handler_not_set_from_python_stays_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``signal.signal`` returns ``None`` for such a handler, and ``None`` cannot be set again."""
+    real_signal = signal.signal
+    changes: list[str] = []
+
+    def signal_spy(signum: int, handler: Any) -> Any:
+        previous = real_signal(signum, handler)
+        changes.append(f"{signal_name(signum)} {name_of(handler)}")
+        return None if signum == signal.SIGTERM else previous
+
+    with monkeypatch.context() as patch:
+        patch.setattr(signal, "signal", signal_spy)
+        main.write_console_queue(Console([]))
+    assert [change for change in changes if change.startswith("SIGTERM ")] == ["SIGTERM SIG_DFL"]
+    assert [change for change in changes if change.startswith("SIGINT ")] == [
+        "SIGINT SIG_DFL",
+        "SIGINT default_int_handler",
+    ]
+
+
+@pytest.mark.usefixtures("fresh_stop_signals")
+def test_only_stop_signals_with_the_default_handler_are_kept() -> None:
+    kept = main.stop_signals_with_default_handler()
+    assert signal.SIGTERM in kept
+    assert signal.SIGINT not in kept
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    assert signal.SIGTERM not in main.stop_signals_with_default_handler()
+    signal.signal(signal.SIGTERM, note)
+    assert signal.SIGTERM not in main.stop_signals_with_default_handler()
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    assert signal.SIGINT in main.stop_signals_with_default_handler()
+
+
+@pytest.mark.usefixtures("fresh_stop_signals")
+def test_no_stop_signal_is_kept_outside_the_main_thread() -> None:
+    kept: list[frozenset[int]] = []
+    thread = threading.Thread(target=lambda: kept.append(main.stop_signals_with_default_handler()))
+    thread.start()
+    thread.join()
+    assert kept == [frozenset()]
+
+
+@pytest.mark.usefixtures("fresh_stop_signals")
+def test_end_by_signal_raises_it_with_the_default_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    signal.signal(signal.SIGTERM, note)
+    raised: list[str] = []
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            signal,
+            "raise_signal",
+            lambda signum: raised.append(f"{signal_name(signum)} {handler_name(signum)}"),
+        )
+        main.end_by_signal(signal.SIGTERM)
+    assert raised == ["SIGTERM SIG_DFL"]
