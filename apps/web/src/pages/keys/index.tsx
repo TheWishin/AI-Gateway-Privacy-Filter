@@ -120,7 +120,9 @@ export default function KeysPage() {
         </div>
       )}
 
-      {revealed !== null && <RevealDialog created={revealed} onClose={() => setRevealed(null)} />}
+      {revealed !== null && (
+        <RevealDialog key={revealed.id} created={revealed} onClose={() => setRevealed(null)} />
+      )}
       {revoking !== null && (
         <ConfirmDialog
           danger

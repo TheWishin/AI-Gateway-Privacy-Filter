@@ -107,6 +107,37 @@ describe("API keys", () => {
     await waitFor(() => expect(document.activeElement).toBe(create));
   });
 
+  it("gives every key its own, unconfirmed dialog", async () => {
+    const user = userEvent.setup();
+    const secrets = ["1", "2"].map((n) => "gwk_" + `demo000${n}` + "_" + n.repeat(43));
+    let count = 0;
+    mockApi({
+      ...base(),
+      [`POST /api/v1/service-accounts/${ACCOUNT.id}/keys`]: () => {
+        const secret = secrets[count] ?? "";
+        count += 1;
+        return json(201, {
+          ...KEY,
+          id: `00000000-0000-4000-8000-0000000000c${count + 1}`,
+          prefix: secret.slice(0, 12),
+          secret,
+        });
+      },
+    });
+    renderRoute("/keys");
+    await screen.findByText("gwk_old00000");
+    const create = screen.getByRole("button", { name: de.keys.create.button });
+    const confirmation = () => screen.getByRole<HTMLInputElement>("checkbox", { name: de.keys.reveal.confirm });
+    await user.click(create);
+    await screen.findByDisplayValue(secrets[0] ?? "");
+    await user.click(confirmation());
+    // In jsdom the page behind the dialog is not inert, so the second key can come at once.
+    await user.click(create);
+    await screen.findByDisplayValue(secrets[1] ?? "");
+    expect(screen.queryByDisplayValue(secrets[0] ?? "")).toBeNull();
+    expect(confirmation().checked).toBe(false);
+  });
+
   it("rejects an expiry outside 1 to 365 without calling the server", async () => {
     const user = userEvent.setup();
     const calls = mockApi(base());
