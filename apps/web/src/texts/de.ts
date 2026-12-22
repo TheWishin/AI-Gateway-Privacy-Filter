@@ -1182,14 +1182,14 @@ export const de = {
         title: "Antwort zurückgehalten: Der Vorgang konnte nicht abgeschlossen werden.",
         body: "Ihre geprüfte Anfrage wurde bereits an das Modell übermittelt. Das lässt sich nicht rückgängig machen. Die Antwort wird nicht angezeigt.",
         action:
-          "Senden Sie die Nachricht nur bei Bedarf erneut. Erscheint die Meldung wiederholt, nennen Sie die Referenz der Person, die das Gateway betreibt.",
+          "Senden Sie die Nachricht nur bei Bedarf erneut. Das kann eine zweite Übermittlung auslösen. Erscheint die Meldung wiederholt, nennen Sie die Referenz der Person, die das Gateway betreibt.",
       },
       /** The same without a statement whether the request was sent. */
       unclear: {
         title: "Die Anfrage konnte nicht verarbeitet werden.",
-        body: "Im Gateway ist ein Fehler aufgetreten. Ob Ihre Anfrage bereits an das Modell übermittelt wurde, ist nicht bekannt.",
+        body: "Im Gateway ist ein unerwarteter Fehler aufgetreten. Ihre geprüfte Anfrage wurde möglicherweise bereits übermittelt.",
         action:
-          "Senden Sie die Nachricht nur bei Bedarf erneut. Erscheint die Meldung wiederholt, nennen Sie die Referenz der Person, die das Gateway betreibt.",
+          "Senden Sie die Nachricht nur bei Bedarf erneut. Das kann eine zweite Übermittlung auslösen. Erscheint die Meldung wiederholt, nennen Sie die Referenz der Person, die das Gateway betreibt.",
       },
     },
     reference: "Referenz: {request_id}",

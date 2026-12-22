@@ -30,7 +30,7 @@ test("Fehler im Gateway: «Nicht gesendet» steht nur da, wenn es feststeht", as
 
   const cases: [Record<string, unknown> | undefined, string, string][] = [
     [{ provider_dispatched: true, stage: "output" }, WITHHELD, "wurde bereits an das Modell übermittelt"],
-    [undefined, UNCLEAR, "übermittelt wurde, ist nicht bekannt"],
+    [undefined, UNCLEAR, "wurde möglicherweise bereits übermittelt"],
     [{ provider_dispatched: false }, NOT_SENT, "nicht an das Modell übermittelt"],
   ];
   for (const [answer, title, statement] of cases) {
