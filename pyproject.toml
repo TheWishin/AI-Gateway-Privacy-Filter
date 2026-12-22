@@ -119,6 +119,7 @@ type = "layers"
 layers = [
     "gateway.launcher",
     "gateway.main",
+    "gateway.serving",
     "gateway.bootstrap",
     "gateway.api | gateway.adapters",
     "gateway.application",

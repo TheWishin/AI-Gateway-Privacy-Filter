@@ -293,7 +293,8 @@ class DeadlineBackend(httpcore.NetworkBackend):
 
 class DeadlineTransport(httpx.HTTPTransport):
     """httpx transport whose connections use ``DeadlineBackend``: HTTP/1.1 only, no proxy from
-    the environment, no retries, certificates checked unless ``verify`` says otherwise."""
+    the environment, no TLS key log, no retries, certificates checked unless ``verify`` says
+    otherwise."""
 
     def __init__(
         self,
@@ -303,6 +304,10 @@ class DeadlineTransport(httpx.HTTPTransport):
         address_allowed: AddressCheck | None = None,
     ) -> None:
         ssl_context = httpx.create_ssl_context(verify=verify, trust_env=False)
+        # trust_env=False does not cover SSLKEYLOGFILE: ssl.create_default_context reads it and
+        # would write the TLS session keys of every connection to that file (threat model LP-17).
+        # Python opens the file at once; clearing the setting closes it before any connection.
+        ssl_context.keylog_filename = None  # type: ignore[assignment]
         super().__init__(
             verify=ssl_context, trust_env=False, http1=True, http2=False, limits=limits, retries=0
         )
