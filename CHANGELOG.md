@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an Gateway AI. Versionen folgen [Semantic Version
 
 ## Unveröffentlicht
 
+## 0.1.0-beta.1 (2026-12-22)
+
+Erste Beta zum Ausprobieren auf dem eigenen Rechner, nur mit erfundenen Daten und nicht für den produktiven Einsatz. Anleitung: [docs/beta/testanleitung.md](docs/beta/testanleitung.md), Release-Hinweise: [docs/beta/release-notes-0.1.0-beta.1.md](docs/beta/release-notes-0.1.0-beta.1.md).
+
 ### Behoben
 
 - Die Konsole blieb leer, wenn ein Programm unter Windows den Dateityp `.js` anders eingetragen hatte. Gateway AI legt die Inhaltstypen der Konsole jetzt selbst fest.
@@ -16,9 +20,7 @@ Alle nennenswerten Änderungen an Gateway AI. Versionen folgen [Semantic Version
 - Ist auf dem Rechner die Variable `SSLKEYLOGFILE` gesetzt, schreibt Gateway AI die TLS-Sitzungsschlüssel der Verbindungen zu den Providern nicht mehr in diese Datei. Bisher übernahm Python die Variable trotz `trust_env=False`; wer die Datei lesen konnte, hätte mitgeschnittenen Verkehr samt API-Schlüssel entschlüsseln können.
 - Gateway AI liefert für die Konsole nur noch die Dateien aus, die beim Start in ihrem Ordner liegen. Nach einem neuen `npm run build` braucht es deshalb einen Neustart.
 
-## 0.1.0-beta.1 (2026-12-17)
-
-Erste Beta zum Ausprobieren auf dem eigenen Rechner, nur mit erfundenen Daten und nicht für den produktiven Einsatz. Anleitung: [docs/beta/testanleitung.md](docs/beta/testanleitung.md), Release-Hinweise: [docs/beta/release-notes-0.1.0-beta.1.md](docs/beta/release-notes-0.1.0-beta.1.md).
+«Behoben» und «Sicherheit» beschreiben Änderungen gegenüber früheren Ständen von `main`. Eine ältere veröffentlichte Version gibt es nicht.
 
 ### Hinzugefügt
 
@@ -28,10 +30,18 @@ Erste Beta zum Ausprobieren auf dem eigenen Rechner, nur mit erfundenen Daten un
 - Die Konsole zeigt die Produktversion im Dialog «Über Gateway AI».
 - `scripts/build_release.py` baut das Paket reproduzierbar aus einem Git-Stand; `scripts/beta_smoke.py` prüft ein gebautes Paket von der Prüfsumme bis zum Neustart.
 - Deutsche Testanleitung und Release-Hinweise. Im Paket liegen `LIESMICH.txt`, die Testanleitung als `TESTANLEITUNG.md` und eine kurze `README.md`.
+- Das Paket enthält die Lizenztexte der Drittsoftware in der Konsole (`apps/web/dist/THIRD_PARTY_NOTICES.md`).
 
 ### Bekannte Grenzen
 
+- Gateway AI prüft nur Anfragen, die über Gateway AI laufen. Die eigenen Apps und Webseiten der KI-Anbieter sind nicht abgedeckt.
 - Läuft nur lokal auf `127.0.0.1`, ohne TLS, mit einem einzigen Zugang (Demo-Administrator).
-- Die Erkennung kann Angaben übersehen oder Harmloses als Angabe einstufen.
-- Die Beta prüft ohne lokales Modell. Sie erkennt deshalb keine besonders schützenswerten Angaben, zum Beispiel zur Gesundheit, und keine Postadressen, auch wenn die Richtlinie diese Kategorien aufführt. Namen erkennt sie nur nach einer Anrede oder einem Titel (zum Beispiel Frau, Herr, Dr.), nach einer Schlussformel wie «Freundliche Grüsse,» oder mit einem Vornamen aus einer kurzen eingebauten Liste.
+- Die Erkennung kann Angaben übersehen oder Harmloses als Angabe einstufen. Pseudonymisierte Texte können weiterhin auf Personen schliessen lassen.
+- Die Beta prüft ohne lokales Modell. Sie erkennt deshalb keine besonders schützenswerten Angaben, zum Beispiel zur Gesundheit, und keine Postadressen, auch wenn die Richtlinie diese Kategorien aufführt. Namen erkennt sie nur nach einer Anrede wie Frau oder Herr, nach Abkürzungen wie Dr. oder Prof., nach einer Schlussformel wie «Freundliche Grüsse,» oder wenn auf einen Vornamen aus einer kurzen eingebauten Liste ein Nachname folgt oder davor ein Gruss wie «Hallo» steht. Viele Namen übersieht sie, zum Beispiel in «Anna kommt morgen» oder «Direktorin Muster kommt morgen».
+- Die Schnittstelle für eigene Programme nimmt nur einen Teil des OpenAI-Formats an: kein Streaming, keine `system`-Nachrichten, keine Felder wie `temperature` oder `tools`.
 - Die Daten im Ordner `var` sind nicht verschlüsselt; keine automatischen Updates.
+
+### Migration und Rollback
+
+- Getrennt versionierte Teile in diesem Stand: Datenbankschema 2, Policy-Schema 2, API-Vertrag `0.1.0-d1`, Vorgaben für das lokale Modell mit Ausgabeschema 1 und Prompt `d1-1` (in der Beta nicht aktiv, ein Modell ist nicht festgelegt).
+- Erste Version: keine Migration nötig und keine frühere Version, auf die sich zurückgehen lässt. Zurücksetzen: Gateway AI beenden und den Ordner `var` löschen; alle Daten sind dann gelöscht, und der nächste Start erzeugt ein neues Passwort.
