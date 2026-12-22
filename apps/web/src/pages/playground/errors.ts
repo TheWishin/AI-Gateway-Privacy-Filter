@@ -67,7 +67,9 @@ export function classifyFailure(error: unknown, call: "chat" | "preview" = "chat
     };
   }
   if (error.code === "NETWORK_ERROR") {
-    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    // Offline proves nothing for a chat: the gateway may have got it before the connection ended
+    // (FW-R15, FW-R27). A preview never reaches a provider.
+    const offline = call === "preview" && typeof navigator !== "undefined" && navigator.onLine === false;
     return {
       kind: "error",
       view: clientView(offline ? de.errors.client.offline : de.errors.client.network, null),

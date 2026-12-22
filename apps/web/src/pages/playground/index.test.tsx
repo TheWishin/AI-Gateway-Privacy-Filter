@@ -336,6 +336,31 @@ describe("Playground send", () => {
     expect(await screen.findByRole("alert", { name: de.errors.codes.PRIVACY_UNAVAILABLE.title })).toBeTruthy();
   });
 
+  // FW-R15, FW-R27: the connection can also end after the request has reached the provider.
+  it("does not say that nothing was sent when the device is offline after a send", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    handlers["/v1/chat/completions"] = () => {
+      throw new TypeError("offline");
+    };
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const alert = await screen.findByRole("alert", { name: de.errors.client.network.title });
+    expect(alert.textContent).toContain(de.errors.client.network.body);
+    expect(document.body.textContent).not.toMatch(/nichts gesendet|nicht gesendet/i);
+  });
+
+  it("names the missing connection when the device is offline during a preview", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    handlers["/api/v1/privacy/preview"] = () => {
+      throw new TypeError("offline");
+    };
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    expect(await screen.findByRole("alert", { name: de.errors.client.offline.title })).toBeTruthy();
+  });
+
   it("shows a network error without a reference", async () => {
     handlers["/v1/chat/completions"] = () => {
       throw new TypeError("offline");

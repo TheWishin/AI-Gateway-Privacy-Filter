@@ -3,7 +3,8 @@
  * request of the browser.
  *
  * The file signs in on its own, creates its own keys and revokes them at the end. It creates no
- * policy version and sends no chat, so demo-flow.spec.ts does not depend on it.
+ * policy version and sends no chat, so demo-flow.spec.ts does not depend on it. A failing check
+ * names the place and never the key.
  */
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -49,6 +50,13 @@ test.afterAll(async () => {
 const revealDialog = () => page.getByRole("dialog", { name: "Schlüssel erstellt" });
 const secretField = () => revealDialog().getByLabel("Ihr neuer API-Schlüssel");
 
+/** The dialog still shows this key. */
+async function expectShown(secret: string): Promise<void> {
+  await expect
+    .poll(async () => (await secretField().inputValue()) === secret, { message: "derselbe Schlüssel steht im Feld" })
+    .toBe(true);
+}
+
 /** Create a key with the mouse; its dialog stays open. */
 async function createKey(): Promise<string> {
   await page.getByRole("button", { name: "Schlüssel erstellen" }).click();
@@ -75,7 +83,7 @@ test("Schlüsselanzeige: wiederholtes Escape schliesst sie nie ohne Bestätigung
     await expect(revealDialog(), `Dialog nach Escape ${press}`).toBeVisible();
   }
   await expect(revealDialog().getByRole("alert")).toContainText("Bestätigen Sie zuerst");
-  await expect(secretField()).toHaveValue(first);
+  await expectShown(first);
 
   // The same without focus in the dialog: a click on plain text moves the focus to the page.
   await revealDialog().getByText("Nur jetzt sichtbar.").click();
@@ -86,11 +94,11 @@ test("Schlüsselanzeige: wiederholtes Escape schliesst sie nie ohne Bestätigung
 
   // T-UX-14: after the confirmed close the key is gone from the document.
   await confirmAndClose();
-  expect(await page.content(), "Schlüssel im DOM nach dem Schliessen").not.toContain(first);
+  expect((await page.content()).includes(first), "Schlüssel im DOM nach dem Schliessen").toBe(false);
 
   // A second key gets its own, open and unconfirmed dialog.
   const second = await createKey();
-  expect(second).not.toBe(first);
+  expect(second === first, "der zweite Schlüssel ist derselbe wie der erste").toBe(false);
   await expect(revealDialog().getByRole("checkbox")).not.toBeChecked();
   await confirmAndClose();
 });
@@ -99,7 +107,7 @@ test("Schlüsselanzeige: schliesst der Browser sie von sich aus, erscheint sie w
   const secret = await createKey();
   await page.evaluate(() => document.querySelector("dialog")?.close());
   await expect(revealDialog().getByRole("alert")).toContainText("Bestätigen Sie zuerst");
-  await expect(secretField()).toHaveValue(secret);
+  await expectShown(secret);
   expect(await page.locator("dialog").evaluate((dialog) => dialog.matches(":modal"))).toBe(true);
   await confirmAndClose();
 });
