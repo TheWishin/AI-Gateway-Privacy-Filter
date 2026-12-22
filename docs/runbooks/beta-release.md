@@ -89,6 +89,8 @@ Autor des Release-PR:
 
 Veröffentlicht wird nur dieser Commit, auch wenn `main` inzwischen weiter ist. Ist der Lauf rot oder abgebrochen (ein wartender Lauf auf `main` wird abgebrochen, wenn ein neuerer Lauf derselben Gruppe kommt), gibt es keinen Tag: Abschnitt 7.
 
+**Bei `0.1.0-beta.1` ist das nicht der Commit des Release-PR.** Nach dem Release-PR folgt vor dem Tag noch genau ein PR, `fix(web): never deny a sent request, keep the key dialog open`. Er behebt zwei Fehler der Konsole, mit denen es keinen Tag gäbe (Handbuch 12.4, Stufe G1). `<SHA>` ist deshalb der Commit dieses PR auf `main`, `<RUN_ID>` der Lauf für genau diesen Commit, und aus diesem Lauf stammt das Paket. Wo die Ausnahme in Abschnitt 5 dafür den Merge des Release-PR nennt, gilt stattdessen dieser Absatz. Beide Angaben stehen wie dort vorgesehen als Kommentar im Release-PR, sobald `release` und `ci` für diesen Commit grün sind.
+
 ### Schritt 4: Artefakt herunterladen
 
 Ohne lokalen Klon zuerst `export GH_REPO=<owner>/<repo>` setzen. Dann füllt `gh` die Platzhalter `{owner}` und `{repo}` in allen Befehlen der Schritte 4 bis 7, und `gh release download` in Schritt 7 findet das Repository ohne `--repo`. In einem neuen Terminal-Fenster müssen `GH_REPO` und die Variable `PAKET` (unten) erneut gesetzt werden, `PAKET` ohne erneutes `mkdir`; wer mit einem Klon arbeitet, wechselt zudem mit `cd` wieder in den Klon.
@@ -280,7 +282,7 @@ Mehr Rechte für einen Workflow sind eine Lockerung (Handbuch 15.4; Lieferketten
 
 ## 6. Regeln
 
-1. **Tag erst nach grünem Lauf.** Der Tag entsteht erst, wenn der Workflow `release` auf `main` für genau diesen Commit grün ist, und er zeigt auf diesen Commit. Tags werden nie verschoben oder gelöscht (Handbuch 12.3). Ein Fehler nach der Veröffentlichung führt zu einer neuen Version (zum Beispiel `0.1.0-beta.2`), nie zu einem verschobenen Tag.
+1. **Tag erst nach grünem Lauf.** Der Tag entsteht erst, wenn der Workflow `release` auf `main` für genau diesen Commit grün ist, und er zeigt auf diesen Commit. Welcher Commit das bei `0.1.0-beta.1` ist, steht am Ende von Schritt 3. Tags werden nie verschoben oder gelöscht (Handbuch 12.3). Ein Fehler nach der Veröffentlichung führt zu einer neuen Version (zum Beispiel `0.1.0-beta.2`), nie zu einem verschobenen Tag.
 2. **Nur die geprüften Dateien.** Hochgeladen werden die fünf Dateien aus dem Artefakt des geprüften Laufs, unverändert. Kein lokal gebautes Paket und keine Protokolle als Release-Dateien: Protokolle der Smoke-Tests und die Ausgabe eines ersten Starts enthalten das Admin-Passwort. Sie gehören weder ins Release noch in Issues.
 3. **Release-Text ohne Werbeaussagen.** Keine Aussagen wie «100% anonym», «DSGVO-zertifiziert» oder «alle KI-Nutzung geschützt» und keine Zertifizierungen (Handbuch 11, `docs/ux/texte/schreibregeln.md`). Die Grenzen der Erkennung gehören in den Text.
 4. **Nur erfundene Daten.** Beispiele, Bildschirmfotos und Texte des Releases enthalten nur erfundene Daten: keine echten Namen, keine E-Mail-Adressen ausserhalb reservierter Testdomains, keine Schlüssel und keine Passwörter.
