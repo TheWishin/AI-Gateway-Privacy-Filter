@@ -72,7 +72,7 @@ Beim ersten Start meldet das Fenster «Erster Start: uv lädt Python und die nö
 - einmalig ein **neues Passwort** für die Anmeldung,
 - die Adresse der Konsole: `http://127.0.0.1:8080/`.
 
-Unter Windows steht vor dem Passwort zusätzlich eine Warnung zu Speicherabbildern (Abschnitt «Bekannte Grenzen»). Das Passwort kopieren Sie unter Windows so: mit der Maus markieren und Enter drücken (oder mit der rechten Maustaste klicken). Damit endet auch die Markierung. Unter Windows 10 genügt ein Klick ins Fenster, und Gateway AI hält an, bis Sie Esc drücken; der Fenstertitel beginnt dann mit «Auswählen» (auf englischem Windows «Select»).
+Unter Windows steht vor dem Passwort zusätzlich eine Warnung zu Speicherabbildern (Abschnitt «Bekannte Grenzen»). Das Passwort kopieren Sie unter Windows so: mit der Maus markieren und Enter drücken (oder mit der rechten Maustaste klicken). Damit endet auch die Markierung. Unter Windows 10 genügt ein Klick ins Fenster, und es zeigt keine neuen Meldungen mehr, bis Sie Esc drücken; der Fenstertitel beginnt dann mit «Auswählen» (auf englischem Windows «Select»). Die Konsole im Browser funktioniert dabei weiter, die Meldungen erscheinen nach Esc. Nur während des Starts hält ein Klick ins Fenster den Start an, bis Sie Esc drücken.
 
 Lassen Sie das Fenster offen, solange Sie testen. Ist Port 8080 schon belegt, nennt das Fenster einen freien Port; findet es keinen, bittet es um einen Port zwischen 1024 und 65535. Starten Sie dann mit diesem Port, zum Beispiel mit `sh starten.sh --port 8090` (Windows: im Ordner in die Adresszeile des Explorers `cmd` eingeben, Enter, dann `starten.cmd --port 8090`), und öffnen Sie `http://127.0.0.1:8090/`.
 
@@ -146,8 +146,8 @@ Die Meldungen von starten.cmd schreiben Umlaute als ae, oe und ue (zum Beispiel 
 | Windows: «Unter Windows starten Sie Gateway AI mit starten.cmd» | Geöffnet hat sich `starten.sh`, zum Beispiel in der Git Bash. Enter drücken und `starten.cmd` doppelklicken (Abschnitt 5) |
 | Windows: Das Fenster schliesst sich sofort | im Ordner in die Adresszeile des Explorers `cmd` eingeben, Enter, dann `starten.cmd` eingeben; die Meldung bleibt sichtbar |
 | Windows: «Der Computer wurde durch Windows geschützt» | «Weitere Informationen», dann «Trotzdem ausführen» (Abschnitt 5) |
-| Windows: Die Konsole lädt nicht mehr | ins Fenster von Gateway AI klicken und Esc drücken. Beginnt der Fenstertitel mit «Auswählen» (englisch «Select»), hat eine Markierung Gateway AI angehalten (Abschnitt 5) |
-| Der Browser erreicht die Konsole nicht | Läuft das Fenster von Gateway AI noch? Stimmt der Port? Die Adresse beginnt mit `http://`, nicht `https://` |
+| Windows: Im Fenster von Gateway AI erscheinen keine neuen Meldungen, oder der Start geht nicht weiter | Beginnt der Fenstertitel mit «Auswählen» (englisch «Select»), ist eine Markierung aktiv: ins Fenster klicken und Esc drücken. Nach dem Start funktioniert die Konsole im Browser in der Zwischenzeit weiter, während des Starts erst nach Esc (Abschnitt 5) |
+| Der Browser erreicht die Konsole nicht | Läuft das Fenster von Gateway AI noch? Stimmt der Port? Die Adresse beginnt mit `http://`, nicht `https://`. Windows: Beginnt der Fenstertitel mit «Auswählen» (englisch «Select»), ins Fenster klicken und Esc drücken |
 | Passwort vergessen | Es steht in `var/demo.env`, Zeile `GATEWAY_ADMIN_PASSWORD` |
 | Meldung zu `var/demo.env`, zum Beispiel «ist nicht lesbar» | Datei korrigieren oder neu beginnen (Abschnitt 10) |
 | «Hinweis: Die Konsole fehlt» | Der Ordner `apps/web/dist` fehlt; das Archiv neu herunterladen und ganz entpacken |
