@@ -117,7 +117,8 @@ def _parse_content(data: Mapping[str, Any]) -> CanonicalResponse:
             if is_present(block.get("citations")):
                 raise _unsupported()
             parts.append(text)
-        elif block_type not in _DISCARDED_BLOCKS:
+        elif not isinstance(block_type, str) or block_type not in _DISCARDED_BLOCKS:
+            # Unknown block types, also non-string ones (a list or an object is unhashable).
             raise _unsupported()
 
     stop_reason = data.get("stop_reason")

@@ -36,6 +36,8 @@ export default defineConfig({
     // No inline polyfill script: the CSP allows only same-origin scripts (ADR-010).
     modulePreload: { polyfill: false },
     assetsInlineLimit: 0,
+    // Licence texts of the packages in the bundle; scripts/build_release.py requires this file.
+    license: { fileName: "THIRD_PARTY_NOTICES.md" },
   },
   server: {
     host: "127.0.0.1",
