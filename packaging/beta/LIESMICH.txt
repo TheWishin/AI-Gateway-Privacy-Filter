@@ -2,10 +2,11 @@ Gateway AI - Beta zum Ausprobieren
 ==================================
 
 Gateway AI läuft lokal auf Ihrem Rechner und steht zwischen Ihren Anwendungen
-und einem KI-Anbieter. Es erkennt Personendaten in Texten und ersetzt sie nach
-Regeln durch Platzhalter oder sperrt die Anfrage, bevor etwas an den Anbieter
-geht. Die Erkennung kann Fehler machen und hat Grenzen (TESTANLEITUNG.md,
-Abschnitt «Bekannte Grenzen»).
+und einem KI-Anbieter. Es erkennt Personendaten in Anfragen, die über Gateway AI
+laufen, und ersetzt sie nach Regeln durch Platzhalter oder sperrt die Anfrage,
+bevor etwas an den Anbieter geht. Die eigenen Apps und Webseiten der KI-Anbieter
+sind nicht abgedeckt. Die Erkennung kann Fehler machen und hat Grenzen
+(TESTANLEITUNG.md, Abschnitt «Bekannte Grenzen»).
 
 Diese Beta ist nur zum Ausprobieren mit erfundenen Daten gedacht. Verwenden Sie
 keine echten Personendaten und keine Kundendaten. Nicht für den produktiven
@@ -85,4 +86,6 @@ https://github.com/TheWishin/AI-Gateway-Privacy-Filter/blob/main/SECURITY.md
 
 
 Beta-Version, nicht für den produktiven Einsatz.
-LeLu KLG. Alle Rechte vorbehalten.
+LeLu KLG. Alle Rechte vorbehalten. Sie dürfen diese Beta herunterladen und auf
+Ihren eigenen Rechnern mit erfundenen Daten testen. Weitere Rechte, zum Beispiel
+zur Weitergabe oder zum produktiven Einsatz, erteilt sie nicht.

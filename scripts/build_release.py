@@ -27,7 +27,8 @@ skipped. The build settings of every ``pyproject.toml`` in the package are check
 Checks. The version has the form ``1.2.3`` or ``1.2.3-beta.4`` (alpha, beta, rc) and equals
 ``apps/web/package.json``, ``PRODUCT_VERSION`` in ``gateway/version.py`` and, as PEP 440
 (``1.2.3b4``), the version of every ``pyproject.toml``. The console must have been built for
-this version. ``--out`` must be empty.
+this version and must contain ``THIRD_PARTY_NOTICES.md``, the licence texts of the packages in
+its bundle. ``--out`` must be empty.
 
 Committed bytes. Git reads no attributes file of the user or the system
 (``core.attributesFile`` is the null device, ``GIT_ATTR_NOSYSTEM=1``). ``git archive`` still
@@ -95,6 +96,8 @@ GIT_OPTIONS = ("-c", "core.autocrlf=false", "-c", f"core.attributesFile={os.devn
 #: Object formats of git; each names the hash algorithm of its object ids.
 OBJECT_FORMATS = frozenset({"sha1", "sha256"})
 WEB_DIST = "apps/web/dist"
+#: Licence texts of the packages in the console, written by its build (apps/web/vite.config.ts).
+NOTICES = f"{WEB_DIST}/THIRD_PARTY_NOTICES.md"
 REQUIRED = (*RENAMED.values(), *ROOT_FILES, *(f"{member}/pyproject.toml" for member in MEMBERS))
 #: Path parts that never belong in the package; a selected path with one stops the build.
 DENIED_PARTS = frozenset({".git", "node_modules", "var", ".venv", "__pycache__"})
@@ -207,6 +210,9 @@ def archive_members(repo: Path, commit: str) -> Iterator[tuple[tarfile.TarInfo, 
             for member in stream:
                 handle = stream.extractfile(member) if member.isreg() else None
                 yield member, None if handle is None else handle.read()
+        # Depending on the size of the archive, git writes one more empty block after the end mark.
+        # Read it: a pipe that closes before it ends git with an error.
+        process.stdout.read()
         completed = True
     finally:
         process.stdout.close()
@@ -373,6 +379,8 @@ def web_dist_files(web_dist: Path) -> dict[str, bytes]:
         raise BuildError(f"--web-dist {web_dist} has no index.html; build the console first")
     if not any(name.startswith(f"{WEB_DIST}/assets/") for name in files):
         raise BuildError(f"--web-dist {web_dist} has no assets folder; build the console first")
+    if not files.get(NOTICES, b"").strip():
+        raise BuildError(f"--web-dist {web_dist} has no licence texts; build the console first")
     return files
 
 

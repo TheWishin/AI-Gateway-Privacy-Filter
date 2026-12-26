@@ -115,8 +115,8 @@ export default function PlaygroundPage() {
   }, []);
 
   const handleFailure = useCallback(
-    (error: unknown) => {
-      const result = classifyFailure(error);
+    (error: unknown, call: "chat" | "preview") => {
+      const result = classifyFailure(error, call);
       if (result.kind === "expired") {
         expire();
         return;
@@ -181,7 +181,7 @@ export default function PlaygroundPage() {
         setNotice(t.preview.stopped);
         return;
       }
-      handleFailure(error);
+      handleFailure(error, "preview");
     }
   }
 
@@ -236,7 +236,7 @@ export default function PlaygroundPage() {
         setNotice(t.status.stopped);
         return;
       }
-      handleFailure(error);
+      handleFailure(error, "chat");
     }
   }
 

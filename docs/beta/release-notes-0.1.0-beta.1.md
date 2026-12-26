@@ -28,13 +28,18 @@ Ausführliche Anleitung mit Beispielen, Problemlösungen und dem eigenen KI-Anbi
 ## Bekannte Grenzen
 
 - Beta-Version: nur zum Testen mit erfundenen Daten, nicht für den produktiven Einsatz.
+- Gateway AI prüft nur Anfragen, die über Gateway AI laufen. Die eigenen Apps und Webseiten der KI-Anbieter sind nicht abgedeckt.
 - Läuft nur lokal auf `127.0.0.1`, ohne TLS; von anderen Rechnern aus nicht erreichbar.
-- Die Erkennung kann Angaben übersehen oder Harmloses als Angabe einstufen.
-- Die Beta prüft ohne lokales Modell. Sie erkennt deshalb keine besonders schützenswerten Angaben, zum Beispiel zur Gesundheit, und keine Postadressen, auch wenn die Richtlinie diese Kategorien aufführt. Namen erkennt sie nur nach einer Anrede oder einem Titel (zum Beispiel Frau, Herr, Dr.), nach einer Schlussformel wie «Freundliche Grüsse,» oder mit einem Vornamen aus einer kurzen eingebauten Liste.
+- Die Schnittstelle für eigene Programme nimmt nur einen Teil des OpenAI-Formats an: kein Streaming, keine `system`-Nachrichten, keine Felder wie `temperature` oder `tools`.
+- Die Erkennung kann Angaben übersehen oder Harmloses als Angabe einstufen. Pseudonymisierte Texte können weiterhin auf Personen schliessen lassen.
+- Die Beta prüft ohne lokales Modell. Sie erkennt deshalb keine besonders schützenswerten Angaben, zum Beispiel zur Gesundheit, und keine Postadressen, auch wenn die Richtlinie diese Kategorien aufführt. Namen erkennt sie nur nach einer Anrede wie Frau oder Herr, nach Abkürzungen wie Dr. oder Prof., nach einer Schlussformel wie «Freundliche Grüsse,» oder wenn auf einen Vornamen aus einer kurzen eingebauten Liste ein Nachname folgt oder davor ein Gruss wie «Hallo» steht. Viele Namen übersieht sie, zum Beispiel in «Anna kommt morgen» oder «Direktorin Muster kommt morgen».
 - Core-Dumps (Speicherabbilder nach einem Absturz) schaltet Gateway AI ab: unter Linux und macOS, bevor ein Geheimnis im Prozess liegt; unter Windows geht das nicht (Warnung beim Start).
 - Ein einziger Zugang (Demo-Administrator), keine Benutzerverwaltung.
+- Übersetzer, Schreibhilfen und KI-Assistenten im Browser können Texte in der Konsole mitlesen und an ihre Anbieter senden, bevor Gateway AI sie prüft. Schalten Sie solche Erweiterungen für den Test aus.
 - Die Daten im Ordner `var` sind nicht verschlüsselt.
+- Automatisch geprüft ist das Paket auf macOS 15, Windows Server 2025 und Ubuntu 24.04 (x86_64). Andere Systeme, auch Windows 10 und 11, sind noch nicht geprüft.
 - Keine automatischen Updates.
+- Die Pakete sind nicht signiert. `SHA256SUMS` zeigt Übertragungsfehler, schützt aber nicht vor einem absichtlich veränderten Release.
 
 ## Rückmeldung
 
@@ -44,4 +49,4 @@ Sicherheitsprobleme bitte nicht im Formular melden, sondern wie in SECURITY.md b
 
 ---
 
-© 2026 LeLu KLG. Alle Rechte vorbehalten.
+© 2026 LeLu KLG. Alle Rechte vorbehalten. Sie dürfen diese Beta herunterladen und auf Ihren eigenen Rechnern mit erfundenen Daten testen. Weitere Rechte, zum Beispiel zur Weitergabe oder zum produktiven Einsatz, erteilt sie nicht.

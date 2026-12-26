@@ -2,8 +2,8 @@
 
 **LeLu Gateway AI** ist ein B2B-Gateway, das KI-Anfragen vor dem Versand an freigegebene Modelle **lokal prüft**, vertrauliche Inhalte nach Regeln **minimiert, sperrt oder pseudonymisiert** und die Entscheidungen **nachvollziehbar** macht. Initialer Zielmarkt sind Schweizer KMU.
 
-> **Status: Demo-Release D1 vorführbereit mit erfundenen Testdaten (Stand 16.12.2026).** Phasentor 1 mit Auflagen bestanden. Echte Daten erst nach der Datenschutz- und Security-Freigabe.
-> Dieses Repository enthält Vorab-Software und Konzeptdokumente. Es ist keine implementierte, geprüfte oder zertifizierte Lösung. Es wird weder vollständige Erkennung vertraulicher Inhalte noch automatische Rechtskonformität zugesichert. Pseudonymisierte Daten können personenbezogen bleiben.
+> **Status: erste Beta `0.1.0-beta.1` zum Testen mit erfundenen Daten (Stand 22.12.2026).** Phasentor 1 mit Auflagen bestanden. Echte Daten erst nach der Datenschutz- und Security-Freigabe.
+> Dieses Repository enthält Vorab-Software und Konzeptdokumente. Es ist keine geprüfte oder zertifizierte Lösung. Es wird weder vollständige Erkennung vertraulicher Inhalte noch automatische Rechtskonformität zugesichert. Pseudonymisierte Daten können personenbezogen bleiben.
 
 ## Was Gateway AI ist — und was nicht
 
@@ -24,7 +24,7 @@ Grundsätze: *deny by default*, *fail closed*, kein persistenter Prompt-/Antwort
 
 ## Beta testen
 
-Die Beta `0.1.0-beta.1` gibt es als fertiges Paket für macOS, Windows und Linux: herunterladen, [uv](https://docs.astral.sh/uv/getting-started/installation/) installieren und mit einem Skript starten. Node.js, Python und OpenSSL sind nicht nötig. Nur mit erfundenen Daten testen, nicht für den produktiven Einsatz.
+Die Beta `0.1.0-beta.1` gibt es als fertiges Paket für macOS, Windows und Linux: herunterladen, [uv](https://docs.astral.sh/uv/getting-started/installation/) installieren und mit einem Skript starten. Node.js, Python und OpenSSL sind nicht nötig. Die Beta prüft ohne das lokale Modell; was sie deshalb nicht erkennt, steht in der Anleitung unter «Bekannte Grenzen». Nur mit erfundenen Daten testen, nicht für den produktiven Einsatz.
 
 - Download: [Releases](https://github.com/TheWishin/AI-Gateway-Privacy-Filter/releases) (Vorabversion `v0.1.0-beta.1`)
 - Anleitung: [`docs/beta/testanleitung.md`](docs/beta/testanleitung.md)
@@ -71,4 +71,4 @@ In diesem Repository werden **ausschliesslich synthetische Daten** verwendet. Na
 
 ## Lizenz
 
-© 2026 LeLu KLG. Alle Rechte vorbehalten. Der Lizenzentscheid ist ausstehend; bis dahin wird keine Nutzungslizenz erteilt.
+© 2026 LeLu KLG. Alle Rechte vorbehalten. Der Lizenzentscheid ist ausstehend; bis dahin wird keine Nutzungslizenz erteilt. Einzige Ausnahme: Die veröffentlichte Beta `0.1.0-beta.1` dürfen Sie herunterladen und auf Ihren eigenen Rechnern mit erfundenen Daten testen; weitere Rechte erteilt sie nicht.

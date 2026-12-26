@@ -288,13 +288,13 @@ describe("Playground send", () => {
   });
 
   it.each([
-    [503, "PRIVACY_UNAVAILABLE"],
-    [502, "PROVIDER_ERROR"],
-    [504, "PROVIDER_TIMEOUT"],
-    [429, "RATE_LIMITED"],
-    [400, "INVALID_REQUEST"],
-  ] as const)("shows the catalogue text and request id for %s %s", async (status, code) => {
-    handlers["/v1/chat/completions"] = () => json(status, errorBody(code), { "Retry-After": "7" });
+    [503, "PRIVACY_UNAVAILABLE", { provider_dispatched: false }],
+    [502, "PROVIDER_ERROR", { provider_dispatched: true }],
+    [504, "PROVIDER_TIMEOUT", { provider_dispatched: true }],
+    [429, "RATE_LIMITED", undefined],
+    [400, "INVALID_REQUEST", undefined],
+  ] as const)("shows the catalogue text and request id for %s %s", async (status, code, details) => {
+    handlers["/v1/chat/completions"] = () => json(status, errorBody(code, { details }), { "Retry-After": "7" });
     await renderPage();
     const user = await typeText("Hallo");
     await user.click(screen.getByRole("button", { name: t.actions.send }));
@@ -306,6 +306,59 @@ describe("Playground send", () => {
     if (code === "RATE_LIMITED") {
       expect(alert.textContent).toContain("7 Sekunden");
     }
+  });
+
+  // SR-21: both codes also stand for a fault after the model call (audit, usage, answer check).
+  it.each([
+    [503, "PRIVACY_UNAVAILABLE", { provider_dispatched: true, stage: "output" }, "outputCheckFailed"],
+    [503, "PRIVACY_UNAVAILABLE", { provider_dispatched: true, reason: "NOT_ANALYZABLE" }, "outputCheckFailed"],
+    [500, "INTERNAL_ERROR", { provider_dispatched: true }, "outputCheckFailed"],
+    [503, "PRIVACY_UNAVAILABLE", undefined, "unclear"],
+    [500, "INTERNAL_ERROR", {}, "unclear"],
+  ] as const)("claims «Nicht gesendet» only with proof: %s %s %j", async (status, code, details, entry) => {
+    handlers["/v1/chat/completions"] = () => json(status, errorBody(code, { details }));
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const text = de.errors.gateway[entry];
+    const alert = await screen.findByRole("alert", { name: text.title });
+    expect(alert.textContent).toContain(text.body);
+    expect(alert.textContent).toContain(text.action);
+    expect(alert.textContent).toContain("req_err00001");
+    expect(document.body.textContent).not.toMatch(/nicht gesendet|nicht an das Modell übermittelt|nichts an das Modell/i);
+  });
+
+  it("says «Nicht gesendet» for a failed preview, which never reaches a provider", async () => {
+    handlers["/api/v1/privacy/preview"] = () => json(503, errorBody("PRIVACY_UNAVAILABLE"));
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    expect(await screen.findByRole("alert", { name: de.errors.codes.PRIVACY_UNAVAILABLE.title })).toBeTruthy();
+  });
+
+  // FW-R15, FW-R27: the connection can also end after the request has reached the provider.
+  it("does not say that nothing was sent when the device is offline after a send", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    handlers["/v1/chat/completions"] = () => {
+      throw new TypeError("offline");
+    };
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.send }));
+    const alert = await screen.findByRole("alert", { name: de.errors.client.network.title });
+    expect(alert.textContent).toContain(de.errors.client.network.body);
+    expect(document.body.textContent).not.toMatch(/nichts gesendet|nicht gesendet/i);
+  });
+
+  it("names the missing connection when the device is offline during a preview", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    handlers["/api/v1/privacy/preview"] = () => {
+      throw new TypeError("offline");
+    };
+    await renderPage();
+    const user = await typeText("Hallo");
+    await user.click(screen.getByRole("button", { name: t.actions.preview }));
+    expect(await screen.findByRole("alert", { name: de.errors.client.offline.title })).toBeTruthy();
   });
 
   it("shows a network error without a reference", async () => {

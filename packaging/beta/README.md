@@ -2,7 +2,7 @@
 
 Die Beta ist zum Testen mit erfundenen Daten gedacht, nicht für den produktiven Einsatz.
 
-Gateway AI prüft Texte, bevor sie an einen KI-Anbieter gehen, und ersetzt erkannte Angaben durch Platzhalter. Die Erkennung ist nicht vollständig: Pseudonymisierte Texte können weiterhin personenbezogen sein.
+Gateway AI prüft Anfragen, die über Gateway AI laufen, bevor sie an einen KI-Anbieter gehen: Erkannte Angaben werden nach Regeln ersetzt oder geschwärzt, bestimmte Inhalte sperren die Anfrage. Die eigenen Apps und Webseiten der KI-Anbieter sind nicht abgedeckt. Die Erkennung ist nicht vollständig: Pseudonymisierte Texte können weiterhin personenbezogen sein.
 
 ## Starten
 
@@ -21,4 +21,6 @@ Sie brauchen nur das Programm [uv](https://docs.astral.sh/uv/getting-started/ins
 - Rückmeldungen: https://github.com/TheWishin/AI-Gateway-Privacy-Filter/issues/new?template=beta-rueckmeldung.yml
 - Sicherheitsprobleme bitte nicht im Formular melden, sondern wie in https://github.com/TheWishin/AI-Gateway-Privacy-Filter/blob/main/SECURITY.md beschrieben.
 
-Alle Rechte vorbehalten. Diese Beta erteilt keine Nutzungslizenz.
+Alle Rechte an Gateway AI vorbehalten. Sie dürfen diese Beta herunterladen und auf Ihren eigenen Rechnern mit erfundenen Daten testen. Weitere Rechte, zum Beispiel zur Weitergabe oder zum produktiven Einsatz, erteilt sie nicht.
+
+Die Konsole enthält React, React DOM und Scheduler unter der MIT-Lizenz. Copyright-Vermerke und Lizenztexte stehen in `apps/web/dist/THIRD_PARTY_NOTICES.md`.

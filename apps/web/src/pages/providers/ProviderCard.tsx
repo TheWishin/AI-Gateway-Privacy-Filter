@@ -167,11 +167,15 @@ export function ProviderCard({
           </p>
         </div>
         <div className="group__control">
+          {/* When a browser offers to store the key, this name makes it an entry of its own.
+              Otherwise it would take the place of the saved password of the console. */}
+          <input type="text" autoComplete="username" value={display} readOnly hidden />
           <input
             id={`${ids}-secret`}
             name={`provider-key-${name}`}
             type="password"
-            autoComplete="off"
+            // A browser ignores "off" here and fills in the saved password of the console.
+            autoComplete="new-password"
             spellCheck={false}
             value={secret}
             aria-invalid={secretError !== null}

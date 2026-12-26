@@ -14,6 +14,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import time
 import zipfile
@@ -107,6 +108,7 @@ PACKAGE_FILES = {
     "tools/fake_provider/src/fake_provider/__init__.py",
     "apps/web/dist/index.html",
     "apps/web/dist/favicon.svg",
+    "apps/web/dist/THIRD_PARTY_NOTICES.md",
     "apps/web/dist/assets/index-beta.js",
 }
 
@@ -170,6 +172,7 @@ def make_dist(folder: Path, version: str = VERSION) -> Path:
     (folder / "assets").mkdir(parents=True)
     (folder / "index.html").write_text("<!doctype html><title>Gateway AI</title>\n", "utf-8")
     (folder / "favicon.svg").write_text("<svg/>\n", "utf-8")
+    (folder / "THIRD_PARTY_NOTICES.md").write_text("# Licenses\n", "utf-8")
     # The bundler writes the version as a template literal.
     (folder / "assets" / "index-beta.js").write_text(f"var v=`{version}`;\n", "utf-8")
     return folder
@@ -305,9 +308,10 @@ def test_the_package_has_its_own_readme_not_the_one_of_the_repository(build: Bui
 
 def test_the_package_readme_names_only_files_of_the_package() -> None:
     text = (REPO_ROOT / "packaging/beta/README.md").read_text("utf-8")
-    named = set(re.findall(r"`(?:sh )?([\w.]+\.(?:sh|cmd|txt|md))`", text))
-    assert named == {"starten.sh", "starten.cmd", "LIESMICH.txt", "TESTANLEITUNG.md"}
-    assert named <= set(build_release.RENAMED.values())
+    named = set(re.findall(r"`(?:sh )?([\w./-]+\.(?:sh|cmd|txt|md))`", text))
+    start_and_guide = {"starten.sh", "starten.cmd", "LIESMICH.txt", "TESTANLEITUNG.md"}
+    assert named == {*start_and_guide, build_release.NOTICES}
+    assert start_and_guide <= set(build_release.RENAMED.values())
 
 
 def test_files_are_the_committed_ones_not_the_working_tree(build: Builder, repo: Path) -> None:
@@ -475,6 +479,8 @@ def test_non_empty_out_is_refused(build: Builder, tmp_path: Path) -> None:
             lambda dist: [path.unlink() for path in (dist / "assets").iterdir()],
             "has no assets folder",
         ),
+        (lambda dist: (dist / "THIRD_PARTY_NOTICES.md").unlink(), "has no licence texts"),
+        (lambda dist: (dist / "THIRD_PARTY_NOTICES.md").write_text("\n"), "has no licence texts"),
         (lambda dist: (dist / "link.html").symlink_to(dist / "index.html"), "is a link"),
         (lambda dist: (dist / "assets" / "more").symlink_to(dist), "is a link"),
         (lambda dist: (dist / ".env").write_text("x\n", "utf-8"), "environment file"),
@@ -483,7 +489,16 @@ def test_non_empty_out_is_refused(build: Builder, tmp_path: Path) -> None:
             "was not built for version 0.1.0-beta.1",
         ),
     ],
-    ids=["no-index", "no-assets", "file-link", "folder-link", "env-file", "other-version"],
+    ids=[
+        "no-index",
+        "no-assets",
+        "no-licence-texts",
+        "empty-licence-texts",
+        "file-link",
+        "folder-link",
+        "env-file",
+        "other-version",
+    ],
 )
 def test_unusable_console_is_refused(
     build: Builder, change: Callable[[Path], object], match: str
@@ -758,6 +773,48 @@ def test_pep440(version: str, expected: str) -> None:
 )
 def test_package_path(path: str, expected: str | None) -> None:
     assert build_release.package_path(path) == expected
+
+
+#: Runs a git command and writes one more empty block after its output, a moment later.
+LATE_LAST_BLOCK = """
+import subprocess, sys, time
+data = subprocess.run(sys.argv[1:], stdout=subprocess.PIPE, check=True).stdout
+sys.stdout.buffer.write(data)
+sys.stdout.buffer.flush()
+time.sleep(0.5)
+sys.stdout.buffer.write(bytes(10240))
+"""
+
+
+def test_an_empty_block_after_the_end_of_the_archive_is_read(
+    build: Builder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """git writes such a block for one archive size in twenty."""
+    real_popen = subprocess.Popen
+
+    def popen(command: list[str], **options: Any) -> subprocess.Popen[Any]:
+        if "archive" in command:
+            command = [sys.executable, "-c", LATE_LAST_BLOCK, *command]
+        return real_popen(command, **options)
+
+    monkeypatch.setattr(build_release.subprocess, "Popen", popen)
+    build()
+
+
+@pytest.mark.parametrize("end", ["sys.exit('late error')", "os.kill(os.getpid(), 9)"])
+def test_git_archive_that_fails_after_the_whole_archive_stops_the_build(
+    build: Builder, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    real_popen = subprocess.Popen
+    script = f"import os\n{LATE_LAST_BLOCK}sys.stdout.buffer.flush()\n{end}\n"
+
+    def popen(command: list[str], **options: Any) -> subprocess.Popen[Any]:
+        if "archive" in command:
+            command = [sys.executable, "-c", script, *command]
+        return real_popen(command, **options)
+
+    monkeypatch.setattr(build_release.subprocess, "Popen", popen)
+    build.refused("git archive failed")
 
 
 def test_blob_id_is_the_object_id_of_git(repo: Path) -> None:

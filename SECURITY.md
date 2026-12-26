@@ -1,21 +1,21 @@
 # Sicherheitsrichtlinie Gateway AI
 
-Version 0.2 (Entwurf Konzeptionsphase) · 17.12.2026 · Team Gateway AI — Engineering Manager · Bezug: Master-Spezifikation v0.2
+Version 0.2 (Entwurf Konzeptionsphase) · 22.12.2026 · Team Gateway AI — Engineering Manager · Bezug: Master-Spezifikation v0.2
 
 ## Status der Software
 
-Gateway AI ist **Vorab-Software in der Konzeptionsphase**. Es liegt keine geprüfte oder zertifizierte Lösung vor.
+Gateway AI ist **Vorab-Software**: Es gibt eine Beta zum Testen mit erfundenen Daten, aber keine geprüfte oder zertifizierte Lösung.
 
 - Es besteht **keine Zertifizierung**, und es wird keine behauptet.
 - Ein unabhängiger Security-Review und ein Pentest sind vor einem Pilotbetrieb vorgesehen (Master v0.2 §04, §10) und noch nicht erfolgt.
 - Es wird weder vollständige Erkennung vertraulicher Inhalte noch automatische Rechtskonformität zugesichert. Pseudonymisierte Daten können personenbezogen bleiben.
-- Zum Stand dieses Dokuments ist kein vom Projekt betriebener öffentlicher Dienst bekannt, gegen den getestet werden dürfte. Auch der geplante Demo-Stand (Demo-Schnitt D1) ist kein Produktivsystem und wird nicht produktiv bereitgestellt; er verarbeitet nur synthetische Daten.
+- Zum Stand dieses Dokuments ist kein vom Projekt betriebener öffentlicher Dienst bekannt, gegen den getestet werden dürfte. Die Beta und der Demo-Stand (Demo-Schnitt D1) sind keine Produktivsysteme: Sie laufen lokal auf dem eigenen Rechner und sind nur für erfundene Daten bestimmt.
 
 ## Unterstützte Versionen
 
 | Version | Stand | Meldungen und Korrekturen |
 |---|---|---|
-| `0.1.0-beta.1` | Beta vom 17.12.2026, nur zum Testen mit erfundenen Daten | Meldungen erwünscht. Korrekturen erscheinen als neue Beta-Version. |
+| `0.1.0-beta.1` | Beta vom 22.12.2026, nur zum Testen mit erfundenen Daten | Meldungen erwünscht. Korrekturen erscheinen als neue Beta-Version. |
 | Branch `main` | aktueller Entwicklungsstand | Meldungen erwünscht. Bitte den geprüften Commit-Stand angeben. |
 
 Eine Version für den produktiven Einsatz gibt es nicht.
@@ -26,8 +26,8 @@ Eine Version für den produktiven Einsatz gibt es nicht.
 
 **Kontaktkanal: vom Owner vor Pilot zu benennen** (Master v0.2 §04 Incident Response). Bis dahin gilt:
 
-1. Ist im Repository die GitHub-Funktion zum privaten Melden von Schwachstellen aktiviert, erscheint unter «Security» die Schaltfläche «Report a vulnerability». Dies ist dann der bevorzugte Weg. Stand 17.12.2026 ist die Funktion **nicht aktiviert**; ihre Aktivierung ist empfohlen und liegt beim Owner.
-2. Andernfalls eröffnen Sie ein öffentliches Issue **ohne technische Details** mit der Bitte um einen vertraulichen Kontakt. Der Owner meldet sich mit einem geeigneten Kanal.
+1. Ist im Repository die GitHub-Funktion zum privaten Melden von Schwachstellen aktiviert, erscheint unter «Security» die Schaltfläche «Report a vulnerability». Dies ist dann der bevorzugte Weg. Der Owner hat am 22.12.2026 entschieden, die Funktion einzuschalten.
+2. Andernfalls eröffnen Sie ein leeres öffentliches Issue (nicht das Formular «Beta-Rückmeldung») **ohne technische Details** mit der Bitte um einen vertraulichen Kontakt. Der Owner meldet sich mit einem geeigneten Kanal.
 
 Eine Meldung sollte enthalten:
 

@@ -137,9 +137,8 @@ describe("links to LeLu KLG and lelu.one", () => {
     mockApi({});
     renderRoute("/");
     await user.click(await screen.findByRole("button", { name: de.about.title }));
-    const dialog = screen.getByRole("dialog", { name: de.about.title });
-    // jsdom has no showModal(); the browser fires "cancel" on Escape.
-    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(screen.getByRole("dialog", { name: de.about.title })).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
