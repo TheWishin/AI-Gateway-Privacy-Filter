@@ -34,7 +34,16 @@ describe("Providers", () => {
     expect(screen.getAllByText(de.providers.status.approved).length).toBeGreaterThan(0);
     const field = screen.getByLabelText("Anbieterschlüssel für OpenAI");
     expect(field.getAttribute("type")).toBe("password");
-    expect(field.getAttribute("autocomplete")).toBe("off");
+    // With "off" a browser fills in the saved password of the console, and saving would send it.
+    // Without a user name in the form it offers to replace that password by the key.
+    for (const name of [de.providers.names.openai, de.providers.names.anthropic]) {
+      const key = screen.getByLabelText(`Anbieterschlüssel für ${name}`);
+      expect(key.getAttribute("autocomplete")).toBe("new-password");
+      const form = key.closest("form");
+      expect(form?.querySelectorAll("input[type='password']")).toHaveLength(1);
+      const userName = form?.querySelector<HTMLInputElement>("input[autocomplete='username']");
+      expect(userName).toMatchObject({ value: name, hidden: true, readOnly: true });
+    }
     expect(screen.getAllByText(de.providers.external.syntheticOnly).length).toBe(2);
     expect(screen.queryByText(de.providers.names.gemini)).toBeNull();
   });
